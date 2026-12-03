@@ -278,7 +278,8 @@ Reglas: `entity_id` es el MBID del `release-group`; el artista es el primer cré
 
 ```python
 def test_editions_sorted_with_undated_last(album_for):
-    assert [e.release_date for e in album_for("rg1").editions] == ["1971", "1971-08-20", None]
+    # A partial date counts as the end of its period (amended during execution).
+    assert [e.release_date for e in album_for("rg1").editions] == ["1971-08-20", "1971", None]
 
 def test_editions_capped_at_twenty(album_for):
     assert len(album_for("many").editions) == 20
