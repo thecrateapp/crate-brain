@@ -30,6 +30,8 @@ SOURCES = {module.SOURCE: module.SCHEMAS for module in (
 SPECIAL_MBIDS = ("89ad4ac3-39f7-470e-963a-56509c546377", "125ec42a-7229-4250-afc5-e057484327fe")
 SPECIAL_DISCOGS = (194, 355)
 MIN_AUDIO_TRACKS = 3
+MEMORY_LIMIT = "3GB"
+RG_PARTITIONS = 8
 
 
 @dataclass(frozen=True)
@@ -113,6 +115,28 @@ def genre_vocabulary(root: Path) -> list[str]:
         db.close()
 
 
+def _release_group_lists(special: str) -> str:
+    """Build ``rg_lists`` one slice of artists at a time.
+
+    ``list()`` barely spills to disk, and over every release group at once it
+    needs nearly the whole memory limit; slicing keeps it well below.
+    """
+    statements = []
+    for part in range(RG_PARTITIONS):
+        target = "CREATE TABLE rg_lists AS" if part == 0 else "INSERT INTO rg_lists"
+        statements.append(f"""
+          {target}
+          SELECT c.artist_mbid AS mbid,
+                 list(struct_pack(p := g.primary_type, s := g.secondary_types,
+                                  d := g.first_release_date)) AS release_groups
+          FROM mb_release_group__credits c
+          JOIN mb_release_group__release_groups g USING (rg_mbid)
+          WHERE c.artist_mbid NOT IN ({special})
+            AND hash(c.artist_mbid) % {RG_PARTITIONS} = {part}
+          GROUP BY c.artist_mbid;""")
+    return "".join(statements)
+
+
 def _aggregate(db: duckdb.DuckDBPyConnection) -> None:
     fixed = ",".join(f"('{mbid}')" for mbid in SPECIAL_MBIDS)
     special = "SELECT mbid FROM placeholders"
@@ -168,12 +192,7 @@ def _aggregate(db: duckdb.DuckDBPyConnection) -> None:
         WHERE t.votes > 0 AND c.artist_mbid NOT IN ({special})
         GROUP BY 1, 2)
       GROUP BY mbid;
-    CREATE TABLE rg_lists AS
-      SELECT c.artist_mbid AS mbid,
-             list(struct_pack(p := g.primary_type, s := g.secondary_types,
-                              d := g.first_release_date)) AS release_groups
-      FROM mb_release_group__credits c JOIN mb_release_group__release_groups g USING (rg_mbid)
-      WHERE c.artist_mbid NOT IN ({special}) GROUP BY c.artist_mbid;
+    {_release_group_lists(special)}
     CREATE TABLE style_lists AS
       SELECT mbid,
              list(struct_pack(k := value, v := n)) FILTER (WHERE kind = 'style') AS discogs_styles,
@@ -245,7 +264,7 @@ def iter_evidence(root: Path, work_db: Path, batch_size: int = 5_000) -> Iterato
     work_db.parent.mkdir(parents=True, exist_ok=True)
     work_db.unlink(missing_ok=True)
     db = duckdb.connect(str(work_db), config={
-        "memory_limit": "3GB", "preserve_insertion_order": False,
+        "memory_limit": MEMORY_LIMIT, "preserve_insertion_order": False,
         "temp_directory": f"{work_db}.tmp"})
     try:
         _register(db, root)
