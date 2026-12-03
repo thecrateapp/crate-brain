@@ -1,0 +1,113 @@
+# AGENTS.md
+
+Instrucciones para los agentes que trabajen en `crate-brain`.
+
+## Qué estamos construyendo
+
+Un catálogo musical precalculado y una API que devuelven facetas de artistas en
+milisegundos, sin GPU y con la mayor cobertura posible. Lee antes de cambiar nada:
+
+1. [`README.md`](README.md): estado real, comandos y limitaciones.
+2. [`docs/superpowers/specs/2026-12-03-music-catalog-service-design.md`](docs/superpowers/specs/2026-12-03-music-catalog-service-design.md): diseño.
+
+El SFT/QLoRA de un SLM está aparcado. No generes más datasets de entrenamiento ni
+lances entrenamientos salvo que se pida.
+
+## Reglas críticas
+
+### Procesos y datos
+
+- Antes de ejecutar un ETL, mira qué está corriendo:
+  `ps -eo pid,etime,args | grep 'src/etl' | grep -v grep`.
+- No detengas, reinicies ni relances una importación sin permiso expreso. Cada permiso
+  vale para esa acción.
+- Antes de decir que algo se puede reanudar, comprueba el checkpoint guardado (tabla o
+  manifiesto) y que el proceso en memoria lo esté escribiendo. Un proceso lanzado antes
+  de un cambio de código sigue ejecutando el código antiguo. Ya se perdió trabajo por
+  no comprobarlo.
+- No abras para escritura un DuckDB que otro proceso tenga en uso. Si está bloqueado,
+  dilo; no inventes recuentos.
+- Con importaciones activas, ejecuta análisis y pruebas con `nice -n 19 ionice -c3` y
+  escribe en un directorio temporal.
+- No borres ni sobrescribas nada de `data/` sin permiso. Comprueba el espacio libre
+  antes de generar salidas grandes.
+- La base de trabajo es el Postgres local (`127.0.0.1:55439`). No te conectes a
+  servidores de producción sin una petición expresa en la conversación actual.
+
+### Memoria
+
+- Prohibido cargar volcados completos (`json.load`, `ElementTree.parse`).
+- Usa `tarfile` línea a línea (`src/etl/streaming_tar.py`), `iterparse` liberando el
+  elemento y sus hermanos anteriores, `ijson`, DuckDB o SQLite.
+- Para cargas masivas escribe lotes Arrow o Parquet. No uses `executemany` en DuckDB.
+
+### Identidad
+
+- `artist_mbid` es la clave canónica. Los nombres normalizados son el último recurso,
+  solo con candidato único, y la unión se marca con confianza baja.
+- Discogs se cruza desde las relaciones de MusicBrainz hacia `discogs.com/artist/<id>`.
+- Wikidata se cruza por P434.
+- La biblioteca local marca prioridad; nunca limita qué artistas se importan.
+- Deduplica tracks por recording MBID, después por huella Chromaprint y por último por
+  ID local.
+
+### Veracidad
+
+- No inventes facetas. Sin evidencia: `null` o `[]`.
+- Cada faceta no vacía conserva fuente y confianza.
+- `sonic_peers` sale solo de vectores Bliss. Otras similitudes van en otro campo.
+- En solistas, `life-span` de MusicBrainz es nacimiento y muerte, no carrera.
+- El perfil cumple exactamente `ArtistProfile` (`src/dataset/schema.py`). Cambiar ese
+  contrato requiere aprobación.
+
+### Servicios externos, secretos y publicación
+
+- No envíes peticiones a Gemini ni a otra API de pago sin aprobación expresa.
+  `run_gemini_pilot.py` solo envía con `--execute`; sin él es una simulación.
+- Las claves van en variables de entorno, nunca en ficheros ni en el chat.
+- `data/` y `.venv/` no se versionan. `crate-prod.dump` contiene datos de producción.
+- No escribas en el repositorio direcciones de servidores, accesos ni datos personales.
+- No publiques datos derivados antes de revisar las licencias de cada fuente.
+
+## Forma de trabajar
+
+- Cambios de arquitectura: diseño y plan aprobados antes de implementar.
+- Código nuevo con pruebas. Hoy no hay ninguna: la fase 0 añade `tests/` con `pytest`.
+  Prueba los parsers con muestras pequeñas, nunca con el volcado completo.
+- Presenta las estimaciones como tales, separadas de lo medido.
+- Al informar de un ETL indica: proceso, tiempo, último checkpoint confirmado y qué no
+  se ha podido comprobar.
+- Si cambias el estado, los comandos o las limitaciones, actualiza `README.md`.
+- Documentación en español; código, identificadores, docstrings y mensajes en inglés.
+
+## Convenciones de código
+
+- Python con anotaciones de tipo y `from __future__ import annotations`.
+- Un script por fuente en `src/etl/`, con `argparse`, rutas por defecto relativas a la
+  raíz del repositorio y reanudación desde checkpoint.
+- Ejecuta desde la raíz con `.venv/bin/python`.
+- Escritura atómica: fichero temporal y renombrado.
+- Modelos Pydantic estrictos (`extra="forbid"`) para todo lo que se publique.
+- Dependencias en `requirements.txt` con límites de versión.
+
+## Estructura
+
+| Ruta | Contenido |
+|---|---|
+| `src/etl/` | extractores y agregación acústica |
+| `src/merge/` | fusión y normalización de facetas |
+| `src/dataset/` | contrato Pydantic; generadores ChatML aparcados |
+| `src/distillation/` | piloto con Gemini |
+| `src/catalog/`, `src/service/`, `src/eval/` | previstos en el diseño, aún no existen |
+| `data/`, `data/processed/` | volcados y derivados |
+
+## Verificación
+
+```sh
+.venv/bin/python -m compileall -q src
+.venv/bin/python src/distillation/run_gemini_pilot.py --limit 3   # simulación, sin red
+docker compose ps
+```
+
+`compileall` solo comprueba sintaxis y escribe `__pycache__`; no sustituye a las
+pruebas. No hay comando de pruebas todavía.

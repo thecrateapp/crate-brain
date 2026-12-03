@@ -1,0 +1,14 @@
+# Source dumps and derived data (large, unlicensed for redistribution; crate-prod.dump holds production data)
+data/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Local tooling
+.env
+.env.*
+*.log
