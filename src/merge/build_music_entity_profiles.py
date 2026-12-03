@@ -202,10 +202,10 @@ def track_confidence(recording_mbid: str | None, artist_mbid: str | None) -> str
 
 def track_profile(row: Mapping[str, Any], *, artist_mbid: str | None,
                   release_group_mbid: str | None, genres: list[str], raw_genres: list[str],
-                  confidence: str) -> TrackProfile:
+                  moods: list[str], confidence: str) -> TrackProfile:
     """One validated profile from a library row keyed like :data:`TRACK_COLUMNS`.
 
-    Identity, release group, genres and confidence are the caller's decisions.
+    Identity, release group, genres, moods and confidence are the caller's decisions.
     """
     recording_mbid, fingerprint = row["recording_mbid"], row["audio_fingerprint"]
     entity_id = recording_mbid or (
@@ -215,8 +215,7 @@ def track_profile(row: Mapping[str, Any], *, artist_mbid: str | None,
         bpm=row["bpm"], key=row["audio_key"], scale=row["audio_scale"], energy=row["energy"],
         danceability=row["danceability"], valence=row["valence"],
         acousticness=row["acousticness"], instrumentalness=row["instrumentalness"],
-        loudness=row["loudness"], dynamic_range=row["dynamic_range"],
-        moods=canonical_moods(as_moods(row["mood_json"])),
+        loudness=row["loudness"], dynamic_range=row["dynamic_range"], moods=moods,
     )
     return TrackProfile.model_validate({
         "entity_id": entity_id, "track": row["title"],
@@ -244,6 +243,7 @@ def iter_track_profiles(pg, tag_set: set[str]):
                     row, artist_mbid=row["artist_mbid"],
                     release_group_mbid=row["release_group_mbid"],
                     genres=unique_genres(raw_genres), raw_genres=raw_genres,
+                    moods=canonical_moods(as_moods(row["mood_json"])),
                     confidence=track_confidence(row["recording_mbid"], row["artist_mbid"]))
 
 

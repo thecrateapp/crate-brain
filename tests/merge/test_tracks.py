@@ -12,6 +12,7 @@ from src.dataset.schema import TrackProfile
 from src.etl.snapshot import SourceError
 from src.merge import build_canonical
 from src.merge.build_music_entity_profiles import TRACK_COLUMNS, iter_track_profiles
+from src.merge.evidence import SPECIAL_MBIDS
 from src.merge.tracks import iter_track_rows, iter_tracks
 from tests.merge.conftest import build_root, sample_tables
 
@@ -36,11 +37,14 @@ def track_tables() -> dict[str, dict[str, list[dict]]]:
         _track(1, "rec1", 1, release_mbid="r1", title="Baba O'Riley", album="Who's Next",
                artist="Local A", track_number=1, disc_number=1, duration=300.5,
                genre="Vaporwave; Rock", bpm=117.0, audio_key="F", audio_scale="major",
-               energy=0.8, mood_json='{"sad": 0.9, "party": 0.4, "happy": 0}',
+               energy=0.8, mood_json=json.dumps({
+                   "sad": 0.5, "dark": 0.9, "happy": 0.8, "party": 0.7, "relaxed": 0.6,
+                   "aggressive": 0.49, "acoustic": 0.99, "electronic": 0.98}),
                danceability=0.5, valence=0.4, acousticness=0.1, instrumentalness=0.0,
                loudness=-9.5, dynamic_range=7.0, audio_fingerprint="other"),
-        _track(2, "gone", 1, release_mbid="r-gone", album="Who's Next"),
-        _track(3, "matched", 3, release_mbid="r1"),
+        _track(2, "gone", 1, release_mbid="r-gone", album="Who's Next",
+               mood_json='{"sad": 0.5, "party": 0.499, "acoustic": 0.9, "unknown": 0.9}'),
+        _track(3, "matched", 3, release_mbid="r1", mood_json='["sad"]'),
         _track(4, "own", 4),
         _track(5, None, 1, audio_fingerprint=FINGERPRINT, album="Who's Next"),
         _track(6, None, 4),
@@ -117,8 +121,47 @@ def test_profile_fields_come_from_the_library(tracks):
         "rec1", "Local A", "A", "Who's Next")
     assert (track.track_number, track.disc_number, track.duration_seconds) == (1, 1, 300.5)
     assert (track.audio.bpm, track.audio.key, track.audio.scale) == (117.0, "F", "major")
-    assert track.audio.moods == ["melancholic", "energetic"]
     TrackProfile.model_validate(track.model_dump())
+
+
+def test_moods_follow_the_artist_audio_rule(tracks):
+    # At most four, strongest first; acoustic and electronic are not moods.
+    assert tracks["rec1"].audio.moods == ["dark", "upbeat", "energetic", "relaxed"]
+    # 0.5 is enough, less is not.
+    assert tracks["gone"].audio.moods == ["melancholic"]
+
+
+def test_moods_without_scores_are_not_published(tracks):
+    assert tracks["matched"].audio.moods == []
+
+
+def placeholder_tables() -> dict[str, dict[str, list[dict]]]:
+    """Library artists carrying a fixed and a special purpose placeholder MBID."""
+    tables = track_tables()
+    tables["mb_artist"]["artists"].append(
+        {"mbid": "TRAD", "name": "[traditional]", "ended": False,
+         "disambiguation": "Special Purpose Artist"})
+    library = tables["local_library"]
+    library["artists"] += [{"local_id": 5, "name": "Various Artists", "mbid": SPECIAL_MBIDS[0]},
+                           {"local_id": 6, "name": "[traditional]", "mbid": "TRAD"}]
+    library["tracks"] = [
+        _track(10, "various", 5, artist="Various Artists", release_mbid="r1"),
+        _track(11, "trad", 6, artist="[traditional]"),
+        _track(12, None, 5, artist="Various Artists"),
+    ]
+    return tables
+
+
+def test_a_placeholder_artist_is_not_an_identity(tmp_path):
+    root = build_root(tmp_path / "placeholders", placeholder_tables())
+    found = {profile.entity_id: (key, profile.artist, profile.artist_mbid, profile.confidence,
+                                 profile.release_group_mbid)
+             for key, profile in iter_track_rows(root)}
+    assert found == {
+        "various": (None, "Various Artists", None, "medium", "rg1"),
+        "trad": (None, "[traditional]", None, "medium", None),
+        "local-track:12": (None, "Various Artists", None, "low", None),
+    }
 
 
 def test_genres_use_the_catalog_taxonomy(tracks):
@@ -156,14 +199,17 @@ class _Postgres:
         return rows
 
 
-def test_entity_builder_shares_the_conversion():
+def test_entity_builder_keeps_its_own_rules():
     values = {"local_id": 9, "title": "T", "recording_mbid": "rec", "genre": "Rock",
-              "release_group_mbid": "library-rg", "artist": "A", "artist_mbid": "A"}
+              "release_group_mbid": "library-rg", "artist": "A", "artist_mbid": "A",
+              "mood_json": {"sad": 0.9, "acoustic": 0.8, "party": 0.1, "happy": 0}}
     tags: set[str] = set()
     [profile] = iter_track_profiles(
         _Postgres(tuple(values.get(column) for column in TRACK_COLUMNS)), tags)
     assert (profile.entity_id, profile.release_group_mbid, profile.genres,
             profile.confidence, tags) == ("rec", "library-rg", ["rock"], "high", {"Rock"})
+    # Unlike the catalog tracks: any positive score, acoustic included.
+    assert profile.audio.moods == ["melancholic", "acoustic", "energetic"]
 
 
 def test_without_release_source_tracks_have_no_release_group(tmp_path):
@@ -215,6 +261,8 @@ def test_canonical_tracks_parquet(tmp_path):
 def test_snapshot_without_a_library_still_builds(tmp_path):
     tables = {k: v for k, v in track_tables().items() if k != "local_library"}
     root = build_root(tmp_path / "2026-12-03", tables)
+    assert not (root / "local_library").exists()
     manifest = build_canonical.run(root, date(2026, 12, 3))
-    assert manifest["tracks"] == 0
+    assert manifest["artists"] > 0 and manifest["tracks"] == 0
+    assert "local_library" in manifest["missing_sources"]
     assert pq.read_table(root / "canonical" / "tracks.parquet").num_rows == 0

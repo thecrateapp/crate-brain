@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from datetime import date
-from typing import Any
+from typing import Any, Mapping
 
 import pycountry
 
@@ -285,6 +285,17 @@ def _tag_facet(ev: ArtistEvidence, taxonomy: Taxonomy, attribute: str,
     return values, [SOURCE_NAMES[s] for s in ("mb_artist", "mb_release_group") if s in used]
 
 
+def audio_moods(scores: Mapping[str, float]) -> list[str]:
+    """Moods of local audio analysis: those scoring the threshold, strongest first.
+
+    Keys outside :data:`AUDIO_MOODS`, such as ``acoustic`` or ``electronic``, are not moods.
+    """
+    strong = sorted(((score, AUDIO_MOODS[key]) for key, score in scores.items()
+                     if key in AUDIO_MOODS and score >= MOOD_THRESHOLD),
+                    key=lambda item: (-item[0], item[1]))
+    return [mood for _, mood in strong][:MAX_MOODS]
+
+
 def _entry(sources: list[str], confidence: str) -> dict:
     return {"sources": sources, "confidence": confidence}
 
@@ -352,12 +363,7 @@ def build_profile(ev: ArtistEvidence, taxonomy: Taxonomy,
         facets["language"] = _entry(["wikidata"], "low")
 
     audio = ev.audio
-    moods: list[str] = []
-    if audio:
-        strong = sorted(((score, AUDIO_MOODS[key]) for key, score in audio.mood_scores.items()
-                         if key in AUDIO_MOODS and score >= MOOD_THRESHOLD),
-                        key=lambda item: (-item[0], item[1]))
-        moods = [mood for _, mood in strong][:MAX_MOODS]
+    moods = audio_moods(audio.mood_scores) if audio else []
     if moods:
         facets["mood"] = _entry(["local_audio"], "high")
     else:

@@ -3,13 +3,16 @@
 The artist comes from the library's own identity rules
 (:func:`src.merge.evidence._local_identities`): ``artist_mbid`` is the identity's
 MBID, ``None`` for a ``local:<id>`` or a track without a library artist, and an
-artist matched by name forces low confidence. ``release_group_mbid`` comes only
-from MusicBrainz's release with the track's ``release_mbid``, never from titles.
-Genres are read with the catalog taxonomy; moods, entity IDs and the confidence
-rule are those of the entity profile builder.
+artist matched by name forces low confidence. A placeholder MBID is no identity:
+such a track has neither artist key nor ``artist_mbid``. ``release_group_mbid``
+comes only from MusicBrainz's release with the track's ``release_mbid``, never
+from titles. Genres are read with the catalog taxonomy and moods with the rule for
+artists' local audio; entity IDs and the confidence rule are those of the entity
+profile builder.
 """
 from __future__ import annotations
 
+import json
 import tempfile
 from pathlib import Path
 from typing import Iterator
@@ -23,13 +26,16 @@ from src.etl.snapshot import SourceError, part_paths
 from src.merge.build_music_entity_profiles import genre_values, track_confidence, track_profile
 from src.merge.evidence import (MEMORY_LIMIT, THREADS, _completed, _local_identities,
                                 _placeholders, _register, genre_vocabulary)
+from src.merge.facets import audio_moods
 from src.merge.genre_normalizer import unique_genres
 from src.merge.taxonomy import Taxonomy
 
 _TRACKS = """
 SELECT t.*, i.artist_key, i.match, r.rg_mbid
 FROM local_library__tracks t
-LEFT JOIN local_identity i ON i.local_id = t.artist_local_id
+LEFT JOIN (SELECT * FROM local_identity
+           WHERE artist_key NOT IN (SELECT mbid FROM placeholders)) i
+  ON i.local_id = t.artist_local_id
 LEFT JOIN track_releases r ON r.release_mbid = t.release_mbid
 ORDER BY t.local_id
 """
@@ -56,6 +62,22 @@ def _aggregate(db: duckdb.DuckDBPyConnection) -> None:
         GROUP BY release_mbid""")
 
 
+def _mood_scores(mood_json: str | None) -> dict[str, float]:
+    """The numeric scores of a track's mood analysis; anything else carries no score."""
+    value = json.loads(mood_json) if mood_json else None
+    if not isinstance(value, dict):
+        return {}
+    scores = {}
+    for mood, score in value.items():
+        if isinstance(score, bool):
+            continue
+        try:
+            scores[mood] = float(score)
+        except (TypeError, ValueError):
+            continue
+    return scores
+
+
 def _profile(row: dict, taxonomy: Taxonomy) -> TrackProfile:
     artist_mbid = row["artist_key"] if row["match"] in ("mbid", "name") else None
     confidence = ("low" if row["match"] == "name"
@@ -65,7 +87,8 @@ def _profile(row: dict, taxonomy: Taxonomy) -> TrackProfile:
              for part in GENRE_SEPARATORS.split(value) if part.strip()]
     return track_profile(
         row, artist_mbid=artist_mbid, release_group_mbid=row["rg_mbid"],
-        genres=unique_genres(parts, taxonomy), raw_genres=raw_genres, confidence=confidence)
+        genres=unique_genres(parts, taxonomy), raw_genres=raw_genres,
+        moods=audio_moods(_mood_scores(row["mood_json"])), confidence=confidence)
 
 
 def iter_track_rows(root: Path, taxonomy: Taxonomy | None = None,

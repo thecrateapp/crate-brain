@@ -52,7 +52,8 @@ def _record(local_id, **fields):
              "disc_number", "duration", "genre", "bpm", "audio_key", "audio_scale", "energy",
              "mood_json", "danceability", "valence", "acousticness", "instrumentalness",
              "loudness", "dynamic_range", "audio_fingerprint", "album_name",
-             "musicbrainz_releasegroupid", "artist_name", "artist_mbid", "artist_local_id")
+             "musicbrainz_releasegroupid", "artist_name", "artist_mbid", "artist_local_id",
+             "album_release_mbid")
     return {"id": local_id, **dict.fromkeys(names), **fields}
 
 
@@ -68,6 +69,14 @@ def test_track_rows_normalise_ids_and_serialise_moods():
     assert json.loads(row["mood_json"]) == {"sad": 0.7}
     assert row["audio_fingerprint"] == "FP"
     assert "never-exported" not in row.values()
+
+
+@pytest.mark.parametrize("track,album,expected", [
+    ("OWN", "ALBUM", "own"), (None, " ALBUM ", "album"), ("  ", "ALBUM", "album"),
+    (None, "  ", None), (None, None, None)])
+def test_release_id_falls_back_to_the_album(track, album, expected):
+    row = track_rows([_record(1, musicbrainz_albumid=track, album_release_mbid=album)])[0]
+    assert row["release_mbid"] == expected
 
 
 def test_track_rows_keep_missing_values_null():

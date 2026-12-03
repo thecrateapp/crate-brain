@@ -173,9 +173,11 @@ releases marcados `Unofficial Release`) detiene la fusión con un error que pide
 extraerlo en un directorio de snapshot nuevo; contarlo tal cual metería sellos pirata.
 Un snapshot sin `discogs_release` se sigue fundiendo.
 
-Un `local_library` extraído antes de que guardara la tabla `tracks` también detiene
-`build_canonical`, antes de escribir nada: hay que volver a extraerlo en un directorio de
-snapshot nuevo. Un snapshot sin `local_library` se sigue fundiendo, sin tracks.
+Un `local_library` completo pero extraído antes de que guardara la tabla `tracks`
+también detiene `build_canonical`, antes de escribir nada: hay que volver a extraerlo en
+un directorio de snapshot nuevo. Es el caso de `data/processed/snapshots/2026-12-03`. Un
+snapshot sin `local_library`, como `phase2/2026-12-03` y `phase2b/2026-12-03`, se sigue
+fundiendo: sin tracks ni ningún otro dato de la biblioteca.
 
 | Ruta | Devuelve |
 |---|---|
@@ -268,29 +270,35 @@ empates sin acuerdo, 75.289 `track_count` bajan a media y 47.348 `labels` a baja
 o ID local (la consulta `TRACKS_SQL` de `build_music_entity_profiles.py`), leída por
 lotes. Cada track apunta al artista de la biblioteca con su nombre de artista (el del
 álbum si lo hay): el nombre exacto o, si no, el único que coincide sin mayúsculas ni
-espacios exteriores. `build_canonical` escribe `canonical/tracks.parquet` (`entity_id,
-recording_mbid, artist_key, title_norm, profile_json`) con un `TrackProfile` por track
+espacios exteriores. Su release MBID es el propio y, si no tiene, el de su álbum.
+`build_canonical` escribe `canonical/tracks.parquet` (`entity_id, recording_mbid,
+artist_key, title_norm, profile_json`) con un `TrackProfile` por track
 (`src/merge/tracks.py`); los que no tienen título o artista se omiten.
 
-- `artist_key` es la identidad local del artista (MBID o `local:<id>`; `null` sin
-  artista en la biblioteca). `artist_mbid` es ese MBID, o `null` con `local:<id>`.
-- `release_group_mbid` sale solo de `mb_release` por el `release_mbid` del track; nunca
-  del título ni del `release-group` que guarda la biblioteca.
+- `artist_key` es la identidad local del artista: MBID o `local:<id>`. `artist_mbid` es
+  ese MBID, o `null` con `local:<id>`. Los dos son `null` sin artista en la biblioteca o
+  si su MBID es el de un artista comodín (el nombre se conserva).
+- `release_group_mbid` sale solo de `mb_release` por ese release MBID; nunca del título
+  ni del `release-group` que guarda la biblioteca.
 - `genres` lee el género del track (o de su álbum), partido por `, ; /`, con la
-  taxonomía del catálogo; `raw_genres` conserva el texto original. Moods y audio, como
-  en el constructor de perfiles anterior.
+  taxonomía del catálogo; `raw_genres` conserva el texto original.
+- `moods` sigue la regla del audio local de los artistas: puntuación de 0,5 o más,
+  `acoustic` y `electronic` no son moods, máximo 4, primero los más fuertes.
 - Confianza: alta con recording MBID y artist MBID, media solo con recording MBID, baja
   sin él; un artista unido por nombre la deja siempre en baja.
 - No hay `facets_json`: todo sale de la biblioteca salvo `release_group_mbid`.
 
+`build_music_entity_profiles.py` no cambia su salida.
+
 Medido el 2026-12-03 en un snapshot temporal con los demás orígenes de
-`phase2b/2026-12-03`: extracción de `local_library` en 34 s, memoria máxima entre 640 y
-691 MB, 136.681 tracks y 365 MB en disco (casi todo, huellas). El paso de tracks (DuckDB
-a 2 GB y 8 hilos) tardó 24 y 26 s, memoria máxima 907 y 927 MB: 136.662 perfiles (19 sin
-título o artista), 47.802 con recording MBID, 85.933 con release MBID y de ellos 85.735
-con `release_group_mbid`, 133.739 con artist MBID (1.806 son `local:<id>` y 1.117 no
-tienen artista en la biblioteca), 64.770 con géneros; confianza alta 45.646, media
-1.590 y baja 89.426. Parquet de 33 MB.
+`phase2b/2026-12-03`: extracción de `local_library` en 39 s, memoria máxima 704 MB,
+136.681 tracks y 365 MB en disco (casi todo, huellas). El paso de tracks (DuckDB a 2 GB
+y 8 hilos) tardó 27 s, memoria máxima 902 MB: 136.662 perfiles (19 sin título o
+artista), 47.802 con recording MBID, 118.414 con release MBID (32.481 tomado del álbum)
+y de ellos 118.185 con `release_group_mbid`, 133.585 con artist MBID (1.806 son
+`local:<id>` y 1.271 no tienen identidad: 1.117 sin artista en la biblioteca y 154 de
+comodines), 64.770 con géneros, 128.550 con moods; confianza alta 45.503, media 1.733 y
+baja 89.426. Parquet de 33 MB.
 
 ## Pipeline anterior
 
@@ -364,14 +372,6 @@ pasos 8 y 10 pertenece a la vía aparcada.
   Swift toma 22 pistas porque abundan las ediciones de lujo de ese día, y con mayorías
   empatadas manda el MBID. En esos casos la confianza de la faceta baja, pero el valor
   puede seguir siendo el de una edición especial.
-
-- En tracks, los moods son los cuatro de mayor puntuación positiva, sin el umbral de 0,5
-  de los artistas e incluyendo `acoustic` y `electronic`: en la medición, 269.889 de
-  545.260 moods publicados puntúan menos de 0,5.
-- Un track sin release MBID propio queda sin `release_group_mbid`, aunque su álbum de la
-  biblioteca tenga uno (33.847 tracks antes de deduplicar).
-- Los tracks cuyo artista de la biblioteca lleva el MBID de un artista comodín lo
-  publican como `artist_mbid` (154).
 
 ## Limitaciones del pipeline anterior
 

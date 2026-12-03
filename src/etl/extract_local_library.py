@@ -3,7 +3,8 @@
 Tracks are deduplicated by recording, fingerprint and local ID with the query of
 the entity profile builder, and streamed in batches. Each one points at the
 library artist carrying its artist name: the exact name, else the only artist with
-that name ignoring case and outer spaces.
+that name ignoring case and outer spaces. Its release MBID is its own, else its
+album's.
 """
 from __future__ import annotations
 
@@ -27,8 +28,11 @@ DEFAULT_DSN = "postgresql://crate_local:crate_local_dev_only@127.0.0.1:55439/cra
 # Tracks fetched from Postgres at a time, and per Parquet part.
 TRACK_BATCH = 20_000
 LIBRARY_TRACKS_SQL = f"""
-SELECT base.*, coalesce(exact.id, single.id) AS artist_local_id
+SELECT base.*, coalesce(exact.id, single.id) AS artist_local_id,
+       album.musicbrainz_albumid AS album_release_mbid
 FROM ({TRACKS_SQL}) AS base
+JOIN library_tracks track ON track.id=base.id
+LEFT JOIN library_albums album ON album.id=track.album_id
 LEFT JOIN library_artists exact ON exact.name=base.artist_name
 LEFT JOIN (SELECT lower(btrim(name)) AS norm_name, min(id) AS id FROM library_artists
            GROUP BY lower(btrim(name)) HAVING count(*)=1) single
@@ -96,7 +100,7 @@ def track_rows(records: list[dict]) -> list[dict]:
     return [{
         "local_id": r["id"], "artist_local_id": r["artist_local_id"],
         "recording_mbid": _mbid(r["musicbrainz_trackid"]),
-        "release_mbid": _mbid(r["musicbrainz_albumid"]),
+        "release_mbid": _mbid(r["musicbrainz_albumid"]) or _mbid(r["album_release_mbid"]),
         "title": r["title"], "album": r["album_name"], "artist": r["artist_name"],
         "track_number": r["track_number"], "disc_number": r["disc_number"],
         "duration": r["duration"], "genre": r["genre"],

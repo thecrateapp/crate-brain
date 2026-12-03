@@ -373,12 +373,14 @@ Pendiente de aprobación junto con su plan,
   primera de ese orden da `track_count` y el sello; si las empatadas con ella discrepan,
   esa faceta baja un grado de confianza.
 - **Tracks:** solo los de la biblioteca, con `TrackProfile`, enlazados por recording y
-  release MBID. Publicar los ~41 M de grabaciones queda fuera. El artista sale de la
-  identidad local (`artist_mbid` `null` con `local:<id>`; unido por nombre, confianza
-  baja) y `release_group_mbid`, solo de `mb_release` por el release MBID. Los géneros
-  se leen con la taxonomía del catálogo; moods, `entity_id`, deduplicación y confianza
-  son los del constructor de perfiles anterior. Un `local_library` sin la tabla `tracks`
-  detiene la fusión.
+  release MBID (el del track o, si no tiene, el de su álbum). Publicar los ~41 M de
+  grabaciones queda fuera. El artista sale de la identidad local (`artist_mbid` `null`
+  con `local:<id>`; unido por nombre, confianza baja); un artista comodín no es una
+  identidad y deja `artist_key` y `artist_mbid` a `null`. `release_group_mbid` sale solo
+  de `mb_release` por el release MBID. Los géneros se leen con la taxonomía del catálogo
+  y los moods con la regla del audio local de los artistas; `entity_id`, deduplicación y
+  confianza son los del constructor de perfiles anterior. Un `local_library` sin la
+  tabla `tracks` detiene la fusión.
 - **Catálogo:** tablas `albums` y `tracks`; se conservan la versión nueva y las dos
   anteriores, y la que estaba en servicio nunca se borra al publicar.
 
