@@ -185,9 +185,6 @@ class Taxonomy:
             for alias in (canonical_id.replace("_", " "), *aliases):
                 self._genres.setdefault(_tokens(alias), canonical_id)
         self._scenes = {_tokens(scene): scene for scene in SCENES}
-        # A reviewed definition owns its name and aliases, even over a built-in name.
-        self._scenes.update({_tokens(term): scene.name for scene in self.scene_definitions
-                             for term in (scene.name, *scene.aliases)})
         self._moods = {_tokens(term): mood for mood, terms in MOODS.items() for term in terms}
         self._traits = {_tokens(trait): trait for trait in TRAITS}
         self._names: dict[str, str] = {key: key.replace("_", " ") for key in GENRES}
@@ -200,7 +197,14 @@ class Taxonomy:
             canonical_id = self._genres.setdefault(key, "_".join(key))
             # The first spelling given wins and is kept for display.
             self._names.setdefault(canonical_id, " ".join(genre.casefold().split()))
-        self._longest = max(map(len, (*self._genres, *reserved)))
+        # A reviewed name or alias names its scene in tags and P135 only when it is not
+        # already a genre, mood or trait: those keep their meaning, and such a scene
+        # comes only from the place, era and sound rule. It may replace a built-in name.
+        taken = {*self._genres, *self._moods, *self._traits}
+        self._scenes.update({key: scene.name for scene in self.scene_definitions
+                             for term in (scene.name, *scene.aliases)
+                             if (key := _tokens(term)) and key not in taken})
+        self._longest = max(map(len, (*self._genres, *reserved, *self._scenes)))
         self._cache: dict[tuple[str, tuple[str, ...]], GenreTagAnalysis] = {}
 
     def analyze(self, raw_tag: str, context: Sequence[str] = ()) -> GenreTagAnalysis:

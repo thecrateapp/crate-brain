@@ -350,10 +350,19 @@ Pendiente de aprobación junto con su plan,
 - **Épocas:** un `release-group` sin ningún release oficial no cuenta.
 - **Escenas** (decidido el 2026-12-03): una escena es un lugar, una época y un sonido,
   como Madchester o el punk del East Bay. Las subculturas y las ideologías no cuentan.
-  Un diccionario versionado define nombre, alias, lugares, géneros y años. Un artista
-  la recibe por tag, o por regla si coinciden las tres cosas, con la fuente
-  `scene_rule`: confianza media en grupos y baja en personas, cuya ciudad es la de
-  nacimiento. Solo se publican las definiciones revisadas.
+  Un diccionario versionado define nombre, alias, lugares, géneros y años. Solo se
+  publican las definiciones revisadas. Un artista recibe la escena por tag o P135 si el
+  nombre o un alias no es ya un género, un mood o un rasgo; si lo es, sigue votando como
+  tal y la escena solo sale de la regla (los nueve nombres que ya reconocía la
+  taxonomía se quedan como estaban). La regla, con la fuente `scene_rule` y confianza
+  media (baja con `name_match`), solo vale para grupos: país igual (y ciudad, si el
+  lugar la tiene), algún género de la escena, alguna década activa que solape sus años
+  y un debut no posterior al último año. El debut es el menor entre el año de formación
+  y el primer lanzamiento que cuenta para la época. Las personas y los demás tipos solo
+  reciben escenas por tag o P135: su ciudad es la de nacimiento. Como máximo 5
+  escenas, primero las de tag o P135. El borrador (104 escenas, ninguna revisada) se
+  revisa con `src.eval.scene_report`, que cuenta solo grupos con el tipo y el debut de
+  un snapshot.
 - **Álbumes:** todos los `release-group`, con `AlbumProfile`; géneros solo de sus
   propios tags y ediciones oficiales.
 - **Tracks:** solo los de la biblioteca, con `TrackProfile`, enlazados por recording y

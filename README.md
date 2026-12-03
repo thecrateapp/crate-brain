@@ -192,24 +192,34 @@ Una escena es un lugar, una época y un sonido (Madchester, el punk del East Bay
 subculturas y las ideologías no cuentan. El diccionario está en `src/merge/scenes.toml`:
 por escena, `name`, `aliases`, `places` (país y ciudad opcional, escritos como los publica
 el catálogo), `genres` (nombres de la taxonomía), `first_year`, `last_year` opcional y
-`reviewed`. Solo las entradas con `reviewed = true` tienen efecto: sus nombres y alias
-se reconocen en tags y P135 (y dejan de poder ser género), y un artista recibe la
-escena con la fuente `scene_rule` si coinciden país (y ciudad, si el lugar la tiene),
-algún género y alguna década activa. Confianza media en grupos; baja en personas (su
-ciudad es la de nacimiento, y solo si no tienen ya escena por tag o P135) y con
-`name_match`. Como máximo 5 escenas, primero las de tag o P135.
+`reviewed`. Un género puede ser el propio nombre de la escena. Solo las entradas con
+`reviewed = true` tienen efecto:
 
-El borrador actual tiene 128 escenas, ninguna revisada. Para revisarlo contra un
-catálogo publicado (solo lectura):
+- Sus nombres y alias dan la escena en tags y P135, salvo los que ya son un género, un
+  mood o un rasgo: esos siguen siéndolo y la escena solo sale de la regla. Los nueve
+  nombres que la taxonomía ya reconocía no cambian.
+- La regla (fuente `scene_rule`, confianza media; baja con `name_match`) solo da escenas
+  a grupos: país igual (y ciudad, si el lugar la tiene), algún género de la escena,
+  alguna década activa que solape sus años y un debut (formación o primer lanzamiento
+  que cuenta para la época) no posterior a `last_year`. Las personas y los demás tipos
+  solo reciben escenas por tag o P135.
+- Como máximo 5 escenas, primero las de tag o P135.
+
+El borrador actual tiene 104 escenas, ninguna revisada. Para revisarlo contra un
+catálogo publicado y un snapshot con `mb_artist` y `mb_release_group` completos (solo
+lectura; de `mb_release` toma el estado oficial y nunca lee `discogs_release`):
 
 ```sh
 .venv/bin/python -m src.eval.scene_report --catalog data/processed/catalog/catalog.sqlite \
-  --out data/processed/reports/scenes-draft.md     # --overwrite para regenerarlo
+  --snapshot-dir data/processed/snapshots/phase2/2026-12-03 \
+  --out data/processed/reports/scenes-draft-2.md     # --overwrite para regenerarlo
 ```
 
-El informe da por definición, revisada o no, cuántos artistas cumplen la regla, cuántos
-son de la biblioteca, 10 ejemplos por número de `release-group` y avisos (lugar o género
-que el catálogo no publica, nombre que hoy es un género). Para aprobar una escena, pon
+El informe da por definición, revisada o no, cuántos grupos cumplen la regla, cuántos
+son de la biblioteca, cuántos quedan fuera por debutar tarde y cuántos artistas no son
+grupos. Muestra los 10 grupos con más `release-group` y una muestra del resto, con el
+género que coincide y el año de debut, y avisa de lugares o géneros que el catálogo no
+publica y de nombres que hoy son un género. Para aprobar una escena, pon
 `reviewed = true` en su entrada; se aplica en la siguiente fusión.
 
 ## Pipeline anterior
@@ -260,9 +270,11 @@ pasos 8 y 10 pertenece a la vía aparcada.
 - `scene` sale casi solo de los tags: de los movimientos de Wikidata solo cuentan los
   que la taxonomía reconoce como escena, y su lista de escenas es muy corta. Las reglas
   de lugar, época y sonido (código de la fase 2) no dan nada hasta que se revise el
-  borrador de `src/merge/scenes.toml`. Comparan por década, así que un grupo activo en
-  la década de una escena la recibe aunque empezara después (en el catálogo 2026-12-03-4
-  el borrador alcanzaría a 4.559 artistas, 75 de la biblioteca).
+  borrador de `src/merge/scenes.toml`. Comparan por década y por año de debut, así que
+  un grupo que debutó a tiempo y siguió activo después la recibe aunque su obra
+  conocida sea posterior. En el catálogo 2026-12-03-4, con el tipo y el debut del
+  snapshot `phase2/2026-12-03`, el borrador alcanzaría a 2.027 grupos, 62 de la
+  biblioteca.
 - Los géneros de Wikidata exigen que la etiqueta entera sea un término conocido, así que
   se pierden variantes compuestas (`traditional folk music`, `French hip-hop`).
 - `sonic_peers`, `rhythm` y el mood de audio solo existen para artistas de la

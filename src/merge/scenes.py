@@ -2,9 +2,9 @@
 
 ``scenes.toml`` holds one ``[[scene]]`` entry per scene. Only entries marked
 ``reviewed = true`` are ever used: to recognise tags and Wikidata P135 labels by
-name or alias, and to give a scene to an artist whose origin, genres and active
-decades all match (facet source ``scene_rule``). Subcultures and ideologies are
-not scenes.
+name or alias (unless the term is already a genre, mood or trait), and to give a
+scene to a group whose origin, genres, active decades and debut year all match
+(facet source ``scene_rule``). Subcultures and ideologies are not scenes.
 """
 from __future__ import annotations
 
@@ -107,10 +107,10 @@ def _definition(entry: Any) -> SceneDefinition:
 
 
 def _check(definitions: Sequence[SceneDefinition]) -> None:
-    """Names and aliases are unique, and none of them is also a genre of a scene.
+    """Names and aliases are unique across the dictionary.
 
-    A reviewed name or alias becomes a scene term, which the taxonomy no longer
-    accepts as a genre; a scene that relied on it as a genre would stop matching.
+    A genre may be the scene's own name: a reviewed term that is a genre keeps
+    being a genre (see ``Taxonomy``), so the rule can still rely on it.
     """
     owners: dict[str, str] = {}
     for definition in definitions:
@@ -119,11 +119,6 @@ def _check(definitions: Sequence[SceneDefinition]) -> None:
                 raise ValueError(f"scene term {term!r} of {definition.name!r} is already used "
                                  f"by {owner!r}")
             owners[key(term)] = definition.name
-    for definition in definitions:
-        for genre in definition.genres:
-            if key(genre) in owners:
-                raise ValueError(f"scene {definition.name!r}: genre {genre!r} is also the name "
-                                 f"or alias of scene {owners[key(genre)]!r}")
 
 
 def load(path: Path = DEFAULT_PATH) -> tuple[SceneDefinition, ...]:
@@ -145,13 +140,16 @@ def _decade_starts(decades: Iterable[str]) -> list[int]:
 
 
 def applies(definition: SceneDefinition, *, city: str | None, country: str | None,
-            genres: Sequence[str], decades: Sequence[str]) -> bool:
+            genres: Sequence[str], decades: Sequence[str], debut: int | None = None) -> bool:
     """Whether place, sound and era all match, whether or not the definition is reviewed.
 
     The place matches when the country is the same and, if the place names a city,
     the city too; the sound when the artist has one of the scene's genres; the era
-    when an active decade overlaps ``first_year``-``last_year``.
+    when an active decade overlaps ``first_year``-``last_year`` and, if the debut
+    year is known, the artist debuted no later than ``last_year``.
     """
+    if debut is not None and definition.last_year is not None and debut > definition.last_year:
+        return False
     if not country:
         return False
     country_key, city_key = key(country), key(city) if city else None
@@ -168,12 +166,13 @@ def applies(definition: SceneDefinition, *, city: str | None, country: str | Non
 
 
 def matching(definitions: Iterable[SceneDefinition], *, city: str | None, country: str | None,
-             genres: Sequence[str], decades: Sequence[str]) -> list[str]:
+             genres: Sequence[str], decades: Sequence[str],
+             debut: int | None = None) -> list[str]:
     """Names of the reviewed definitions that apply, in definition order."""
     if not (country and genres and decades):
         return []
     return [definition.name for definition in definitions if definition.reviewed and applies(
-        definition, city=city, country=country, genres=genres, decades=decades)]
+        definition, city=city, country=country, genres=genres, decades=decades, debut=debut)]
 
 
 def by_country(definitions: Iterable[SceneDefinition]) -> dict[str, tuple[SceneDefinition, ...]]:

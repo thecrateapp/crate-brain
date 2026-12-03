@@ -6,7 +6,7 @@ from datetime import date
 import pytest
 
 from src.merge.evidence import ArtistEvidence, ReleaseGroup, WikidataClaim
-from src.merge.facets import build_profile
+from src.merge.facets import build_profile, debut_of
 from src.merge.scenes import Place, SceneDefinition, load, matching
 from src.merge.taxonomy import Taxonomy
 
@@ -26,9 +26,11 @@ DEFS = (
     scene("seattle grunge", [Place("United States", "Seattle")], ["grunge"], 1986, 1997),
     scene("krautrock scene", [Place("Germany")], ["krautrock"], 1968, 1979),
     scene("berlin techno", [Place("Germany", "Berlin")], ["techno"], 1989),
+    scene("los angeles punk", [Place("United States", "Los Angeles")], ["punk rock"], 1977, 1985),
+    scene("group sounds", [Place("Japan")], ["group sounds"], 1966, 1969, aliases=["dark"]),
 )
 UNREVIEWED = tuple(replace(definition, reviewed=False) for definition in DEFS)
-TAXONOMY = Taxonomy(("melodic death metal", "krautrock"), scenes=DEFS)
+TAXONOMY = Taxonomy(("melodic death metal", "krautrock", "group sounds"), scenes=DEFS)
 
 
 def evidence(**overrides) -> ArtistEvidence:
@@ -70,10 +72,49 @@ def test_unreviewed_definition_is_ignored():
                     decades=["1990s"]) == []
 
 
-def test_person_scene_from_rule_is_low():
-    _, facets = build(artist_type="Person", city="Seattle", country_code="US", tags=("grunge",),
-                      first_album="1992")
-    assert facets["scene"]["confidence"] == "low"
+@pytest.mark.parametrize("artist_type", ["Person", None, "Orchestra", "Other"])
+def test_only_groups_get_scenes_by_rule(artist_type):
+    profile, facets = build(artist_type=artist_type, city="Seattle", country_code="US",
+                            tags=("grunge",), first_album="1992")
+    assert profile.scene == [] and "scene" not in facets
+
+
+def test_group_formed_after_the_scene_gets_nothing():
+    # Active in the 1980s (formed 1989), but the scene ended in 1985.
+    profile, _ = build(artist_type="Group", city="Los Angeles", country_code="US",
+                       tags=("punk rock",), begin_date="1989", first_album="1991")
+    assert profile.scene == []
+
+
+def test_group_formed_within_the_scene_gets_it():
+    profile, _ = build(artist_type="Group", city="Los Angeles", country_code="US",
+                       tags=("punk rock",), begin_date="1979", first_album="1991")
+    assert profile.scene == ["los angeles punk"]
+
+
+def test_debut_after_the_last_year_gets_nothing():
+    assert matching(DEFS, city="Seattle", country="United States", genres=["grunge"],
+                    decades=["1990s"], debut=1998) == []
+    assert matching(DEFS, city="Seattle", country="United States", genres=["grunge"],
+                    decades=["1990s"], debut=1997) == ["seattle grunge"]
+
+
+def test_debut_does_not_limit_an_open_scene():
+    assert matching(DEFS, city="Berlin", country="Germany", genres=["techno"],
+                    decades=["2020s"], debut=2021) == ["berlin techno"]
+
+
+def test_debut_is_the_earliest_of_formation_and_first_counted_release():
+    groups = (ReleaseGroup("Album", (), "1982", True), ReleaseGroup("Album", ("Live",), "1975", True),
+              ReleaseGroup("Album", (), "1979", False))
+    assert debut_of(evidence(artist_type="Group", begin_date="1984", release_groups=groups),
+                    TODAY) == 1982
+    assert debut_of(evidence(artist_type="Group", begin_date="1980-05", release_groups=groups),
+                    TODAY) == 1980
+    # A person's begin date is a birth date.
+    assert debut_of(evidence(artist_type="Person", begin_date="1950", release_groups=groups),
+                    TODAY) == 1982
+    assert debut_of(evidence(artist_type="Group"), TODAY) is None
 
 
 def test_definitions_file_is_consistent():
@@ -122,11 +163,31 @@ def test_built_in_scene_names_are_still_recognised():
     assert Taxonomy(scenes=()).analyze("madchester").scenes == ["madchester"]
 
 
-def test_reviewed_scene_name_is_not_claimed_as_a_genre():
+def test_reviewed_term_that_is_a_genre_stays_a_genre_and_gives_no_tag_scene():
     taxonomy = Taxonomy(("gothenburg metal",), scenes=DEFS)
-    assert [match.name for match in taxonomy.analyze("gothenburg metal").genres] == ["heavy metal"]
-    assert [match.name for match in Taxonomy(("gothenburg metal",), scenes=UNREVIEWED)
-            .analyze("gothenburg metal").genres] == ["gothenburg metal"]
+    analysis = taxonomy.analyze("gothenburg metal")
+    assert [match.name for match in analysis.genres] == ["gothenburg metal"]
+    assert analysis.scenes == []
+    assert [match.name for match in TAXONOMY.analyze("group sounds").genres] == ["group sounds"]
+    assert TAXONOMY.analyze("group sounds").scenes == []
+
+
+def test_reviewed_term_that_is_a_mood_stays_a_mood():
+    analysis = TAXONOMY.analyze("dark")
+    assert (analysis.moods, analysis.scenes) == (["dark"], [])
+
+
+def test_scene_named_like_a_genre_comes_only_from_the_rule():
+    tagged, _ = build(artist_type="Group", city="Tokyo", country_code="US",
+                      tags=("group sounds",), first_album="1967")
+    assert tagged.genres == ["group sounds"] and tagged.scene == []
+    claims = {"P135": (WikidataClaim("group sounds", None, False),)}
+    movement, _ = build(wikidata=claims)
+    assert movement.scene == []
+    ruled, facets = build(artist_type="Group", city="Tokyo", country_code="JP",
+                          tags=("group sounds",), first_album="1967")
+    assert ruled.genres == ["group sounds"] and ruled.scene == ["group sounds"]
+    assert facets["scene"] == {"sources": ["scene_rule"], "confidence": "medium"}
 
 
 def test_wikidata_movement_named_by_an_alias_is_a_scene():
@@ -209,12 +270,16 @@ def test_load_reads_every_field(tmp_path):
                                aliases=["gothenburg metal"], reviewed=False)
 
 
+def test_load_accepts_a_scene_whose_genre_is_its_own_name(tmp_path):
+    (definition,) = load(write(tmp_path, entry(name="group sounds", genres='["group sounds"]')))
+    assert definition.genres == ("group sounds",)
+
+
 @pytest.mark.parametrize("body", [
     entry() + entry(),
+    entry(aliases='["Gothenburg  Melodic-Death metal"]'),
     entry(first=2001),
     entry(extra='label = "x"'),
-    entry(genres='["gothenburg metal"]', aliases='["gothenburg metal"]'),
-    entry(genres='["rock n roll"]', aliases='["rock & roll"]'),
     entry(genres="[]"),
     entry(name=""),
     entry().replace('city = "Gothenburg"', 'town = "Gothenburg"'),

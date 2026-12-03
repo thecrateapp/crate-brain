@@ -1,11 +1,14 @@
 # Music scenes: a place, an era and a sound. Subcultures and ideologies are not scenes.
 #
-# Only entries with reviewed = true are used, to recognise tags and Wikidata P135 by
-# name or alias and to give scenes by rule (source scene_rule). An artist matches when
-# its country is the same and, if the place names a city, its city too; it has one of
-# the genres; and one of its active decades overlaps first_year..last_year.
-# Countries, cities and genres are spelled as the catalog publishes them. A genre may
-# not also be the name or alias of a scene. Review report: src/eval/scene_report.py.
+# Only entries with reviewed = true are used. Their names and aliases give the scene in
+# tags and Wikidata P135, except a term that is already a genre, mood or trait: it keeps
+# that meaning and the scene then comes only from the rule. The rule (source scene_rule)
+# gives the scene to a group whose country is the same and, if the place names a city,
+# its city too; that has one of the genres; one of whose active decades overlaps
+# first_year..last_year; and whose debut (formation or first counted release) is no
+# later than last_year. Persons and other types never get a scene by rule.
+# Countries, cities and genres are spelled as the catalog publishes them; a genre may be
+# the scene's own name. Review report: src/eval/scene_report.py.
 #
 # Draft written from general knowledge on 2026-12-03 and checked against catalog
 # 2026-12-03-4; nothing here is reviewed yet.
@@ -39,33 +42,21 @@ name = "detroit techno"
 places = [{ country = "United States", city = "Detroit" }]
 genres = ["techno", "electro"]
 first_year = 1985
+last_year = 1999
 reviewed = false
 
 [[scene]]
 name = "chicago house"
 places = [{ country = "United States", city = "Chicago" }]
-genres = ["house", "hip house", "ghetto house", "garage house"]
+genres = ["chicago house", "house", "hip house", "ghetto house", "garage house"]
 first_year = 1984
-reviewed = false
-
-[[scene]]
-name = "chicago footwork"
-places = [{ country = "United States", city = "Chicago" }]
-genres = ["footwork", "juke"]
-first_year = 1998
-reviewed = false
-
-[[scene]]
-name = "chicago drill"
-places = [{ country = "United States", city = "Chicago" }]
-genres = ["drill"]
-first_year = 2010
+last_year = 1999
 reviewed = false
 
 [[scene]]
 name = "chicago blues"
 places = [{ country = "United States", city = "Chicago" }]
-genres = ["blues", "electric blues"]
+genres = ["chicago blues", "blues", "electric blues"]
 first_year = 1945
 last_year = 1975
 reviewed = false
@@ -165,7 +156,7 @@ reviewed = false
 [[scene]]
 name = "paisley underground"
 places = [{ country = "United States", city = "Los Angeles" }]
-genres = ["jangle pop", "neo-psychedelia"]
+genres = ["paisley underground", "jangle pop", "neo-psychedelia"]
 first_year = 1981
 last_year = 1989
 reviewed = false
@@ -213,14 +204,6 @@ last_year = 1971
 reviewed = false
 
 [[scene]]
-name = "laurel canyon sound"
-places = [{ country = "United States", city = "Los Angeles" }]
-genres = ["folk rock", "country rock", "singer-songwriter", "soft rock"]
-first_year = 1965
-last_year = 1975
-reviewed = false
-
-[[scene]]
 name = "greenwich village folk revival"
 places = [{ country = "United States", city = "New York" }, { country = "United States", city = "Manhattan" }]
 genres = ["folk", "contemporary folk", "folk rock"]
@@ -237,18 +220,10 @@ last_year = 1975
 reviewed = false
 
 [[scene]]
-name = "motown"
-places = [{ country = "United States", city = "Detroit" }]
-genres = ["soul", "rhythm and blues", "pop soul"]
-first_year = 1959
-last_year = 1972
-reviewed = false
-
-[[scene]]
 name = "philadelphia soul"
 aliases = ["philly soul"]
 places = [{ country = "United States", city = "Philadelphia" }]
-genres = ["soul", "rhythm and blues"]
+genres = ["philly soul", "soul"]
 first_year = 1967
 last_year = 1979
 reviewed = false
@@ -256,7 +231,7 @@ reviewed = false
 [[scene]]
 name = "new orleans r&b"
 places = [{ country = "United States", city = "New Orleans" }]
-genres = ["rhythm and blues", "rock and roll"]
+genres = ["new orleans r&b", "rhythm and blues", "rock and roll"]
 first_year = 1949
 last_year = 1965
 reviewed = false
@@ -285,31 +260,15 @@ last_year = 2005
 reviewed = false
 
 [[scene]]
-name = "bakersfield sound"
-places = [{ country = "United States", city = "Bakersfield" }, { country = "United States", city = "Oildale" }]
-genres = ["country", "honky tonk"]
-first_year = 1955
-last_year = 1975
-reviewed = false
-
-[[scene]]
-name = "nashville sound"
-places = [{ country = "United States", city = "Nashville" }]
-genres = ["country"]
-first_year = 1957
-last_year = 1969
-reviewed = false
-
-[[scene]]
 name = "minneapolis sound"
 places = [
   { country = "United States", city = "Minneapolis" },
   { country = "United States", city = "Saint Paul" },
   { country = "United States", city = "Minneapolis–Saint Paul" },
 ]
-genres = ["funk", "synth funk", "rhythm and blues", "contemporary r&b"]
+genres = ["minneapolis sound", "funk", "synth funk"]
 first_year = 1979
-last_year = 1990
+last_year = 1989
 reviewed = false
 
 [[scene]]
@@ -325,7 +284,7 @@ last_year = 1989
 reviewed = false
 
 [[scene]]
-name = "athens georgia"
+name = "athens college rock"
 places = [{ country = "United States", city = "Athens" }]
 genres = ["alternative rock", "jangle pop", "indie rock", "new wave"]
 first_year = 1978
@@ -368,13 +327,13 @@ name = "houston rap"
 places = [{ country = "United States", city = "Houston" }]
 genres = ["chopped and screwed", "southern hip hop"]
 first_year = 1990
-last_year = 2010
+last_year = 2009
 reviewed = false
 
 [[scene]]
 name = "memphis rap"
 places = [{ country = "United States", city = "Memphis" }]
-genres = ["hip hop", "gangsta rap", "horrorcore", "southern hip hop", "crunk"]
+genres = ["memphis rap", "horrorcore"]
 first_year = 1989
 last_year = 2003
 reviewed = false
@@ -403,7 +362,7 @@ places = [
 ]
 genres = ["hyphy"]
 first_year = 2000
-last_year = 2010
+last_year = 2009
 reviewed = false
 
 [[scene]]
@@ -466,7 +425,7 @@ name = "omaha indie"
 places = [{ country = "United States", city = "Omaha" }]
 genres = ["indie rock", "indie folk", "emo", "post hardcore"]
 first_year = 1993
-last_year = 2010
+last_year = 2009
 reviewed = false
 
 [[scene]]
@@ -474,7 +433,7 @@ name = "gainesville punk"
 places = [{ country = "United States", city = "Gainesville" }]
 genres = ["punk", "punk rock", "post hardcore", "melodic hardcore", "folk punk"]
 first_year = 1990
-last_year = 2010
+last_year = 2009
 reviewed = false
 
 [[scene]]
@@ -502,13 +461,6 @@ last_year = 2006
 reviewed = false
 
 [[scene]]
-name = "detroit ghettotech"
-places = [{ country = "United States", city = "Detroit" }]
-genres = ["ghettotech"]
-first_year = 1994
-reviewed = false
-
-[[scene]]
 name = "new york anti-folk"
 places = [
   { country = "United States", city = "New York" },
@@ -527,24 +479,7 @@ first_year = 1925
 last_year = 1945
 reviewed = false
 
-[[scene]]
-name = "west coast jazz"
-places = [{ country = "United States", city = "Los Angeles" }]
-genres = ["cool jazz"]
-first_year = 1950
-last_year = 1962
-reviewed = false
-
 # United Kingdom
-
-[[scene]]
-name = "madchester"
-aliases = ["baggy"]
-places = [{ country = "United Kingdom", city = "Manchester" }, { country = "United Kingdom", city = "Salford" }]
-genres = ["alternative dance", "neo-psychedelia"]
-first_year = 1986
-last_year = 1992
-reviewed = false
 
 [[scene]]
 name = "manchester post-punk"
@@ -560,7 +495,7 @@ aliases = ["bristol sound"]
 places = [{ country = "United Kingdom", city = "Bristol" }]
 genres = ["trip hop"]
 first_year = 1990
-last_year = 2000
+last_year = 1999
 reviewed = false
 
 [[scene]]
@@ -577,7 +512,7 @@ places = [
   { country = "United Kingdom", city = "Canterbury" },
   { country = "United Kingdom", city = "City of Canterbury" },
 ]
-genres = ["progressive rock", "jazz rock", "psychedelic rock"]
+genres = ["canterbury scene", "progressive rock", "jazz rock", "psychedelic rock"]
 first_year = 1966
 last_year = 1978
 reviewed = false
@@ -585,17 +520,9 @@ reviewed = false
 [[scene]]
 name = "merseybeat"
 places = [{ country = "United Kingdom", city = "Liverpool" }]
-genres = ["beat", "beat music", "rock and roll"]
+genres = ["merseybeat", "beat", "beat music"]
 first_year = 1958
 last_year = 1966
-reviewed = false
-
-[[scene]]
-name = "birmingham heavy metal"
-places = [{ country = "United Kingdom", city = "Birmingham" }]
-genres = ["heavy metal", "hard rock"]
-first_year = 1968
-last_year = 1975
 reviewed = false
 
 [[scene]]
@@ -609,7 +536,7 @@ reviewed = false
 [[scene]]
 name = "2 tone"
 places = [{ country = "United Kingdom", city = "Coventry" }, { country = "United Kingdom", city = "Birmingham" }]
-genres = ["ska"]
+genres = ["2 tone", "ska"]
 first_year = 1978
 last_year = 1984
 reviewed = false
@@ -685,25 +612,9 @@ last_year = 2009
 reviewed = false
 
 [[scene]]
-name = "london funky"
-places = [{ country = "United Kingdom", city = "London" }]
-genres = ["uk funky"]
-first_year = 2007
-last_year = 2012
-reviewed = false
-
-[[scene]]
-name = "london lovers rock"
-places = [{ country = "United Kingdom", city = "London" }]
-genres = ["lovers rock"]
-first_year = 1975
-last_year = 1990
-reviewed = false
-
-[[scene]]
 name = "british blues boom"
 places = [{ country = "United Kingdom" }]
-genres = ["british blues", "british rhythm & blues", "blues", "electric blues"]
+genres = ["british blues", "british rhythm & blues"]
 first_year = 1962
 last_year = 1969
 reviewed = false
@@ -726,7 +637,7 @@ reviewed = false
 # Europe
 
 [[scene]]
-name = "düsseldorf school"
+name = "düsseldorf krautrock"
 places = [{ country = "Germany", city = "Düsseldorf" }]
 genres = ["krautrock"]
 first_year = 1970
@@ -737,7 +648,7 @@ reviewed = false
 name = "neue deutsche welle"
 aliases = ["ndw"]
 places = [{ country = "Germany" }]
-genres = ["new wave"]
+genres = ["neue deutsche welle", "ndw"]
 first_year = 1979
 last_year = 1985
 reviewed = false
@@ -745,9 +656,9 @@ reviewed = false
 [[scene]]
 name = "hamburger schule"
 places = [{ country = "Germany", city = "Hamburg" }]
-genres = ["indie rock", "alternative rock"]
+genres = ["hamburger schule", "indie rock"]
 first_year = 1988
-last_year = 2000
+last_year = 1999
 reviewed = false
 
 [[scene]]
@@ -763,13 +674,6 @@ places = [{ country = "Germany", city = "Frankfurt am Main" }]
 genres = ["trance"]
 first_year = 1990
 last_year = 1999
-reviewed = false
-
-[[scene]]
-name = "cologne minimal techno"
-places = [{ country = "Germany", city = "Köln" }]
-genres = ["minimal techno", "microhouse", "minimal"]
-first_year = 1993
 reviewed = false
 
 [[scene]]
@@ -794,7 +698,7 @@ name = "umeå hardcore"
 places = [{ country = "Sweden", city = "Umeå" }]
 genres = ["hardcore punk", "metalcore", "post hardcore"]
 first_year = 1990
-last_year = 2000
+last_year = 1999
 reviewed = false
 
 [[scene]]
@@ -818,13 +722,13 @@ name = "rotterdam gabber"
 places = [{ country = "Netherlands", city = "Rotterdam" }]
 genres = ["hardcore techno"]
 first_year = 1992
-last_year = 2000
+last_year = 1999
 reviewed = false
 
 [[scene]]
 name = "nederbeat"
 places = [{ country = "Netherlands" }]
-genres = ["beat", "beat music", "garage rock", "freakbeat"]
+genres = ["nederbeat", "beat", "beat music", "freakbeat"]
 first_year = 1964
 last_year = 1969
 reviewed = false
@@ -848,40 +752,11 @@ last_year = 1986
 reviewed = false
 
 [[scene]]
-name = "rock radical vasco"
-places = [
-  { country = "Spain", city = "Bilbao" },
-  { country = "Spain", city = "San Sebastián" },
-  { country = "Spain", city = "Vitoria-Gasteiz" },
-  { country = "Spain", city = "Pamplona" },
-]
-genres = ["punk", "punk rock", "hardcore punk", "ska punk"]
-first_year = 1980
-last_year = 1990
-reviewed = false
-
-[[scene]]
 name = "rock andaluz"
 places = [{ country = "Spain", city = "Sevilla" }, { country = "Spain", city = "Córdoba" }]
-genres = ["progressive rock", "psychedelic rock"]
+genres = ["rock andaluz", "progressive rock"]
 first_year = 1974
 last_year = 1982
-reviewed = false
-
-[[scene]]
-name = "rumba catalana"
-places = [{ country = "Spain", city = "Barcelona" }]
-genres = ["rumba"]
-first_year = 1957
-last_year = 1985
-reviewed = false
-
-[[scene]]
-name = "nova cançó"
-places = [{ country = "Spain", city = "Barcelona" }]
-genres = ["folk", "folk rock"]
-first_year = 1961
-last_year = 1977
 reviewed = false
 
 [[scene]]
@@ -919,7 +794,7 @@ reviewed = false
 [[scene]]
 name = "anatolian rock"
 places = [{ country = "Türkiye" }]
-genres = ["psychedelic rock", "folk rock", "rock", "progressive rock"]
+genres = ["anatolian rock"]
 first_year = 1965
 last_year = 1979
 reviewed = false
@@ -929,24 +804,9 @@ reviewed = false
 [[scene]]
 name = "lagos afrobeat"
 places = [{ country = "Nigeria", city = "Lagos" }]
-genres = ["afrobeat", "highlife"]
+genres = ["afrobeat"]
 first_year = 1970
 last_year = 1985
-reviewed = false
-
-[[scene]]
-name = "durban gqom"
-places = [{ country = "South Africa", city = "Durban" }]
-genres = ["gqom"]
-first_year = 2010
-reviewed = false
-
-[[scene]]
-name = "swinging addis"
-places = [{ country = "Ethiopia", city = "Ādīs Ābeba" }]
-genres = ["ethio-jazz", "jazz", "funk", "soul"]
-first_year = 1969
-last_year = 1975
 reviewed = false
 
 [[scene]]
@@ -954,23 +814,15 @@ name = "kinshasa rumba"
 places = [{ country = "Congo, The Democratic Republic of the", city = "Kinshasa" }]
 genres = ["congolese rumba", "soukous", "rumba"]
 first_year = 1955
-last_year = 1990
+last_year = 1989
 reviewed = false
 
 [[scene]]
 name = "zamrock"
 places = [{ country = "Zambia" }]
-genres = ["psychedelic rock", "garage rock", "rock", "funk"]
+genres = ["zamrock"]
 first_year = 1970
-last_year = 1980
-reviewed = false
-
-[[scene]]
-name = "oran raï"
-places = [{ country = "Algeria", city = "Oran" }]
-genres = ["raï"]
-first_year = 1975
-last_year = 1995
+last_year = 1979
 reviewed = false
 
 # Latin America and the Caribbean
@@ -978,32 +830,9 @@ reviewed = false
 [[scene]]
 name = "jovem guarda"
 places = [{ country = "Brazil" }]
-genres = ["rock and roll", "beat", "garage rock", "pop rock"]
+genres = ["jovem guarda"]
 first_year = 1965
 last_year = 1968
-reviewed = false
-
-[[scene]]
-name = "clube da esquina"
-places = [{ country = "Brazil", city = "Belo Horizonte" }]
-genres = ["mpb"]
-first_year = 1970
-last_year = 1979
-reviewed = false
-
-[[scene]]
-name = "baile funk"
-places = [{ country = "Brazil", city = "Rio de Janeiro" }]
-genres = ["funk carioca"]
-first_year = 1989
-reviewed = false
-
-[[scene]]
-name = "rock nacional"
-places = [{ country = "Argentina", city = "Buenos Aires" }]
-genres = ["rock", "pop rock", "progressive rock", "folk rock", "hard rock"]
-first_year = 1965
-last_year = 1985
 reviewed = false
 
 [[scene]]
@@ -1017,7 +846,7 @@ reviewed = false
 [[scene]]
 name = "nueva canción chilena"
 places = [{ country = "Chile" }]
-genres = ["nueva canción", "folk", "singer-songwriter"]
+genres = ["nueva canción"]
 first_year = 1965
 last_year = 1973
 reviewed = false
@@ -1025,7 +854,7 @@ reviewed = false
 [[scene]]
 name = "nortec"
 places = [{ country = "Mexico", city = "Tijuana" }]
-genres = ["electronic"]
+genres = ["nortec"]
 first_year = 1999
 last_year = 2009
 reviewed = false
@@ -1033,29 +862,22 @@ reviewed = false
 [[scene]]
 name = "chicha"
 places = [{ country = "Peru" }]
-genres = ["cumbia peruana", "cumbia"]
+genres = ["chicha"]
 first_year = 1965
 last_year = 1989
 reviewed = false
 
 [[scene]]
-name = "cartagena champeta"
-places = [{ country = "Colombia", city = "Cartagena" }]
-genres = ["champeta"]
-first_year = 1980
-reviewed = false
-
-[[scene]]
 name = "jamaican ska"
 places = [{ country = "Jamaica" }]
-genres = ["ska"]
+genres = ["jamaican ska", "ska"]
 first_year = 1959
 last_year = 1966
 reviewed = false
 
 [[scene]]
 name = "kingston rocksteady"
-places = [{ country = "Jamaica" }]
+places = [{ country = "Jamaica", city = "Kingston" }]
 genres = ["rocksteady"]
 first_year = 1966
 last_year = 1969
@@ -1069,14 +891,6 @@ first_year = 1968
 last_year = 1985
 reviewed = false
 
-[[scene]]
-name = "jamaican roots reggae"
-places = [{ country = "Jamaica" }]
-genres = ["reggae"]
-first_year = 1968
-last_year = 1983
-reviewed = false
-
 # Asia and Oceania
 
 [[scene]]
@@ -1085,12 +899,13 @@ aliases = ["japanese noise"]
 places = [{ country = "Japan" }]
 genres = ["noise"]
 first_year = 1979
+last_year = 1999
 reviewed = false
 
 [[scene]]
 name = "group sounds"
 places = [{ country = "Japan" }]
-genres = ["garage rock", "beat", "psychedelic rock"]
+genres = ["group sounds"]
 first_year = 1966
 last_year = 1969
 reviewed = false
@@ -1098,18 +913,17 @@ reviewed = false
 [[scene]]
 name = "dunedin sound"
 places = [{ country = "New Zealand", city = "Dunedin" }]
-genres = ["indie pop", "jangle pop", "indie rock", "post punk"]
+genres = ["dunedin sound", "indie pop", "jangle pop", "indie rock"]
 first_year = 1980
 last_year = 1995
 reviewed = false
 
 [[scene]]
 name = "australian pub rock"
-aliases = ["oz rock"]
 places = [{ country = "Australia" }]
 genres = ["pub rock"]
 first_year = 1974
-last_year = 1990
+last_year = 1989
 reviewed = false
 
 # Canada

@@ -134,11 +134,26 @@ def _release_years(ev: ArtistEvidence, today: date) -> list[tuple[int, bool]]:
     return years
 
 
+def _formation_year(ev: ArtistEvidence, today: date) -> int | None:
+    """A group's formation year; a person's begin date is a birth date and does not count."""
+    formed = _year(ev.begin_date)
+    if ev.artist_type == "Group" and formed and EARLIEST_RECORDING <= formed <= today.year:
+        return formed
+    return None
+
+
+def debut_of(ev: ArtistEvidence, today: date) -> int | None:
+    """Earliest of a group's formation year and the first release year the era counts."""
+    years = [year for year, _ in _release_years(ev, today)]
+    if formed := _formation_year(ev, today):
+        years.append(formed)
+    return min(years, default=None)
+
+
 def era_of(ev: ArtistEvidence, today: date) -> Era:
     years = _release_years(ev, today)
     decades = {_decade(year) for year, _ in years}
-    formed = _year(ev.begin_date)
-    if ev.artist_type == "Group" and formed and EARLIEST_RECORDING <= formed <= today.year:
+    if formed := _formation_year(ev, today):
         decades.add(_decade(formed))
     albums = Counter(_decade(year) for year, studio in years if studio)
     peak = None
@@ -203,23 +218,23 @@ def _wikidata_scenes(ev: ArtistEvidence, taxonomy: Taxonomy) -> list[str]:
 
 
 def _scenes(ev: ArtistEvidence, taxonomy: Taxonomy, origin: Origin, era: Era,
-            genres: list[str]) -> tuple[list[str], dict | None]:
+            genres: list[str], today: date) -> tuple[list[str], dict | None]:
     """Scenes named by tags or P135 first, then those of reviewed place, era and sound rules.
 
-    A person's city is their birthplace, so a rule only speaks for a person
-    without any named scene, and with low confidence.
+    Only groups get rule scenes: a person's city is a birthplace, not where they
+    played. A group must also have debuted by the scene's last year.
     """
     named, sources = _tag_facet(ev, taxonomy, "scenes")
     movements = _wikidata_scenes(ev, taxonomy)
     if movements:
         named = list(dict.fromkeys(named + movements))
         sources = [*sources, "wikidata"]
-    group = ev.artist_type == "Group"
     ruled: list[str] = []
-    if group or not named:
+    if ev.artist_type == "Group":
         ruled = [scene for scene in matching(
             taxonomy.scenes_in(origin.country), city=origin.city, country=origin.country,
-            genres=genres, decades=era.active_decades) if scene not in named]
+            genres=genres, decades=era.active_decades, debut=debut_of(ev, today))
+            if scene not in named]
     scenes = (named + ruled)[:MAX_SCENES]
     if not scenes:
         return [], None
@@ -228,7 +243,7 @@ def _scenes(ev: ArtistEvidence, taxonomy: Taxonomy, origin: Origin, era: Era,
     sources = [*sources, "scene_rule"]
     if ev.name_match:
         return scenes, _entry([*sources, "name_match"], "low")
-    return scenes, _entry(sources, "medium" if group else "low")
+    return scenes, _entry(sources, "medium")
 
 
 def _genres(ev: ArtistEvidence, taxonomy: Taxonomy) -> tuple[list[str], dict | None]:
@@ -317,7 +332,7 @@ def build_profile(ev: ArtistEvidence, taxonomy: Taxonomy,
     if genre_entry:
         facets["genres"] = genre_entry
 
-    scenes, scene_entry = _scenes(ev, taxonomy, origin, era, genres)
+    scenes, scene_entry = _scenes(ev, taxonomy, origin, era, genres, today)
     if scene_entry:
         facets["scene"] = scene_entry
 
