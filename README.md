@@ -162,7 +162,7 @@ pasos 8 y 10 pertenece a la vía aparcada.
 - El vocabulario de tags contiene ruido, como cadenas puramente numéricas.
 - El dataset de entidades pide en la respuesta datos acústicos e IDs internos que no se
   pueden deducir del nombre. No debe usarse para entrenar tal cual.
-- No hay pruebas automatizadas ni repositorio git.
+- No hay pruebas automatizadas. El repositorio git existe desde el 2026-12-03, sin remoto.
 
 ## Situación a 2026-12-03, 10:03
 
