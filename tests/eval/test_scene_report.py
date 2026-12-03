@@ -8,6 +8,7 @@ import pytest
 
 from src.etl import extract_mb_artists, extract_mb_release_groups, extract_mb_releases
 from src.etl.snapshot import SnapshotWriter
+from src.eval import scene_report
 from src.eval.scene_report import (Facts, candidates, report, snapshot_facts, tally, warnings,
                                    write_atomic)
 from src.merge.scenes import Place, SceneDefinition
@@ -120,8 +121,8 @@ def test_snapshot_gives_type_and_debut_with_the_era_rules(snapshot):
                      "late": Facts("Group", 1999)}
 
 
-def test_report_reads_the_catalog_read_only(tmp_path, snapshot):
-    path = tmp_path / "catalog.sqlite"
+def make_catalog(path, albums=None):
+    """The tables the report reads. ``albums`` is a row count; ``None`` leaves the table out."""
     db = sqlite3.connect(path)
     db.executescript("""
       CREATE TABLE artists(mbid TEXT, name TEXT, rg_count INTEGER, local_priority INTEGER,
@@ -130,9 +131,63 @@ def test_report_reads_the_catalog_read_only(tmp_path, snapshot):
       INSERT INTO meta VALUES ('catalog_version', '2026-12-03');
     """)
     db.executemany("INSERT INTO artists VALUES (?, ?, ?, ?, ?)", ROWS)
+    if albums is not None:
+        db.execute("CREATE TABLE albums(rg_mbid TEXT PRIMARY KEY)")
+        db.executemany("INSERT INTO albums VALUES (?)", [(f"rg{n}",) for n in range(albums)])
     db.commit()
     db.close()
+    return path
+
+
+def report_of(tmp_path, snapshot, definitions=(GRUNGE, GHOST), albums=None):
+    path = make_catalog(tmp_path / "catalog.sqlite", albums)
+    return report(path, snapshot, definitions, scenes_path="scenes.toml", today=TODAY)
+
+
+@pytest.mark.parametrize("albums,warned", [(None, True), (0, True), (1, False)])
+def test_the_old_catalog_notice_depends_on_the_catalog_having_albums(tmp_path, snapshot, albums,
+                                                                     warned):
+    text = report_of(tmp_path, snapshot, albums=albums)
+    assert ("**Aviso:** este catálogo no tiene álbumes" in text) is warned
+    assert ("> " in text) is warned
+
+
+def test_rejected_definitions_are_kept_unreviewed_not_deleted(tmp_path, snapshot):
+    approval = report_of(tmp_path, snapshot).split("## Cómo aprobar")[1].split("## Cómo leer")[0]
+    text = " ".join(approval.split())
+    assert "para descartarla, déjala con `reviewed = false`" in text
+    assert "borra la entrada" not in text.replace("no borres la entrada", "")
+
+
+def test_a_dictionary_that_matches_nobody_still_gives_a_report(tmp_path, snapshot):
+    assert snapshot_facts(snapshot, [], TODAY) == {}
+    text = report_of(tmp_path, snapshot, definitions=(GHOST,))
+    assert "| atlantis | 0 | 0 | 0 | 0 |" in text
+
+
+def test_candidates_reach_duckdb_without_executemany(snapshot, monkeypatch):
+    """AGENTS.md forbids it for loading into DuckDB."""
+    connect = scene_report.duckdb.connect
+
+    class NoExecutemany:
+        def __init__(self):
+            self.db = connect()
+
+        def executemany(self, *args, **kwargs):
+            raise AssertionError("executemany used")
+
+        def __getattr__(self, name):
+            return getattr(self.db, name)
+
+    monkeypatch.setattr(scene_report.duckdb, "connect", NoExecutemany)
+    assert snapshot_facts(snapshot, ["big", "big"], TODAY) == {"big": Facts("Group", 1987)}
+
+
+def test_report_reads_the_catalog_read_only(tmp_path, snapshot):
+    path = make_catalog(tmp_path / "catalog.sqlite")
+    before = path.read_bytes()
     text = report(path, snapshot, (GRUNGE, GHOST), scenes_path="scenes.toml", today=TODAY)
+    assert path.read_bytes() == before
     assert "versión `2026-12-03`" in text and "reviewed = true" in text
     summary = text.split("## Resumen")[1].split("## Definiciones")[0]
     assert summary.index("seattle grunge") < summary.index("atlantis")

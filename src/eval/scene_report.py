@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 import duckdb
+import pyarrow as pa
 
 from src.etl.snapshot import part_paths, read_manifest
 from src.merge.evidence import ArtistEvidence, ReleaseGroup
@@ -155,8 +156,7 @@ def snapshot_facts(root: Path, mbids: Iterable[str], today: date) -> dict[str, F
     db = duckdb.connect()
     try:
         db.execute("SET memory_limit='1GB'; SET threads=2")
-        db.execute("CREATE TABLE wanted(mbid VARCHAR)")
-        db.executemany("INSERT INTO wanted VALUES (?)", [(mbid,) for mbid in set(mbids)])
+        db.register("wanted", pa.table({"mbid": pa.array(sorted(set(mbids)), pa.string())}))
         artists = db.execute(f"""
           SELECT mbid, type, begin_date, end_date, ended
           FROM {_parquet(root, 'mb_artist', 'artists')} WHERE mbid IN (SELECT mbid FROM wanted)
@@ -266,7 +266,7 @@ def _examples(matches: list[Match]) -> list[str]:
 
 
 def render(definitions: Sequence[SceneDefinition], found: Found, *, catalog: str, version: str,
-           snapshot: str, scenes_path: str, today: date) -> str:
+           snapshot: str, scenes_path: str, today: date, has_albums: bool) -> str:
     reviewed = sum(definition.reviewed for definition in definitions)
     lines = [
         "# Borrador de escenas: revisión",
@@ -275,18 +275,26 @@ def render(definitions: Sequence[SceneDefinition], found: Found, *, catalog: str
         f"`{snapshot}` y `{scenes_path}`: {len(definitions)} definiciones, {reviewed} "
         "revisadas.",
         "",
-        "> **Aviso:** este catálogo es anterior a las reglas nuevas de épocas y sellos de la",
-        "> fase 2. Origen, géneros y décadas salen de él; tipo de artista y año de debut, del",
-        "> snapshot con las reglas actuales. Los recuentos cambiarán con la próxima fusión.",
-        "",
+    ]
+    # Albums came with the phase 2 era and label rules, so a catalog holding them has both.
+    if not has_albums:
+        lines += [
+            "> **Aviso:** este catálogo no tiene álbumes: es anterior a la fase 2 y a sus reglas",
+            "> de épocas y sellos, o se publicó sin ellos. Origen, géneros y décadas salen de él;",
+            "> tipo de artista y año de debut, del snapshot con las reglas actuales. Los",
+            "> recuentos pueden cambiar con una fusión nueva.",
+            "",
+        ]
+    lines += [
         "## Cómo aprobar",
         "",
         "- Para aprobar una escena, pon `reviewed = true` en su entrada de",
         "  `src/merge/scenes.toml`. Solo se publican las entradas con `reviewed = true`; las",
         "  demás no tienen ningún efecto.",
         "- Para corregirla, cambia `places`, `genres`, `first_year` o `last_year`; para",
-        "  descartarla, borra la entrada. País, ciudad y género se escriben como los publica",
-        "  el catálogo (`Köln`, `Sankt-Peterburg`, `post punk`).",
+        "  descartarla, déjala con `reviewed = false`, que no tiene ningún efecto, y no borres",
+        "  la entrada: una prueba exige entre 100 y 150 definiciones. País, ciudad y género se",
+        "  escriben como los publica el catálogo (`Köln`, `Sankt-Peterburg`, `post punk`).",
         "- Al aprobarla, su nombre y sus alias dan la escena en tags y P135, salvo los que",
         "  hoy son un género, un mood o un rasgo: esos siguen siéndolo y la escena solo sale",
         "  de la regla.",
@@ -351,11 +359,19 @@ def write_atomic(path: Path, text: str) -> None:
     os.replace(temporary, path)
 
 
+def _has_albums(db: sqlite3.Connection) -> bool:
+    """Catalogs published before phase 2 have no albums table."""
+    table = db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'albums'")
+    return table.fetchone() is not None and db.execute(
+        "SELECT 1 FROM albums LIMIT 1").fetchone() is not None
+
+
 def report(catalog: Path, snapshot: Path, definitions: Sequence[SceneDefinition], *,
            scenes_path: str, today: date) -> str:
     db = sqlite3.connect(f"{catalog.resolve().as_uri()}?mode=ro", uri=True)
     try:
         row = db.execute("SELECT value FROM meta WHERE key = 'catalog_version'").fetchone()
+        has_albums = _has_albums(db)
         scan = candidates(db.execute(
             "SELECT mbid, name, rg_count, local_priority, profile_json FROM artists"),
             definitions)
@@ -364,7 +380,7 @@ def report(catalog: Path, snapshot: Path, definitions: Sequence[SceneDefinition]
     facts = snapshot_facts(snapshot, [candidate.mbid for candidate in scan.candidates], today)
     return render(definitions, tally(scan, facts, definitions), catalog=str(catalog),
                   version=row[0] if row else "?", snapshot=str(snapshot),
-                  scenes_path=scenes_path, today=today)
+                  scenes_path=scenes_path, today=today, has_albums=has_albums)
 
 
 def main() -> None:
