@@ -1,4 +1,4 @@
-"""Turn the source snapshots into canonical artist tables with provenance."""
+"""Turn the source snapshots into canonical artist and album tables with provenance."""
 from __future__ import annotations
 
 import argparse
@@ -14,6 +14,7 @@ import pyarrow.parquet as pq
 
 from src.common.names import normalize_name
 from src.etl.incremental import content_hash
+from src.merge.albums import AlbumEvidence, build_album, iter_albums
 from src.merge.evidence import ArtistEvidence, genre_vocabulary, iter_evidence, missing_sources
 from src.merge.facets import build_profile
 from src.merge.taxonomy import Taxonomy
@@ -25,6 +26,10 @@ ARTISTS = pa.schema([
     ("rg_count", pa.int64()), ("local_priority", pa.bool_()), ("profile_json", pa.string()),
     ("facets_json", pa.string()), ("content_hash", pa.string())])
 NAMES = pa.schema([("mbid", pa.string()), ("name_norm", pa.string()), ("kind", pa.string())])
+ALBUMS = pa.schema([
+    ("rg_mbid", pa.string()), ("artist_mbid", pa.string()), ("title_norm", pa.string()),
+    ("first_date", pa.string()), ("official", pa.bool_()), ("profile_json", pa.string()),
+    ("facets_json", pa.string()), ("content_hash", pa.string())])
 
 
 def name_rows(ev: ArtistEvidence) -> list[dict]:
@@ -47,6 +52,38 @@ def artist_row(ev: ArtistEvidence, taxonomy: Taxonomy, today: date) -> dict:
     }
     row["content_hash"] = content_hash([row, list(ev.aliases)])
     return row
+
+
+def album_row(ev: AlbumEvidence, taxonomy: Taxonomy) -> dict:
+    profile, facets = build_album(ev, taxonomy)
+    row = {
+        "rg_mbid": ev.rg_mbid, "artist_mbid": ev.artist_mbid,
+        "title_norm": normalize_name(ev.title), "first_date": ev.first_release_date,
+        "official": ev.official, "profile_json": profile.model_dump_json(),
+        "facets_json": json.dumps(facets, ensure_ascii=False, sort_keys=True),
+    }
+    row["content_hash"] = content_hash(row)
+    return row
+
+
+def _write_albums(root: Path, out: Path, taxonomy: Taxonomy) -> dict[str, int]:
+    """Write ``albums.parquet.tmp`` by batches; the caller renames it."""
+    counts = {"albums": 0, "albums_with_genres": 0}
+    rows: list[dict] = []
+    with pq.ParquetWriter(out / "albums.parquet.tmp", ALBUMS) as writer:
+        for ev in iter_albums(root, out / "albums.duckdb"):
+            row = album_row(ev, taxonomy)
+            rows.append(row)
+            counts["albums"] += 1
+            counts["albums_with_genres"] += '"genres"' in row["facets_json"]
+            if len(rows) >= BATCH:
+                writer.write_table(pa.Table.from_pylist(rows, schema=ALBUMS))
+                rows.clear()
+                if counts["albums"] % 500_000 == 0:
+                    print(f"canonical: {counts['albums']:,} albums", flush=True)
+        if rows:
+            writer.write_table(pa.Table.from_pylist(rows, schema=ALBUMS))
+    return counts
 
 
 def run(root: Path, today: date) -> dict:
@@ -85,7 +122,8 @@ def run(root: Path, today: date) -> dict:
     finally:
         for writer in writers.values():
             writer.close()
-    for name in targets:
+    counts.update(_write_albums(root, out, taxonomy))
+    for name in (*targets, "albums"):
         os.replace(out / f"{name}.parquet.tmp", out / f"{name}.parquet")
     (out / "vocabulary.json").write_text(
         json.dumps(vocabulary, ensure_ascii=False), encoding="utf-8")

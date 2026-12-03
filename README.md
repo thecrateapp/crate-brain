@@ -222,6 +222,33 @@ género que coincide y el año de debut, y avisa de lugares o géneros que el ca
 publica y de nombres que hoy son un género. Para aprobar una escena, pon
 `reviewed = true` en su entrada; se aplica en la siguiente fusión.
 
+### Álbumes
+
+`build_canonical` escribe también `canonical/albums.parquet` (`rg_mbid, artist_mbid,
+title_norm, first_date, official, profile_json, facets_json, content_hash`), un
+`AlbumProfile` por `release-group` (`src/merge/albums.py`):
+
+- El artista es el primer crédito. No dan álbum los grupos cuyo primer crédito es un
+  artista comodín (`Various Artists`, `[unknown]`…), ni los que no tienen título.
+- `genres` sale solo de los tags del propio grupo, con la regla de umbral de los
+  artistas (no se heredan del artista); `raw_genres`, hasta 20 tags con votos positivos.
+- `editions`: releases oficiales por fecha (una fecha solo con año va antes que las
+  completas de ese año; sin fecha, al final), como máximo 20. Cada edición lleva sus
+  sellos sin `[no label]` ni `Not On Label`, el código de país de MusicBrainz y el
+  master de Discogs del grupo, solo si enlaza exactamente uno.
+- `track_count` es el de la primera edición oficial; una edición sin lista de pistas
+  da `null`.
+- Confianza: alta con géneros y release oficial, media con uno de los dos, baja sin
+  ninguno.
+- `facets_json` da fuente y confianza de `genres`, `decade` (primera fecha del grupo;
+  baja sin release oficial), `labels` (los de la primera edición), `editions`,
+  `track_count` y `discogs_master_id`.
+
+Sobre `phase2b/2026-12-03` (solo álbumes, DuckDB a 2 GB y 8 hilos, 2026-12-03): 571 s,
+memoria máxima 2,34 GB, 4.368.882 álbumes de 4.673.291 grupos (301.563 omitidos por
+`Various Artists` o `[unknown]`). Con géneros, 1.512.722; confianza alta 1.420.644,
+media 2.679.227 y baja 269.011; sin release oficial, 361.089. Parquet de 1,5 GB.
+
 ## Pipeline anterior
 
 Los scripts siguientes preceden al catálogo. Los extractores nuevos sustituyen a
@@ -287,6 +314,11 @@ pasos 8 y 10 pertenece a la vía aparcada.
 - La búsqueda parcial solo considera las primeras 50 coincidencias por popularidad
   (número de `release-group`).
 - La precisión no está medida: `eval/gold_artists.jsonl` está sin verificar.
+- En álbumes, una edición fechada solo con el año va antes que las de fecha completa de
+  ese año, así que la «primera edición» (su `track_count` y sus sellos) puede ser una
+  regional y no la original: en 63.641 álbumes reales la primera edición tiene solo el
+  año y la siguiente, fecha completa del mismo año (`Who's Next` toma la canadiense de
+  MCA Records; `Abbey Road`, la española de Odeon).
 
 ## Limitaciones del pipeline anterior
 

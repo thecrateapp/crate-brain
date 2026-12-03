@@ -1,0 +1,239 @@
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import pyarrow.parquet as pq
+import pytest
+
+from src.dataset.schema import AlbumProfile
+from src.merge import build_canonical
+from src.merge.albums import build_album, iter_albums
+from src.merge.evidence import SPECIAL_MBIDS
+from src.merge.taxonomy import Taxonomy
+from tests.merge.conftest import NO_LABEL_MBID, build_root, release_tables
+
+
+def _group(rg, title, year=None, primary="Album"):
+    return {"rg_mbid": rg, "title": title, "primary_type": primary, "secondary_types": [],
+            "first_release_date": year}
+
+
+def _release(release, rg, status="Official", day=None, tracks=10, country=None):
+    return {"release_mbid": release, "rg_mbid": rg, "status": status, "date": day,
+            "country": country, "track_count": tracks}
+
+
+def album_tables() -> dict[str, dict[str, list[dict]]]:
+    """Release tables plus album titles, dated editions and a few edge cases.
+
+    rg1 has three official releases (one undated) and a dated bootleg, and rock tags
+    that outweigh jazz below the genre threshold; "many" has
+    25 official releases; "boot" only a bootleg; "compilation" is credited first to
+    Various Artists; "untagged" belongs to A, which has artist tags; "duet" credits
+    B before A; "nameless" has no title; "dropped" credits no artist at all.
+    """
+    tables = release_tables()
+    groups = tables["mb_release_group"]
+    titles = {"rg1": "Who's Next", "rg2": "Live Single", "rg3": "Three", "rg4": "Four",
+              "rgB": "Bootleg Only", "rgS": "Self Made", "rgV": "Various Hits"}
+    for group in groups["release_groups"]:
+        group["title"] = titles[group["rg_mbid"]]
+    groups["release_groups"] += [
+        _group("many", "Many Editions", "1980"), _group("boot", "Bootleg", "1999"),
+        _group("compilation", "Various Gold", "1990"), _group("untagged", "Untagged", "1985"),
+        _group("duet", "Duet", "2000"), _group("nameless", None, "2001"),
+        _group("dropped", "Dropped", "2002")]
+    groups["credits"] += [{"rg_mbid": rg, "artist_mbid": artist} for rg, artist in (
+        ("many", "A"), ("boot", "A"), ("compilation", SPECIAL_MBIDS[0]), ("compilation", "A"),
+        ("untagged", "A"), ("duet", "B"), ("duet", "A"), ("nameless", "A"))]
+    for tag in groups["tags"]:
+        if tag["rg_mbid"] == "rg1":
+            tag["votes"] = 9
+    groups["tags"] += [
+        {"rg_mbid": "rg1", "tag": "jazz", "votes": 1, "is_genre": True},
+        {"rg_mbid": "rg1", "tag": "seen live", "votes": 2, "is_genre": False},
+        {"rg_mbid": "rg1", "tag": "awful", "votes": -3, "is_genre": False},
+        {"rg_mbid": "many", "tag": "rock", "votes": 1, "is_genre": True}]
+    groups["links"] = [{"rg_mbid": "rg1", "discogs_master_id": 10},
+                       {"rg_mbid": "rg3", "discogs_master_id": 31},
+                       {"rg_mbid": "rg3", "discogs_master_id": 32}]
+    releases = tables["mb_release"]
+    for release in releases["releases"]:
+        release.update({"r1": {"date": "1971-08-20", "country": "GB", "track_count": 9},
+                        "r1b": {"date": None, "track_count": 0}}.get(release["release_mbid"], {}))
+    releases["releases"] += [
+        _release("r1c", "rg1", day="1971", tracks=8, country="US"),
+        _release("r1x", "rg1", "Bootleg", day="1970"),
+        _release("bootr", "boot", "Bootleg", day="1999"),
+        _release("compr", "compilation", day="1990"),
+        _release("untr", "untagged", day="1985"),
+        _release("duetr", "duet", day="2000"),
+        *(_release(f"m{n:02d}", "many", day=f"19{80 + n}") for n in range(25))]
+    releases["labels"] += [
+        {"release_mbid": "r1c", "label_mbid": "L-TR", "label_name": "Track Record"},
+        {"release_mbid": "r1c", "label_mbid": None, "label_name": "Not On Label"},
+        {"release_mbid": "r1c", "label_mbid": NO_LABEL_MBID, "label_name": "[no label]"},
+        {"release_mbid": "r1c", "label_mbid": "L-DE", "label_name": "Decca"},
+        {"release_mbid": "r1c", "label_mbid": "L-TR", "label_name": "Track Record"}]
+    return tables
+
+
+@pytest.fixture(scope="module")
+def albums(tmp_path_factory):
+    root = build_root(tmp_path_factory.mktemp("albums") / "snap", album_tables())
+    taxonomy = Taxonomy()
+    built = {}
+    for ev in iter_albums(root, root / "work.duckdb"):
+        built[ev.rg_mbid] = build_album(ev, taxonomy)
+    return built
+
+
+@pytest.fixture
+def album_for(albums):
+    return lambda rg: albums[rg][0]
+
+
+def test_editions_sorted_with_undated_last(album_for):
+    assert [e.release_date for e in album_for("rg1").editions] == ["1971", "1971-08-20", None]
+
+
+def test_editions_capped_at_twenty(album_for):
+    assert len(album_for("many").editions) == 20
+
+
+def test_group_without_official_release_is_low(album_for):
+    assert album_for("boot").editions == [] and album_for("boot").confidence == "low"
+
+
+def test_various_artists_compilation_is_skipped(albums):
+    assert "compilation" not in albums
+
+
+def test_genres_are_not_inherited_from_artist(album_for):
+    assert album_for("untagged").genres == []
+
+
+def test_profiles_follow_the_contract(albums):
+    for profile, _ in albums.values():
+        AlbumProfile.model_validate(profile.model_dump())
+
+
+def test_identity_title_and_types(album_for):
+    album = album_for("rg1")
+    assert (album.entity_id, album.release_group_mbid, album.album) == ("rg1", "rg1", "Who's Next")
+    assert (album.artist, album.artist_mbid) == ("Artist A", "A")
+    assert (album.primary_type, album.secondary_types) == ("Album", [])
+    assert album_for("rg2").secondary_types == ["Live"]
+
+
+def test_artist_is_the_first_credit_not_the_smallest_mbid(album_for):
+    assert album_for("duet").artist_mbid == "B"
+
+
+def test_groups_without_title_or_credit_are_skipped(albums):
+    assert "nameless" not in albums and "dropped" not in albums
+
+
+def test_genres_from_own_tags_with_the_artist_threshold(albums):
+    profile, facets = albums["rg1"]
+    assert profile.genres == ["rock"]
+    assert facets["genres"] == {"sources": ["musicbrainz_release_group"], "confidence": "medium"}
+
+
+def test_raw_genres_are_positive_tags_by_votes(album_for):
+    assert album_for("rg1").raw_genres == ["rock", "seen live", "jazz"]
+
+
+def test_raw_genres_capped_at_twenty(tmp_path):
+    tables = album_tables()
+    tables["mb_release_group"]["tags"] += [
+        {"rg_mbid": "untagged", "tag": f"tag {n:02d}", "votes": 1, "is_genre": False}
+        for n in range(25)]
+    root = build_root(tmp_path / "tags", tables)
+    found = {ev.rg_mbid: ev for ev in iter_albums(root, tmp_path / "w.duckdb")}
+    assert len(build_album(found["untagged"], Taxonomy())[0].raw_genres) == 20
+
+
+def test_edition_fields_and_labels(album_for):
+    first = album_for("rg1").editions[0]
+    assert (first.release_mbid, first.country, first.discogs_master_id) == ("r1c", "US", "10")
+    assert first.labels == ["Track Record", "Decca"]
+    assert album_for("rg1").editions[1].labels == ["United Artists"]
+
+
+def test_master_id_only_when_a_single_master_is_linked(album_for):
+    assert album_for("rg3").editions[0].discogs_master_id is None
+
+
+def test_track_count_is_that_of_the_first_official_edition(album_for):
+    assert album_for("rg1").track_count == 8
+    assert album_for("boot").track_count is None
+
+
+def test_release_without_tracklist_gives_no_track_count(tmp_path):
+    tables = album_tables()
+    tables["mb_release"]["releases"] = [
+        {**release, "track_count": 0} if release["release_mbid"] == "r1c" else release
+        for release in tables["mb_release"]["releases"]]
+    root = build_root(tmp_path / "empty", tables)
+    found = {ev.rg_mbid: ev for ev in iter_albums(root, tmp_path / "w.duckdb")}
+    assert build_album(found["rg1"], Taxonomy())[0].track_count is None
+
+
+@pytest.mark.parametrize("rg,confidence", [("rg1", "high"), ("untagged", "medium"),
+                                           ("boot", "low")])
+def test_confidence_needs_genres_and_an_official_release(album_for, rg, confidence):
+    assert album_for(rg).confidence == confidence
+
+
+def test_tagged_group_without_official_release_is_medium(tmp_path):
+    tables = album_tables()
+    tables["mb_release_group"]["tags"].append(
+        {"rg_mbid": "boot", "tag": "rock", "votes": 2, "is_genre": True})
+    root = build_root(tmp_path / "tagged", tables)
+    found = {ev.rg_mbid: ev for ev in iter_albums(root, tmp_path / "w.duckdb")}
+    profile, _ = build_album(found["boot"], Taxonomy())
+    assert (profile.genres, profile.editions, profile.confidence) == (["rock"], [], "medium")
+
+
+def test_facets_carry_first_date_decade_and_label_provenance(albums):
+    _, facets = albums["rg1"]
+    assert facets["decade"] == {"sources": ["musicbrainz_release_group"], "confidence": "high"}
+    assert facets["labels"] == {"sources": ["musicbrainz_release"], "confidence": "medium"}
+    assert facets["editions"]["sources"] == ["musicbrainz_release"]
+    assert facets["track_count"]["sources"] == ["musicbrainz_release"]
+
+
+def test_facets_are_empty_without_evidence(albums):
+    profile, facets = albums["boot"]
+    assert set(facets) == {"decade"} and facets["decade"]["confidence"] == "low"
+    assert profile.raw_genres == []
+
+
+def test_without_release_source_albums_have_no_editions(tmp_path):
+    tables = {k: v for k, v in album_tables().items() if k != "mb_release"}
+    root = build_root(tmp_path / "norelease", tables)
+    found = {ev.rg_mbid: ev for ev in iter_albums(root, tmp_path / "w.duckdb")}
+    assert found["rg1"].official is None
+    profile, _ = build_album(found["rg1"], Taxonomy())
+    assert (profile.editions, profile.confidence) == ([], "medium")
+
+
+def test_canonical_albums_parquet(tmp_path):
+    root = build_root(tmp_path / "2026-12-03", album_tables())
+    manifest = build_canonical.run(root, date(2026, 12, 3))
+    table = pq.read_table(root / "canonical" / "albums.parquet")
+    assert table.column_names == ["rg_mbid", "artist_mbid", "title_norm", "first_date",
+                                  "official", "profile_json", "facets_json", "content_hash"]
+    rows = {row["rg_mbid"]: row for row in table.to_pylist()}
+    assert "compilation" not in rows and manifest["albums"] == len(rows)
+    row = rows["rg1"]
+    assert (row["artist_mbid"], row["title_norm"], row["first_date"], row["official"]) == (
+        "A", "who s next", "1971", True)
+    assert rows["boot"]["official"] is False
+    AlbumProfile.model_validate_json(row["profile_json"])
+    assert json.loads(row["facets_json"])["genres"]["confidence"] == "medium"
+    assert manifest["albums_with_genres"] == sum(
+        '"genres"' in r["facets_json"] for r in rows.values())
+    assert not list((root / "canonical").glob("*.duckdb*"))

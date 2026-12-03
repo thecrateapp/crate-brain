@@ -247,10 +247,16 @@ def _scenes(ev: ArtistEvidence, taxonomy: Taxonomy, origin: Origin, era: Era,
 
 
 def _genres(ev: ArtistEvidence, taxonomy: Taxonomy) -> tuple[list[str], dict | None]:
-    votes = _genre_votes({"mb_artist": ev.mb_tags, "mb_release_group": ev.rg_tags,
-                          "discogs": _discogs_votes(ev, taxonomy),
-                          "wikidata": _wikidata_genres(ev, taxonomy),
-                          "local_library": ev.local_genres}, taxonomy)
+    return pick_genres({"mb_artist": ev.mb_tags, "mb_release_group": ev.rg_tags,
+                        "discogs": _discogs_votes(ev, taxonomy),
+                        "wikidata": _wikidata_genres(ev, taxonomy),
+                        "local_library": ev.local_genres}, taxonomy)
+
+
+def pick_genres(sources: dict[str, dict[str, int]],
+                taxonomy: Taxonomy) -> tuple[list[str], dict | None]:
+    """Up to five genres scoring the threshold, else the best one as low; with provenance."""
+    votes = _genre_votes(sources, taxonomy)
     scored = _score(votes)
     if not scored:
         return [], None
