@@ -12,6 +12,7 @@ import os
 import sqlite3
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 import psycopg
@@ -55,6 +56,38 @@ def facet_coverage(db: sqlite3.Connection) -> dict[str, int]:
       SELECT facet.key, count(*) FROM artists, json_each(artists.facets_json) AS facet
       GROUP BY facet.key ORDER BY facet.key
     """).fetchall())
+
+
+def _has_table(db: sqlite3.Connection, table: str) -> bool:
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                      [table]).fetchone() is not None
+
+
+def label_coverage(db: sqlite3.Connection) -> dict[str, dict[str, int]]:
+    """Artists and albums, and how many of them have labels."""
+    coverage = {}
+    for table in ("artists", "albums"):
+        total = labelled = 0
+        if _has_table(db, table):
+            total, labelled = db.execute(
+                f"SELECT count(*), count(json_extract(facets_json, '$.labels')) FROM {table}"
+            ).fetchone()
+        coverage[table] = {"total": total, "with_labels": labelled}
+    return coverage
+
+
+def _sample(db: sqlite3.Connection, table: str, columns: str, count: int) -> list[tuple]:
+    """Random rows; only the chosen ones are read, however large the table."""
+    if not _has_table(db, table):
+        return []
+    return db.execute(f"""SELECT {columns} FROM {table} WHERE rowid IN
+                            (SELECT rowid FROM {table} ORDER BY random() LIMIT ?)""",
+                      [count]).fetchall()
+
+
+def _track_path(key: str) -> str:
+    # Library identifiers are free text; "?" or "#" must not cut the path short.
+    return f"/v1/tracks/{quote(key, safe=':')}"
 
 
 def draft_rows(db: sqlite3.Connection, count: int, person_mbids: list[str]) -> list[dict]:
@@ -108,11 +141,20 @@ def _latency(client: httpx.Client, requests: list[tuple[str, dict | None]]) -> d
             "p95": round(percentile(times, 95), 2)}
 
 
+def _resolution(client: httpx.Client, paths: list[str]) -> dict[str, int]:
+    resolved = [client.get(path).status_code == 200 for path in paths]
+    return {"total": len(resolved), "resolved": sum(resolved)}
+
+
 def evaluate(db: sqlite3.Connection, client: httpx.Client, local_mbids: list[str],
-             gold: list[dict], sample: int) -> dict:
+             gold: list[dict], sample: int, local_recordings: list[str]) -> dict:
     picked = db.execute("SELECT mbid, name FROM artists ORDER BY random() LIMIT ?",
                         [sample]).fetchall()
-    resolved = [client.get(f"/v1/artists/{mbid}").status_code == 200 for mbid in local_mbids]
+    albums = [(rg_mbid, artist_mbid, json.loads(profile)["album"])
+              for rg_mbid, artist_mbid, profile
+              in _sample(db, "albums", "rg_mbid, artist_mbid, profile_json", sample)]
+    tracks = [recording or entity for entity, recording
+              in _sample(db, "tracks", "entity_id, recording_mbid", sample)]
     wanted = {row["mbid"] for row in gold}
     profiles = {}
     for mbid in wanted:
@@ -124,25 +166,40 @@ def evaluate(db: sqlite3.Connection, client: httpx.Client, local_mbids: list[str
         "artists_with_genres": db.execute(
             "SELECT count(*) FROM artists WHERE has_genres=1").fetchone()[0],
         "facet_coverage": facet_coverage(db),
-        "local_mbid_resolution": {"total": len(resolved), "resolved": sum(resolved)},
+        "label_coverage": label_coverage(db),
+        "local_mbid_resolution": _resolution(
+            client, [f"/v1/artists/{mbid}" for mbid in local_mbids]),
+        "local_recording_resolution": _resolution(
+            client, [_track_path(recording) for recording in local_recordings]),
         "latency_ms": {
             "id": _latency(client, [(f"/v1/artists/{mbid}", None) for mbid, _ in picked]),
             "name": _latency(client, [("/v1/artists", {"q": name[:200]})
                                       for _, name in picked if name.strip()]),
             "partial": _latency(client, [("/v1/artists", {"q": name.split()[0][:200]})
                                          for _, name in picked if len(name.split()) > 1]),
+            "album_id": _latency(client, [(f"/v1/albums/{rg}", None) for rg, _, _ in albums]),
+            "album_title": _latency(client, [
+                ("/v1/albums", {"artist": artist, "q": title[:200]})
+                for _, artist, title in albums if title.strip()]),
+            "artist_albums": _latency(client, [
+                (f"/v1/artists/{artist}/albums", None) for _, artist, _ in albums]),
+            "track": _latency(client, [(_track_path(key), None) for key in tracks]),
         },
         "gold": score_gold(gold, profiles),
     }
 
 
-def _library(dsn: str) -> tuple[list[str], list[str]]:
-    """Distinct local MBIDs, and those of artists typed as persons."""
+def _library(dsn: str) -> tuple[list[str], list[str], list[str]]:
+    """Distinct local artist MBIDs, those typed as persons, and local recording MBIDs."""
     with psycopg.connect(dsn) as pg, pg.cursor() as cur:
         cur.execute("""SELECT DISTINCT lower(btrim(mbid)), artist_type='Person'
                        FROM library_artists WHERE btrim(coalesce(mbid,''))<>''""")
         rows = cur.fetchall()
-    return sorted({mbid for mbid, _ in rows}), sorted({mbid for mbid, person in rows if person})
+        cur.execute("""SELECT DISTINCT lower(btrim(musicbrainz_trackid)) FROM library_tracks
+                       WHERE btrim(coalesce(musicbrainz_trackid,''))<>'' ORDER BY 1""")
+        recordings = [recording for recording, in cur.fetchall()]
+    return (sorted({mbid for mbid, _ in rows}),
+            sorted({mbid for mbid, person in rows if person}), recordings)
 
 
 def main() -> None:
@@ -159,7 +216,7 @@ def main() -> None:
     if args.gold.exists():
         gold = [json.loads(line) for line in args.gold.read_text(encoding="utf-8").splitlines()
                 if line.strip()]
-    local_mbids, persons = _library(args.dsn)
+    local_mbids, persons, recordings = _library(args.dsn)
     db = sqlite3.connect(args.catalog.resolve().as_uri() + "?mode=ro", uri=True)
     try:
         if args.draft:
@@ -173,7 +230,7 @@ def main() -> None:
             print(f"Wrote {len(rows)} unverified candidates to {args.gold}")
             return
         with httpx.Client(base_url=args.url, timeout=30) as client:
-            report = evaluate(db, client, local_mbids, gold, args.sample)
+            report = evaluate(db, client, local_mbids, gold, args.sample, recordings)
     finally:
         db.close()
     print(json.dumps(report, ensure_ascii=False, indent=2))

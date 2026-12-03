@@ -15,6 +15,7 @@ from src.catalog.build import CatalogError, Control, build
 from src.common.names import normalize_name
 from src.merge import build_canonical
 from tests.merge.conftest import build_root, sample_tables
+from tests.merge.test_tracks import track_tables
 
 TODAY = date(2026, 12, 3)
 
@@ -315,3 +316,139 @@ def test_facet_without_source_is_rejected(canonical, out):
     pq.write_table(pa.Table.from_pylist(rows, schema=pq.read_schema(path)), path)
     with pytest.raises(CatalogError):
         build(canonical, out, 1, [])
+
+
+def release_tables_with_titles():
+    """Albums rg1 and rg2 with every album facet on rg1, plus the library tracks."""
+    tables = track_tables()
+    groups = tables["mb_release_group"]
+    for group, title in zip(groups["release_groups"], ("Who's Next", "Second Álbum")):
+        group["title"] = title
+    groups["links"] = [{"rg_mbid": "rg1", "discogs_master_id": 10}]
+    return tables
+
+
+@pytest.fixture
+def releases_canonical(tmp_path):
+    return make_canonical(tmp_path / "2026-12-03", release_tables_with_titles())
+
+
+@pytest.fixture
+def releases_db(releases_canonical, out):
+    connection = sqlite3.connect(build(releases_canonical, out, 1, []))
+    yield connection
+    connection.close()
+
+
+@pytest.fixture
+def canonical_without_releases(canonical):
+    """A canonical directory written before albums and tracks existed."""
+    manifest = json.loads((canonical / "manifest.json").read_text(encoding="utf-8"))
+    for name in ("albums", "tracks"):
+        (canonical / f"{name}.parquet").unlink()
+        del manifest[name], manifest[f"{name}_with_genres"]
+    (canonical / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return canonical
+
+
+def rewrite(path, change):
+    rows = pq.read_table(path).to_pylist()
+    pq.write_table(pa.Table.from_pylist(change(rows), schema=pq.read_schema(path)), path)
+
+
+def counts(db):
+    return {table: db.execute(f"select count(*) from {table}").fetchone()[0]
+            for table in ("albums", "tracks")}
+
+
+def test_albums_are_loaded(releases_db):
+    row = releases_db.execute(
+        "select artist_mbid, title_norm, first_date, official, profile_json, facets_json "
+        "from albums where rg_mbid='rg1'").fetchone()
+    assert row[:4] == ("A", normalize_name("Who's Next"), "1971", 1)
+    assert json.loads(row[4])["album"] == "Who's Next"
+    assert set(json.loads(row[5])) == {
+        "genres", "decade", "editions", "discogs_master_id", "labels", "track_count"}
+
+
+def test_tracks_are_loaded_with_their_facets(releases_db):
+    row = releases_db.execute(
+        "select recording_mbid, artist_key, title_norm, profile_json, facets_json "
+        "from tracks where entity_id='rec1'").fetchone()
+    assert row[:3] == ("rec1", "A", normalize_name("Baba O'Riley"))
+    assert json.loads(row[3])["track"] == "Baba O'Riley"
+    assert set(json.loads(row[4])) == {
+        "genres", "audio", "audio.moods", "artist_mbid", "release_group_mbid"}
+
+
+def test_albums_and_tracks_are_indexed(releases_db):
+    leading = {}
+    for table in ("albums", "tracks"):
+        for index in releases_db.execute(f"pragma index_list({table})").fetchall():
+            column = releases_db.execute(f"pragma index_info({index[1]})").fetchone()[2]
+            leading.setdefault(table, set()).add(column)
+    assert leading == {"albums": {"rg_mbid", "artist_mbid", "title_norm"},
+                       "tracks": {"entity_id", "recording_mbid"}}
+
+
+def test_album_and_track_counts_are_recorded(releases_db):
+    meta = dict(releases_db.execute("select key, value from meta"))
+    loaded = counts(releases_db)
+    assert loaded == {"albums": 2, "tracks": 7}
+    assert {table: int(meta[table]) for table in loaded} == loaded
+
+
+def test_catalog_without_releases_still_publishes(canonical_without_releases, out):
+    published = build(canonical_without_releases, out, 1, [])
+    db = sqlite3.connect(published)
+    try:
+        assert counts(db) == {"albums": 0, "tracks": 0}
+        meta = dict(db.execute("select key, value from meta"))
+    finally:
+        db.close()
+    assert (meta["albums"], meta["tracks"]) == ("0", "0")
+
+
+@pytest.mark.parametrize("name", ["albums", "tracks"])
+def test_a_file_the_manifest_declares_cannot_be_missing(releases_canonical, out, name):
+    (releases_canonical / f"{name}.parquet").unlink()
+    with pytest.raises(CatalogError, match=name):
+        build(releases_canonical, out, 1, [])
+    assert not (out / "catalog.sqlite").exists()
+
+
+@pytest.mark.parametrize("name", ["albums", "tracks"])
+def test_rows_lost_since_the_manifest_are_rejected(releases_canonical, out, name):
+    previous = build(releases_canonical, out, 1, [])
+    rewrite(releases_canonical / f"{name}.parquet", lambda rows: rows[1:])
+    with pytest.raises(CatalogError, match=name):
+        build(releases_canonical, out, 1, [], keep_previous=0)
+    assert (out / "catalog.sqlite").resolve() == previous.resolve()
+
+
+def drop_source(path, key, entity, facet):
+    """Leave ``facet`` of one row listed but without any source."""
+    def change(rows):
+        row = next(row for row in rows if row[key] == entity)
+        facets = json.loads(row["facets_json"])
+        facets[facet] = {"sources": [], "confidence": "high"}
+        row["facets_json"] = json.dumps(facets)
+        return rows
+
+    rewrite(path, change)
+
+
+@pytest.mark.parametrize(
+    "facet", ["genres", "decade", "editions", "discogs_master_id", "labels", "track_count"])
+def test_album_facet_without_source_is_rejected(releases_canonical, out, facet):
+    drop_source(releases_canonical / "albums.parquet", "rg_mbid", "rg1", facet)
+    with pytest.raises(CatalogError, match=rf"rg1.*'{facet}'"):
+        build(releases_canonical, out, 1, [])
+
+
+@pytest.mark.parametrize(
+    "facet", ["genres", "audio", "audio.moods", "artist_mbid", "release_group_mbid"])
+def test_track_facet_without_source_is_rejected(releases_canonical, out, facet):
+    drop_source(releases_canonical / "tracks.parquet", "entity_id", "rec1", facet)
+    with pytest.raises(CatalogError, match=rf"rec1.*'{facet}'"):
+        build(releases_canonical, out, 1, [])

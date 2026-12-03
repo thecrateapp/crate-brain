@@ -4,8 +4,9 @@ Catálogo musical precalculado: dado un artista, devolver en milisegundos y sin 
 JSON con sus facetas culturales, históricas y acústicas. Aspira a cubrir todo lo que
 permitan las fuentes abiertas disponibles, no solo una biblioteca local.
 
-> **Estado: fase 1 implementada.** Hay extractores, fusión, catálogo SQLite y API local
-> para artistas y tags. El diseño está en
+> **Estado: fase 1 implementada; fase 2 en curso.** Hay extractores, fusión, catálogo
+> SQLite y API local para artistas, álbumes, tracks de la biblioteca y tags. El catálogo
+> publicado aún no tiene álbumes ni tracks: falta reconstruirlo. El diseño está en
 > [`docs/superpowers/specs/2026-12-03-music-catalog-service-design.md`](docs/superpowers/specs/2026-12-03-music-catalog-service-design.md).
 
 El proyecto empezó como un pipeline de SFT/QLoRA para un modelo pequeño (Qwen 2.5 3B).
@@ -84,7 +85,7 @@ Medida el 2026-12-03 sobre 3.054.843 artistas de MusicBrainz, con tags sin norma
 src/etl/            extractores por fuente, snapshots y agregación acústica
 src/merge/          taxonomía, evidencia por MBID, reglas de faceta y tablas canónicas
 src/catalog/        construcción, validación y publicación de catalog.sqlite
-src/service/        resolución de nombres y API local
+src/service/        resolución de nombres, consultas de álbumes y tracks y API local
 src/eval/           cobertura, resolución, latencia, precisión e informe de escenas
 src/common/         utilidades compartidas
 src/dataset/        contrato Pydantic y generación de ChatML (vía aparcada)
@@ -153,7 +154,20 @@ S=data/processed/snapshots/AAAA-MM-DD
 
 El catálogo se publica en `data/processed/catalog/`; `catalog.sqlite` apunta a la
 última versión válida y la API la recoge sin reiniciar. Un candidato que no supere la
-comprobación de integridad de SQLite, el recuento o los casos de control no se publica.
+comprobación de integridad de SQLite, los recuentos o los casos de control no se publica.
+Tampoco se construye si una faceta no vacía de un artista, un álbum o un track no tiene
+fuente.
+
+Además de `artists`, `names`, `names_fts`, `vocabulary` y `meta`, el catálogo tiene:
+
+| Tabla | Columnas | Índices |
+|---|---|---|
+| `albums` | `rg_mbid` (clave), `artist_mbid`, `title_norm`, `first_date`, `official`, `profile_json`, `facets_json` | `rg_mbid`; `artist_mbid` + orden por fecha; `title_norm` + `artist_mbid` + orden por fecha |
+| `tracks` | `entity_id` (clave), `recording_mbid`, `artist_key`, `title_norm`, `profile_json`, `facets_json` | `entity_id`; `recording_mbid` |
+
+Un directorio canónico sin `albums.parquet` o `tracks.parquet` (anterior a la fase 2) se
+publica igualmente, con la tabla vacía. Si su `manifest.json` declara álbumes o tracks, el
+número cargado tiene que coincidir: un fichero ausente o recortado no se publica.
 
 **Publicar borra sin vuelta atrás las versiones antiguas:** quedan la recién publicada y
 las dos anteriores, ordenadas por fecha del catálogo y sufijo numérico (`-10` es
@@ -186,11 +200,46 @@ fundiendo: sin tracks ni ningún otro dato de la biblioteca.
 |---|---|
 | `GET /v1/artists/{mbid}` | perfil y procedencia |
 | `GET /v1/artists?q=nombre` | `found`, `ambiguous` con candidatos, o 404 |
+| `GET /v1/albums/{rg_mbid}` | perfil de álbum y procedencia |
+| `GET /v1/artists/{mbid}/albums?limit=100&offset=0` | álbumes del artista por primera fecha |
+| `GET /v1/albums?artist={mbid}&q=título` | `found`, `ambiguous` con candidatos, o 404 |
+| `GET /v1/tracks/{recording_mbid o entity_id}` | perfil de un track de la biblioteca |
 | `GET /v1/tags/normalize?q=80s%20hardcore` | era, género canónico y facetas del tag |
-| `GET /v1/health` | versión, recuentos y fuentes ausentes |
+| `GET /v1/health` | versión, recuentos (artistas, álbumes, tracks) y fuentes ausentes |
 
-Las consultas sin respuesta se anotan en `data/processed/service/misses.jsonl`. Si no se
-puede escribir, la respuesta sigue siendo 404 y la API deja un aviso en su registro.
+Todas las consultas de artistas, álbumes y tracks responden con `status`, `profile`,
+`meta` y `alternatives`:
+
+- En un álbum, `meta` lleva `id`, `catalog_version`, `first_date` (la del
+  `release-group`; su década solo vale si hay faceta `decade`), `official` (`null` si el
+  catálogo se construyó sin releases) y `facets`. En un track, `id` (su `entity_id`),
+  `catalog_version` y `facets`.
+- La lista de álbumes de un artista añade `total`, `limit` (1 a 500), `offset` y
+  `albums`, cada uno con su `profile` y su `meta`; arriba, `profile` es `null` y `meta`
+  identifica al artista. El orden es por primera fecha: una fecha parcial cuenta como el
+  final de su periodo y los álbumes sin fecha van al final. Un artista conocido sin
+  álbumes da una lista vacía; uno desconocido, 404.
+- La búsqueda por título exige artista y título y compara el título normalizado entero,
+  sin búsqueda aproximada. Solo un candidato único es `found`; con varios (un álbum y un
+  sencillo homónimos, por ejemplo) devuelve `ambiguous` con hasta 10, cada uno con `id`,
+  `album`, `artist`, `primary_type`, `secondary_types`, `first_date` y `official`.
+- Un catálogo publicado antes de que hubiera álbumes y tracks se sigue sirviendo:
+  `health` cuenta 0, las consultas dan 404 y las listas salen vacías.
+
+Las consultas sin respuesta se anotan en `data/processed/service/misses.jsonl` (`kind`:
+`id`, `name`, `album_id`, `album_title` —con `artist`—, `artist_albums` o `track`). Si no
+se puede escribir, la respuesta sigue siendo 404 y la API deja un aviso en su registro.
+
+`src.eval.run_eval` mide además la latencia de álbumes (por ID, por título y la lista del
+artista) y de tracks, cuántos artistas y álbumes tienen sellos (`label_coverage`) y
+cuántos recording MBID de la biblioteca resuelve la API (`local_recording_resolution`,
+que lee `library_tracks` de Postgres).
+
+Medido el 2026-12-03 con datos sintéticos (2.000.000 de álbumes y 137.000 tracks, en
+tmpfs; no con los volcados): construcción en 57 s, memoria máxima 696 MB (607 MB con
+500.000 álbumes), catálogo de 3,5 GB. En serie y en proceso, p95 de 3,4 ms por ID,
+título o track, 14 ms para una página de 100 álbumes de un artista con 60.000 y 41 ms
+para una de 500.
 
 `src.merge.build_canonical.changed_artists(anterior, nuevo)` devuelve los artistas
 añadidos, cambiados y eliminados entre dos snapshots.
@@ -384,6 +433,9 @@ pasos 8 y 10 pertenece a la vía aparcada.
   Swift toma 22 pistas porque abundan las ediciones de lujo de ese día, y con mayorías
   empatadas manda el MBID. En esos casos la confianza de la faceta baja, pero el valor
   puede seguir siendo el de una edición especial.
+- Álbumes y tracks no se han construido ni medido todavía en un catálogo con los datos
+  reales: ni su tamaño ni su latencia.
+
 ## Limitaciones del pipeline anterior
 
 - **El cruce con Discogs de `parse_discogs.py` va en la dirección equivocada.** Busca

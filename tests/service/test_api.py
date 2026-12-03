@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import sqlite3
 from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
 
 from src.catalog.build import build
-from src.dataset.schema import ArtistProfile
+from src.dataset.schema import AlbumProfile, ArtistProfile, TrackProfile
 from src.merge import build_canonical
+from src.service import resolve as lookups
 from src.service.app import create_app
 from tests.merge.conftest import build_root
 
@@ -19,6 +22,31 @@ def uid(number: int) -> str:
 
 (MBID, NIRVANA_SMALL, GHOST_A, GHOST_B, ALIASED, STONES, PUNCT, FRANK, OTHER_ZAPPA, PINK_BAND,
  PINK_SINGER) = (uid(n) for n in range(1, 12))
+# Albums of MBID, oldest first; the single shares its title and only has a year.
+BLEACH, RG, SINGLE, UNDATED = (uid(n) for n in range(101, 105))
+OTHER_BLEACH, RELEASE, REC = uid(105), uid(150), uid(201)
+FINGERPRINT = "AQADtMmSSlmS"
+FP_TRACK = f"fp:sha256:{hashlib.sha256(FINGERPRINT.encode()).hexdigest()}"
+ALBUMS = ((UNDATED, MBID, "Incesticide", "Album", None),
+          (SINGLE, MBID, "Nevermind", "Single", "1991"),
+          (RG, MBID, "Nevermind", "Album", "1991-09-24"),
+          (BLEACH, MBID, "Bléach", "Album", "1989-06-15"),
+          (OTHER_BLEACH, STONES, "Bleach", "Album", "1970"))
+
+
+def library_tables():
+    """Three library tracks of MBID: by recording, by fingerprint and by local ID."""
+    def track(local_id, title, **fields):
+        return {"local_id": local_id, "artist_local_id": 1, "title": title,
+                "artist": "Nirvana", **fields}
+
+    return {
+        "artists": [{"local_id": 1, "name": "Nirvana", "mbid": MBID}],
+        "tracks": [track(1, "Lithium", recording_mbid=REC, release_mbid=RELEASE,
+                         genre="grunge", bpm=123.0, mood_json='{"sad": 0.9}'),
+                   track(2, "Polly", audio_fingerprint=FINGERPRINT),
+                   track(3, "Breed")],
+    }
 
 
 def catalog_tables():
@@ -34,6 +62,11 @@ def catalog_tables():
             groups.append({"rg_mbid": rg, "primary_type": "Album", "secondary_types": [],
                            "first_release_date": "1991"})
             credits.append({"rg_mbid": rg, "artist_mbid": mbid})
+    # The only groups with a title, hence the only ones that become albums.
+    for rg, artist, title, kind, day in ALBUMS:
+        groups.append({"rg_mbid": rg, "title": title, "primary_type": kind,
+                       "secondary_types": [], "first_release_date": day})
+        credits.append({"rg_mbid": rg, "artist_mbid": artist})
     return {
         "mb_artist": {
             "artists": [{"mbid": mbid, "name": name, "country": "US", "ended": False}
@@ -44,7 +77,13 @@ def catalog_tables():
                      {"mbid": MBID, "tag": "rock and roll", "votes": 1, "is_genre": True}],
         },
         "mb_release_group": {"release_groups": groups, "credits": credits},
+        "mb_release": {
+            "releases": [{"release_mbid": RELEASE, "rg_mbid": RG, "status": "Official",
+                          "date": "1991-09-24", "country": "US", "track_count": 12}],
+            "labels": [{"release_mbid": RELEASE, "label_name": "DGC"}],
+        },
         "discogs_master": {"styles": [{"master_id": 1, "value": "Rock & Roll", "kind": "style"}]},
+        "local_library": library_tables(),
     }
 
 
@@ -186,3 +225,214 @@ def test_tag_spelling_variants_use_the_musicbrainz_name(client):
 def test_tag_normalize(client):
     body = client.get("/v1/tags/normalize", params={"q": "80s grunge"}).json()
     assert body["eras"] == ["1980s"] and [g["name"] for g in body["genres"]] == ["grunge"]
+
+
+def last_miss(miss_log):
+    return json.loads(miss_log.read_text().splitlines()[-1])
+
+
+def album_search(client, artist, title):
+    return client.get("/v1/albums", params={"artist": artist, "q": title})
+
+
+def artist_albums(client, artist=MBID, **params):
+    return client.get(f"/v1/artists/{artist}/albums", params=params)
+
+
+def album_ids(body):
+    return [album["meta"]["id"] for album in body["albums"]]
+
+
+def test_album_by_id_matches_contract(client):
+    AlbumProfile.model_validate(client.get(f"/v1/albums/{RG}").json()["profile"])
+
+
+def test_album_meta_has_first_date_and_sourced_facets(client):
+    body = client.get(f"/v1/albums/ {RG.upper()} ").json()
+    assert set(body) == {"status", "profile", "meta", "alternatives"}
+    assert body["status"] == "found" and body["alternatives"] == []
+    meta = body["meta"]
+    assert (meta["id"], meta["catalog_version"], meta["first_date"], meta["official"]) == (
+        RG, "first", "1991-09-24", True)
+    assert set(meta["facets"]) == {"decade", "editions", "labels", "track_count"}
+    assert meta["facets"]["labels"] == {"sources": ["musicbrainz_release"], "confidence": "medium"}
+
+
+def test_album_without_release_or_date(client):
+    meta = client.get(f"/v1/albums/{UNDATED}").json()["meta"]
+    assert (meta["first_date"], meta["official"], meta["facets"]) == (None, False, {})
+
+
+def test_unknown_album_is_404_and_logged(client, miss_log):
+    response = client.get("/v1/albums/not-an-mbid")
+    assert response.status_code == 404
+    assert response.json() == {"status": "not_found", "profile": None, "meta": None,
+                               "alternatives": []}
+    assert (last_miss(miss_log)["kind"], last_miss(miss_log)["q"]) == ("album_id", "not-an-mbid")
+
+
+def test_artist_albums_are_paged(client):
+    assert len(client.get(f"/v1/artists/{MBID}/albums", params={"limit": 1}).json()["albums"]) == 1
+
+
+def test_artist_albums_go_by_first_date(client):
+    body = artist_albums(client, MBID.upper()).json()
+    # A year alone counts as the end of that year, and undated albums go last.
+    assert album_ids(body) == [BLEACH, RG, SINGLE, UNDATED]
+    assert (body["status"], body["total"], body["limit"], body["offset"]) == ("found", 4, 100, 0)
+    for album in body["albums"]:
+        AlbumProfile.model_validate(album["profile"])
+        assert set(album["meta"]) == {"id", "catalog_version", "first_date", "official", "facets"}
+
+
+def test_artist_album_pages_follow_each_other(client):
+    pages = [artist_albums(client, limit=3, offset=offset).json() for offset in (0, 3, 6)]
+    assert [album_ids(page) for page in pages] == [[BLEACH, RG, SINGLE], [UNDATED], []]
+    assert [page["total"] for page in pages] == [4, 4, 4]
+
+
+def test_artist_without_albums_is_not_a_miss(client, miss_log):
+    response = artist_albums(client, GHOST_A)
+    assert response.status_code == 200
+    assert (response.json()["albums"], response.json()["total"]) == ([], 0)
+    assert not miss_log.exists()
+
+
+def test_albums_of_unknown_artist_are_404_and_logged(client, miss_log):
+    response = artist_albums(client, uid(999))
+    assert response.status_code == 404 and response.json()["status"] == "not_found"
+    assert (last_miss(miss_log)["kind"], last_miss(miss_log)["q"]) == ("artist_albums", uid(999))
+
+
+@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 501}, {"offset": -1},
+                                    {"offset": 10**30}, {"limit": "x"}])
+def test_bad_page_is_422(client, params):
+    assert artist_albums(client, **params).status_code == 422
+
+
+@pytest.mark.parametrize("params", [{"q": "x"}, {"artist": MBID}, {}, {"artist": MBID, "q": " "},
+                                    {"artist": " ", "q": "x"}, {"artist": MBID, "q": "x" * 201},
+                                    {"artist": "x" * 201, "q": "x"}])
+def test_album_search_needs_artist_and_title(client, params):
+    assert client.get("/v1/albums", params=params).status_code == 422
+
+
+def test_album_search_finds_the_artists_only_title(client):
+    body = album_search(client, MBID.upper(), "  BLEACH ").json()
+    assert body["status"] == "found" and body["meta"]["id"] == BLEACH
+    assert body["meta"]["first_date"] == "1989-06-15" and body["alternatives"] == []
+
+
+def test_albums_sharing_a_title_are_ambiguous(client):
+    body = album_search(client, MBID, "nevermind").json()
+    assert body["status"] == "ambiguous" and body["profile"] is None and body["meta"] is None
+    assert body["alternatives"] == [
+        {"id": RG, "album": "Nevermind", "artist": "Nirvana", "primary_type": "Album",
+         "secondary_types": [], "first_date": "1991-09-24", "official": True},
+        {"id": SINGLE, "album": "Nevermind", "artist": "Nirvana", "primary_type": "Single",
+         "secondary_types": [], "first_date": "1991", "official": False}]
+
+
+@pytest.mark.parametrize("artist,title", [(MBID, "Never"), (GHOST_A, "Nevermind"),
+                                          (MBID, "'; DROP TABLE albums;--"), (MBID, "!!!")])
+def test_album_search_miss_is_logged_with_its_artist(client, miss_log, artist, title):
+    response = album_search(client, artist, title)
+    assert response.status_code == 404 and response.json()["status"] == "not_found"
+    entry = last_miss(miss_log)
+    assert (entry["kind"], entry["artist"], entry["q"]) == ("album_title", artist, title)
+
+
+def test_track_by_recording_id(client):
+    TrackProfile.model_validate(client.get(f"/v1/tracks/{REC}").json()["profile"])
+
+
+def test_track_meta_has_sourced_facets(client):
+    body = client.get(f"/v1/tracks/{REC.upper()}").json()
+    assert body["status"] == "found" and body["alternatives"] == []
+    assert body["profile"]["release_group_mbid"] == RG
+    assert set(body["meta"]) == {"id", "catalog_version", "facets"}
+    assert (body["meta"]["id"], body["meta"]["catalog_version"]) == (REC, "first")
+    assert set(body["meta"]["facets"]) == {
+        "genres", "audio", "audio.moods", "artist_mbid", "release_group_mbid"}
+    assert all(facet["sources"] for facet in body["meta"]["facets"].values())
+
+
+@pytest.mark.parametrize("entity,title", [(FP_TRACK, "Polly"), ("local-track:3", "Breed")])
+def test_track_by_entity_id(client, entity, title):
+    assert client.get(f"/v1/tracks/{entity}").json()["profile"]["track"] == title
+
+
+def test_track_is_found_by_a_recording_id_that_is_not_its_entity_id(client, out):
+    db = sqlite3.connect(out / "catalog.sqlite")
+    db.execute("UPDATE tracks SET recording_mbid='merged-recording' "
+               "WHERE entity_id='local-track:3'")
+    db.commit()
+    db.close()
+    body = client.get("/v1/tracks/merged-recording").json()
+    assert body["meta"]["id"] == "local-track:3"
+
+
+def test_unknown_track_is_404_and_logged(client, miss_log):
+    response = client.get(f"/v1/tracks/{uid(999)}")
+    assert response.status_code == 404 and response.json()["status"] == "not_found"
+    assert (last_miss(miss_log)["kind"], last_miss(miss_log)["q"]) == ("track", uid(999))
+
+
+def test_health_counts_albums_and_tracks(client):
+    health = client.get("/v1/health").json()
+    assert (health["albums"], health["tracks"]) == (5, 3)
+
+
+@pytest.fixture
+def old_catalog(out):
+    """A catalog published before albums and tracks, as one rolled back to would be."""
+    db = sqlite3.connect(out / "catalog.sqlite")
+    db.executescript("DROP TABLE albums; DROP TABLE tracks;"
+                     "DELETE FROM meta WHERE key IN ('albums', 'tracks');")
+    db.close()
+
+
+def test_older_catalog_is_still_served(client, old_catalog):
+    health = client.get("/v1/health").json()
+    assert (health["albums"], health["tracks"]) == (0, 0)
+    assert client.get(f"/v1/artists/{MBID}").status_code == 200
+    assert client.get(f"/v1/albums/{RG}").status_code == 404
+    assert album_search(client, MBID, "Bleach").status_code == 404
+    assert client.get(f"/v1/tracks/{REC}").status_code == 404
+    assert artist_albums(client).json()["albums"] == []
+
+
+def query_plans(path, call):
+    """The plan of every lookup ``call`` makes over albums or tracks."""
+    db = sqlite3.connect(path)
+    try:
+        statements: list[str] = []
+        db.set_trace_callback(statements.append)
+        call(db)
+        db.set_trace_callback(None)
+        return [" | ".join(row[3] for row in db.execute("EXPLAIN QUERY PLAN " + sql))
+                for sql in statements
+                if ("FROM albums" in sql or "FROM tracks" in sql) and "sqlite_master" not in sql]
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize("call,indexes", [
+    (lambda db: lookups.get_album(db, RG), ["sqlite_autoindex_albums_1"]),
+    (lambda db: lookups.find_album(db, MBID, "Nevermind"), ["albums_title"]),
+    (lambda db: lookups.artist_albums(db, MBID, 100, 0), ["albums_artist", "albums_artist"]),
+    (lambda db: lookups.get_track(db, REC), ["sqlite_autoindex_tracks_1"]),
+    (lambda db: lookups.get_track(db, "merged-recording"),
+     ["sqlite_autoindex_tracks_1", "tracks_recording"]),
+])
+def test_lookups_use_their_index(out, call, indexes):
+    plans = query_plans(out / "catalog.sqlite", call)
+    assert len(plans) == len(indexes)
+    for plan, index in zip(plans, indexes):
+        assert plan.startswith("SEARCH") and index in plan and "SCAN" not in plan, plan
+
+
+def test_artist_albums_are_read_in_index_order(out):
+    """A page must not sort the whole discography first."""
+    plans = query_plans(out / "catalog.sqlite", lambda db: lookups.artist_albums(db, MBID, 1, 2))
+    assert not any("TEMP B-TREE" in plan for plan in plans), plans

@@ -20,9 +20,13 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from src.merge.taxonomy import Taxonomy
-from src.service.resolve import get_by_id, not_found, resolve
+from src.service.resolve import (artist_albums, find_album, get_album, get_by_id, get_track,
+                                 not_found, resolve)
 
 MAX_QUERY = 200
+MAX_PAGE = 500
+# Far beyond any discography, and well within what SQLite accepts.
+MAX_OFFSET = 10_000_000
 LOGGER = logging.getLogger(__name__)
 
 
@@ -45,9 +49,9 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
         finally:
             db.close()
 
-    def miss(kind: str, query: str) -> JSONResponse:
+    def miss(kind: str, query: str, **context: str) -> JSONResponse:
         line = json.dumps({"ts": datetime.now().astimezone().isoformat(), "kind": kind,
-                           "q": query}, ensure_ascii=False)
+                           "q": query, **context}, ensure_ascii=False)
         try:
             miss_log.parent.mkdir(parents=True, exist_ok=True)
             with miss_log.open("a", encoding="utf-8") as handle:
@@ -56,9 +60,9 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
             LOGGER.warning("cannot write the miss log %s: %s", miss_log, error)
         return JSONResponse(not_found(), status_code=404)
 
-    def checked(query: str) -> str:
+    def checked(query: str, name: str = "q") -> str:
         if not query.strip():
-            raise HTTPException(422, "q must not be blank")
+            raise HTTPException(422, f"{name} must not be blank")
         return query
 
     @app.get("/v1/artists/{artist_id}")
@@ -73,6 +77,35 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
         with open_catalog() as db:
             body = resolve(db, q)
         return miss("name", q) if body["status"] == "not_found" else body
+
+    @app.get("/v1/artists/{artist_id}/albums")
+    def albums_of_artist(artist_id: str, limit: int = Query(100, ge=1, le=MAX_PAGE),
+                         offset: int = Query(0, ge=0, le=MAX_OFFSET)):
+        with open_catalog() as db:
+            body = artist_albums(db, artist_id, limit, offset)
+        # A page is large and already plain JSON: answering directly skips re-encoding it.
+        return JSONResponse(body) if body else miss("artist_albums", artist_id[:MAX_QUERY])
+
+    @app.get("/v1/albums/{rg_mbid}")
+    def album_by_id(rg_mbid: str):
+        with open_catalog() as db:
+            body = get_album(db, rg_mbid)
+        return body or miss("album_id", rg_mbid[:MAX_QUERY])
+
+    @app.get("/v1/albums")
+    def album_by_title(artist: str = Query(min_length=1, max_length=MAX_QUERY),
+                       q: str = Query(min_length=1, max_length=MAX_QUERY)):
+        checked(artist, "artist")
+        checked(q)
+        with open_catalog() as db:
+            body = find_album(db, artist, q)
+        return miss("album_title", q, artist=artist) if body["status"] == "not_found" else body
+
+    @app.get("/v1/tracks/{track_key}")
+    def track_by_key(track_key: str):
+        with open_catalog() as db:
+            body = get_track(db, track_key)
+        return body or miss("track", track_key[:MAX_QUERY])
 
     @app.get("/v1/tags/normalize")
     def normalize_tag(q: str = Query(min_length=1, max_length=MAX_QUERY)):
@@ -93,6 +126,8 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
             meta = _meta(db)
         return {"catalog_version": meta["catalog_version"], "artists": int(meta["artists"]),
                 "with_genres": int(meta["with_genres"]),
+                # Catalogs published before albums and tracks do not count them.
+                "albums": int(meta.get("albums", 0)), "tracks": int(meta.get("tracks", 0)),
                 "missing_sources": json.loads(meta["missing_sources"])}
 
     return app

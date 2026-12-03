@@ -1,5 +1,7 @@
 """Build the read-only SQLite catalog, validate it and publish it atomically.
 
+Albums and library tracks are loaded when the canonical directory has them.
+
 Publishing permanently deletes all but the newest previous versions and the one
 that was being served.
 """
@@ -12,8 +14,12 @@ import re
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 import pyarrow.parquet as pq
+
+from src.common.album_order import ALBUM_ORDER
+from src.merge.facets import EARLIEST_RECORDING, _year
 
 BATCH = 20_000
 CURRENT = "catalog.sqlite"
@@ -30,9 +36,23 @@ CREATE TABLE artists(
 CREATE TABLE names(name_norm TEXT, mbid TEXT, kind TEXT);
 CREATE VIRTUAL TABLE names_fts USING fts5(
   name_norm, mbid UNINDEXED, tokenize='unicode61 remove_diacritics 0');
+CREATE TABLE albums(
+  rg_mbid TEXT PRIMARY KEY, artist_mbid TEXT, title_norm TEXT, first_date TEXT, official INTEGER,
+  profile_json TEXT, facets_json TEXT);
+CREATE TABLE tracks(
+  entity_id TEXT PRIMARY KEY, recording_mbid TEXT, artist_key TEXT, title_norm TEXT,
+  profile_json TEXT, facets_json TEXT);
 CREATE TABLE vocabulary(term TEXT PRIMARY KEY);
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
 """
+# Created after loading, which is much faster than keeping them up to date. Both album
+# indexes end in the order their lookups ask for: without it on the title index, SQLite
+# prefers to walk the artist's whole discography to avoid sorting.
+INDEXES = (
+    f"CREATE INDEX albums_artist ON albums(artist_mbid, {ALBUM_ORDER})",
+    f"CREATE INDEX albums_title ON albums(title_norm, artist_mbid, {ALBUM_ORDER})",
+    "CREATE INDEX tracks_recording ON tracks(recording_mbid)",
+)
 
 
 class CatalogError(RuntimeError):
@@ -49,15 +69,75 @@ class Control:
 DEFAULT_CONTROLS = (Control("b071f9fa-14b0-4217-8e97-eb41da73f598", "United Kingdom", "rock"),)
 
 
-def _non_empty_facets(profile: dict) -> set[str]:
-    values = {
+def _artist_facets(row: dict, profile: dict) -> set[str]:
+    return _present({
         "origin.country": profile["origin"]["country"], "origin.city": profile["origin"]["city"],
         "era": profile["era"]["active_decades"], "era.peak": profile["era"]["peak_era"],
         "genres": profile["genres"], "scene": profile["scene"], "mood": profile["mood"],
         "labels": profile["labels"], "language": profile["language"],
         "rhythm": profile["rhythm"]["tempo_profile"] or profile["rhythm"]["feel"],
-        "sonic_traits": profile["sonic_traits"], "sonic_peers": profile["sonic_peers"]}
+        "sonic_traits": profile["sonic_traits"], "sonic_peers": profile["sonic_peers"]})
+
+
+def _album_facets(row: dict, profile: dict) -> set[str]:
+    editions = profile["editions"]
+    year = _year(row["first_date"])
+    return _present({
+        "genres": profile["genres"],
+        # The decade is read from the first date, which is not part of the profile.
+        "decade": year is not None and year >= EARLIEST_RECORDING,
+        "editions": editions,
+        "discogs_master_id": any(edition["discogs_master_id"] for edition in editions),
+        # The album's labels are those of its first edition.
+        "labels": editions and editions[0]["labels"],
+        "track_count": profile["track_count"] is not None})
+
+
+def _track_facets(row: dict, profile: dict) -> set[str]:
+    audio = dict(profile["audio"])
+    moods = audio.pop("moods")
+    return _present({
+        "genres": profile["genres"], "audio.moods": moods,
+        "audio": any(value is not None for value in audio.values()),
+        "artist_mbid": profile["artist_mbid"],
+        "release_group_mbid": profile["release_group_mbid"]})
+
+
+def _present(values: dict[str, object]) -> set[str]:
     return {facet for facet, value in values.items() if value}
+
+
+def _check_sources(entity: str, published: set[str], facets: dict) -> None:
+    unsourced = [facet for facet in published if not facets.get(facet, {}).get("sources")]
+    if unsourced:
+        raise CatalogError(f"{entity}: facets without a source: {sorted(unsourced)}")
+
+
+# Tables a canonical directory may lack. Columns are named alike on both sides,
+# the identifier first.
+OPTIONAL_TABLES: dict[str, tuple[tuple[str, ...], Callable[[dict, dict], set[str]]]] = {
+    "albums": (("rg_mbid", "artist_mbid", "title_norm", "first_date", "official",
+                "profile_json", "facets_json"), _album_facets),
+    "tracks": (("entity_id", "recording_mbid", "artist_key", "title_norm", "profile_json",
+                "facets_json"), _track_facets),
+}
+
+
+def _load_optional(db: sqlite3.Connection, canonical: Path, table: str) -> None:
+    """Copy one optional table batch by batch, so memory does not grow with its size."""
+    path = canonical / f"{table}.parquet"
+    if not path.exists():
+        return
+    columns, published = OPTIONAL_TABLES[table]
+    insert = (f"INSERT INTO {table} ({', '.join(columns)}) "
+              f"VALUES ({', '.join('?' for _ in columns)})")
+    for batch in pq.ParquetFile(path).iter_batches(BATCH, columns=list(columns)):
+        rows = []
+        for row in batch.to_pylist():
+            _check_sources(row[columns[0]], published(row, json.loads(row["profile_json"])),
+                           json.loads(row["facets_json"]))
+            rows.append(tuple(row[column] for column in columns))
+        db.executemany(insert, rows)
 
 
 def _load(db: sqlite3.Connection, canonical: Path) -> None:
@@ -66,11 +146,8 @@ def _load(db: sqlite3.Connection, canonical: Path) -> None:
         rows = []
         for row in batch.to_pylist():
             profile = json.loads(row["profile_json"])
-            facets = json.loads(row["facets_json"])
-            unsourced = [f for f in _non_empty_facets(profile)
-                         if not facets.get(f, {}).get("sources")]
-            if unsourced:
-                raise CatalogError(f"{row['mbid']}: facets without a source: {sorted(unsourced)}")
+            _check_sources(row["mbid"], _artist_facets(row, profile),
+                           json.loads(row["facets_json"]))
             rows.append((row["mbid"], row["name"], row["disambiguation"], row["country"],
                          row["begin_date"], row["end_date"], row["rg_count"],
                          int(row["local_priority"]), int(bool(profile["genres"])),
@@ -87,6 +164,10 @@ def _load(db: sqlite3.Connection, canonical: Path) -> None:
                   ORDER BY a.rg_count DESC, a.local_priority DESC, n.mbid""")
     terms = json.loads((canonical / "vocabulary.json").read_text(encoding="utf-8"))
     db.executemany("INSERT OR IGNORE INTO vocabulary VALUES (?)", [(term,) for term in terms])
+    for table in OPTIONAL_TABLES:
+        _load_optional(db, canonical, table)
+    for index in INDEXES:
+        db.execute(index)
 
 
 def _check_integrity(db: sqlite3.Connection) -> None:
@@ -98,11 +179,22 @@ def _check_integrity(db: sqlite3.Connection) -> None:
         raise CatalogError(f"integrity check failed: {'; '.join(problems)}")
 
 
-def _validate(db: sqlite3.Connection, min_artists: int, controls: list[Control]) -> None:
+def _count(db: sqlite3.Connection, table: str) -> int:
+    return db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+
+
+def _validate(db: sqlite3.Connection, manifest: dict, min_artists: int,
+              controls: list[Control]) -> None:
     _check_integrity(db)
-    count = db.execute("SELECT count(*) FROM artists").fetchone()[0]
+    count = _count(db, "artists")
     if count < min_artists:
         raise CatalogError(f"only {count:,} artists, expected at least {min_artists:,}")
+    # A manifest written before albums and tracks declares neither.
+    for table in OPTIONAL_TABLES:
+        loaded, declared = _count(db, table), manifest.get(table)
+        if declared is not None and loaded != declared:
+            raise CatalogError(
+                f"{loaded:,} {table} loaded, but the manifest declares {declared:,}")
     for control in controls:
         row = db.execute("SELECT profile_json FROM artists WHERE mbid=?", [control.mbid]).fetchone()
         profile = json.loads(row[0]) if row else None
@@ -165,11 +257,12 @@ def build(canonical: Path, out_dir: Path, min_artists: int, controls: list[Contr
             _load(db, canonical)
             meta = {"catalog_version": version, "artists": manifest["artists"],
                     "with_genres": manifest["with_genres"],
+                    **{table: _count(db, table) for table in OPTIONAL_TABLES},
                     "missing_sources": json.dumps(manifest["missing_sources"])}
             db.executemany("INSERT INTO meta VALUES (?,?)",
                            [(key, str(value)) for key, value in meta.items()])
             db.commit()
-            _validate(db, min_artists, controls)
+            _validate(db, manifest, min_artists, controls)
         finally:
             db.close()
         with temporary.open("rb") as handle:
