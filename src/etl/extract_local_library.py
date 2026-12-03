@@ -3,9 +3,9 @@
 Tracks are deduplicated by recording, fingerprint and local ID with the query of
 the entity profile builder, and streamed in batches. Each one points at the
 library artist carrying its artist name: the exact name, else the only artist with
-that name ignoring case and outer spaces. Its release MBID is its own, else its
-album's, and the snapshot records which. A new extraction replaces the previous one
-only once complete.
+that name ignoring case and outer spaces, which the snapshot records. Its release
+MBID is its own, else its album's, and the snapshot records which. A new extraction
+replaces the previous one only once complete.
 """
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ DEFAULT_DSN = "postgresql://crate_local:crate_local_dev_only@127.0.0.1:55439/cra
 TRACK_BATCH = 20_000
 LIBRARY_TRACKS_SQL = f"""
 SELECT base.*, coalesce(exact.id, single.id) AS artist_local_id,
+       exact.id IS NULL AND single.id IS NOT NULL AS artist_by_normalised_name,
        album.musicbrainz_albumid AS album_release_mbid
 FROM ({TRACKS_SQL}) AS base
 JOIN library_tracks track ON track.id=base.id
@@ -53,10 +54,13 @@ SCHEMAS = {
         ("rhythm_feel", pa.list_(pa.string())), ("sonic_traits", pa.list_(pa.string())),
         ("sonic_peers", pa.list_(pa.string())), ("mbid_collision", pa.bool_())]),
     "genres": pa.schema([("local_id", pa.int64()), ("tag", pa.string()), ("votes", pa.int64())]),
-    # artist_local_id is the library artist of the track, if any; the release group is
-    # deliberately not exported: it comes from MusicBrainz through release_mbid.
+    # artist_local_id is the library artist of the track, if any, and
+    # artist_by_normalised_name tells a link that needed ignoring case and outer spaces.
+    # The release group is deliberately not exported: it comes from MusicBrainz through
+    # release_mbid.
     "tracks": pa.schema([
         ("local_id", pa.int64()), ("artist_local_id", pa.int64()),
+        ("artist_by_normalised_name", pa.bool_()),
         ("recording_mbid", pa.string()), ("release_mbid", pa.string()),
         ("release_mbid_from_album", pa.bool_()), ("title", pa.string()),
         ("album", pa.string()), ("artist", pa.string()),
@@ -101,6 +105,7 @@ def track_rows(records: list[dict]) -> list[dict]:
     """Snapshot rows from :data:`LIBRARY_TRACKS_SQL` records."""
     return [{
         "local_id": r["id"], "artist_local_id": r["artist_local_id"],
+        "artist_by_normalised_name": r["artist_by_normalised_name"],
         "recording_mbid": _mbid(r["musicbrainz_trackid"]),
         **_release(r["musicbrainz_albumid"], r["album_release_mbid"]),
         "title": r["title"], "album": r["album_name"], "artist": r["artist_name"],

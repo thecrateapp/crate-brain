@@ -375,7 +375,8 @@ Pendiente de aprobación junto con su plan,
 - **Tracks:** solo los de la biblioteca, con `TrackProfile`, enlazados por recording y
   release MBID (el del track o, si no tiene, el de su álbum). Publicar los ~41 M de
   grabaciones queda fuera. El artista sale de la identidad local (`artist_mbid` `null`
-  con `local:<id>`; unido por nombre, confianza baja); un artista comodín no es una
+  con `local:<id>`; unido por nombre a MusicBrainz, o a la biblioteca sin el nombre
+  exacto, confianza baja y `name_match` en `artist_mbid`); un artista comodín no es una
   identidad y deja `artist_key` y `artist_mbid` a `null`. `release_group_mbid` sale solo
   de `mb_release` por el release MBID. Los géneros se leen con la taxonomía del catálogo
   y los moods con la regla del audio local de los artistas; `entity_id`, deduplicación y

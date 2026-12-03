@@ -192,6 +192,54 @@ def test_name_match_is_a_source_of_the_artist(facets):
     assert facets["matched"]["artist_mbid"] == _source("low", "local_library", "name_match")
 
 
+def normalised_link_tables() -> dict[str, dict[str, list[dict]]]:
+    """Tracks linked to library artists ignoring case and outer spaces, and one exactly."""
+    tables = track_tables()
+    tables["local_library"]["tracks"] = [
+        _track(20, "loose", 1, artist_by_normalised_name=True, release_mbid="r1",
+               genre="Rock", bpm=100.0),
+        _track(21, "exact", 1, artist_by_normalised_name=False),
+        _track(22, "loose-local", 4, artist_by_normalised_name=True),
+        _track(23, "loose-matched", 3, artist_by_normalised_name=True),
+        _track(24, None, 1, artist_by_normalised_name=True),
+    ]
+    return tables
+
+
+@pytest.fixture(scope="module")
+def linked(tmp_path_factory):
+    root = build_root(tmp_path_factory.mktemp("linked") / "snap", normalised_link_tables())
+    return {profile.entity_id: (key, profile, found)
+            for key, profile, found in iter_track_rows(root)}
+
+
+def test_a_normalised_name_link_lowers_confidence(linked):
+    assert {entity: (key, profile.artist_mbid, profile.confidence)
+            for entity, (key, profile, _) in linked.items()} == {
+        "loose": ("A", "A", "low"),
+        "exact": ("A", "A", "high"),
+        "loose-local": ("local:4", None, "low"),
+        "loose-matched": ("B", "B", "low"),
+        "local-track:24": ("A", "A", "low"),
+    }
+
+
+def test_a_normalised_name_link_is_a_name_match_of_the_artist(linked):
+    by_name = _source("low", "local_library", "name_match")
+    assert linked["loose"][2]["artist_mbid"] == by_name
+    assert linked["loose-matched"][2]["artist_mbid"] == by_name
+    assert linked["exact"][2]["artist_mbid"] == _source("high", "local_library")
+    assert "artist_mbid" not in linked["loose-local"][2]
+
+
+def test_facets_that_do_not_use_the_artist_keep_their_confidence(linked):
+    found = linked["loose"][2]
+    assert found["genres"] == _source("medium", "local_library")
+    assert found["audio"] == _source("high", "local_audio")
+    assert found["release_group_mbid"] == _source(
+        "high", "musicbrainz_release", "track_release_id")
+
+
 def test_every_non_empty_facet_and_only_those_has_a_source(tracks, facets):
     for entity, profile in tracks.items():
         audio = profile.audio.model_dump()

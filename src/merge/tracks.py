@@ -2,13 +2,15 @@
 
 The artist comes from the library's own identity rules
 (:func:`src.merge.evidence._local_identities`): ``artist_mbid`` is the identity's
-MBID, ``None`` for a ``local:<id>`` or a track without a library artist, and an
-artist matched by name forces low confidence. A placeholder MBID is no identity:
-such a track has neither artist key nor ``artist_mbid``. ``release_group_mbid``
-comes only from MusicBrainz's release with the track's ``release_mbid``, never
-from titles. Genres are read with the catalog taxonomy and moods with the rule for
-artists' local audio; entity IDs and the confidence rule are those of the entity
-profile builder. Each non-empty facet keeps its sources and confidence.
+MBID, ``None`` for a ``local:<id>`` or a track without a library artist. A name
+match, of the library artist to MusicBrainz or of the track to the library artist
+ignoring case and outer spaces, forces low confidence. A placeholder MBID is no
+identity: such a track has neither artist key nor ``artist_mbid``.
+``release_group_mbid`` comes only from MusicBrainz's release with the track's
+``release_mbid``, never from titles. Genres are read with the catalog taxonomy and
+moods with the rule for artists' local audio; entity IDs and the confidence rule
+are those of the entity profile builder. Each non-empty facet keeps its sources and
+confidence.
 """
 from __future__ import annotations
 
@@ -106,7 +108,10 @@ def _facets(profile: TrackProfile, name_match: bool, release_from_album: bool) -
 def build_track(row: dict, taxonomy: Taxonomy) -> tuple[TrackProfile, dict]:
     """The track's profile and the provenance of each non-empty facet."""
     artist_mbid = row["artist_key"] if row["match"] in ("mbid", "name") else None
-    confidence = ("low" if row["match"] == "name"
+    # Either the library artist was matched to MusicBrainz by name, or the track to
+    # the library artist ignoring case and outer spaces.
+    name_match = row["match"] == "name" or bool(row["artist_by_normalised_name"])
+    confidence = ("low" if name_match
                   else track_confidence(row["recording_mbid"], artist_mbid))
     raw_genres = genre_values(row["genre"])
     parts = [part.strip() for value in raw_genres
@@ -115,7 +120,7 @@ def build_track(row: dict, taxonomy: Taxonomy) -> tuple[TrackProfile, dict]:
         row, artist_mbid=artist_mbid, release_group_mbid=row["rg_mbid"],
         genres=unique_genres(parts, taxonomy), raw_genres=raw_genres,
         moods=audio_moods(_mood_scores(row["mood_json"])), confidence=confidence)
-    return profile, _facets(profile, row["match"] == "name", bool(row["release_mbid_from_album"]))
+    return profile, _facets(profile, name_match, bool(row["release_mbid_from_album"]))
 
 
 def iter_track_rows(root: Path, taxonomy: Taxonomy | None = None, work_dir: Path | None = None

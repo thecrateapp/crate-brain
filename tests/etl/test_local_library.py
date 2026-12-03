@@ -55,7 +55,7 @@ def _record(local_id, **fields):
              "mood_json", "danceability", "valence", "acousticness", "instrumentalness",
              "loudness", "dynamic_range", "audio_fingerprint", "album_name",
              "musicbrainz_releasegroupid", "artist_name", "artist_mbid", "artist_local_id",
-             "album_release_mbid")
+             "artist_by_normalised_name", "album_release_mbid")
     return {"id": local_id, **dict.fromkeys(names), **fields}
 
 
@@ -148,6 +148,12 @@ def test_query_links_the_library_artist_by_name(queried_tracks):
         # The only artist with that name ignoring case and outer spaces.
         "fallback": 3,
         "stranger": None, "newer": 3}
+
+
+def test_query_marks_the_links_made_ignoring_case_and_spaces(queried_tracks):
+    marked = {row["title"]: row["artist_by_normalised_name"] for row in queried_tracks}
+    assert marked == {"exact": False, "two": False, "from album artist": False,
+                      "fallback": True, "stranger": False, "newer": False}
 
 
 def test_query_takes_the_album_release_id_only_without_an_own_one(queried_tracks):
