@@ -74,6 +74,17 @@ def test_one_error_in_two_thousand_is_accepted(tmp_path):
     assert writer.finish(2000)["completed"] is True
 
 
+def test_errors_resumed_without_a_decoded_count_fail(tmp_path):
+    dump = make_dump(tmp_path)
+    old = open_writer(tmp_path, dump)  # its manifest does not count decoded records
+    old.error(1)
+    add(old, 2)
+
+    with pytest.raises(SourceError):
+        open_writer(tmp_path, dump, errors_over_decoded=True).finish(5000)
+    assert read_manifest(tmp_path, "s")["completed"] is False
+
+
 def test_completed_source_reports_completed(tmp_path):
     dump = make_dump(tmp_path)
     open_writer(tmp_path, dump).finish(0)

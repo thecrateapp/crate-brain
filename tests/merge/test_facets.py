@@ -174,11 +174,12 @@ def test_country_falls_back_to_wikidata():
     assert profile.origin.country == "Spain" and facets["origin.country"]["confidence"] == "high"
 
 
-def test_language_takes_the_first_claim_and_reports_doubt():
+def test_language_takes_the_first_claim_and_is_always_doubtful():
+    # P1412 is the language a person speaks or writes, not necessarily the one sung.
     one = build(wikidata=wikidata("P1412", "English"))
     two = build(wikidata=wikidata("P1412", "Spanish", "English", preferred_first=True))
-    assert (one[0].language, one[1]["language"]["confidence"]) == ("English", "medium")
-    assert (two[0].language, two[1]["language"]["confidence"]) == ("Spanish", "low")
+    assert (one[0].language, two[0].language) == ("English", "Spanish")
+    assert one[1]["language"] == two[1]["language"] == {"sources": ["wikidata"], "confidence": "low"}
 
 
 def test_wikidata_labels_are_provisional_and_capped():
@@ -188,9 +189,35 @@ def test_wikidata_labels_are_provisional_and_capped():
 
 
 def test_wikidata_movement_joins_tag_scenes():
-    profile, facets = build(mb_tags={"madchester": 2}, wikidata=wikidata("P135", "Britpop"))
-    assert profile.scene == ["madchester", "britpop"]
+    profile, facets = build(mb_tags={"madchester": 2}, wikidata=wikidata("P135", "Riot Grrrl"))
+    assert profile.scene == ["madchester", "riot grrrl"]
     assert facets["scene"]["sources"] == ["musicbrainz_artist", "wikidata"]
+
+
+def test_wikidata_scene_uses_the_taxonomy_name():
+    profile, facets = build(wikidata=wikidata("P135", "Motown sound", "Motown"))
+    assert profile.scene == ["motown"]
+    assert facets["scene"] == {"sources": ["wikidata"], "confidence": "medium"}
+
+
+def test_wikidata_movements_that_are_not_scenes_give_nothing():
+    claims = wikidata("P135", "baroque music", "romanticism", "atheism")
+    profile, facets = build(wikidata=claims)
+    assert profile.scene == [] and "scene" not in facets
+    profile, facets = build(mb_tags={"madchester": 2}, wikidata=claims)
+    assert profile.scene == ["madchester"]
+    assert facets["scene"]["sources"] == ["musicbrainz_artist"]
+
+
+@pytest.mark.parametrize("label,genres", [
+    ("abstract art", []), ("abstract music theory", []), ("music", []),
+    ("abstract", ["abstract"]), ("Abstract music", ["abstract"]),
+    ("alternative rock music", ["alternative rock"]), ("intelligent dance music", ["idm"]),
+    ("rock & roll", ["rock and roll"]), ("rock and roll music", ["rock and roll"])])
+def test_wikidata_genre_needs_the_whole_label_to_be_a_known_term(label, genres):
+    taxonomy = Taxonomy(("abstract", "rock and roll"))
+    profile, facets = build_profile(evidence(wikidata=wikidata("P136", label)), taxonomy, TODAY)
+    assert profile.genres == genres and ("genres" in facets) == bool(genres)
 
 
 def test_library_genres_weigh_like_wikidata():

@@ -207,6 +207,11 @@ class Taxonomy:
             cached = self._cache[key] = self._analyze(raw, tokens, key[1])
         return cached
 
+    def is_genre_term(self, label: str) -> bool:
+        """Whether the whole label, optionally followed by ``music``, names a genre."""
+        tokens = _tokens(label)
+        return tokens in self._genres or (tokens[-1:] == ("music",) and tokens[:-1] in self._genres)
+
     def discogs_genre(self, value: str) -> list[str]:
         """Map one of the broad Discogs genres to canonical genre names."""
         return list(DISCOGS_GENRES.get(value, ()))

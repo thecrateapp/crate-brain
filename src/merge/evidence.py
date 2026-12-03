@@ -155,14 +155,39 @@ def _release_group_lists(special: str) -> str:
     return "".join(statements)
 
 
+def _placeholders(db: duckdb.DuckDBPyConnection) -> None:
+    """Create ``placeholders``: the MBIDs that stand for no artist in particular."""
+    fixed = ",".join(f"('{mbid}')" for mbid in SPECIAL_MBIDS)
+    db.execute(f"""
+      CREATE TABLE placeholders AS
+      SELECT mbid FROM (VALUES {fixed}) AS known(mbid)
+      UNION SELECT mbid FROM mb_artist__artists
+      WHERE name LIKE '[%]' AND lower(disambiguation) LIKE '%special purpose%'""")
+
+
+def _placeholder_names(db: duckdb.DuckDBPyConnection) -> frozenset[str]:
+    """Casefolded names under which a placeholder can be listed as a sonic peer.
+
+    Peers are stored by name: the MusicBrainz one, or whatever the library calls
+    a row that carries a placeholder MBID.
+    """
+    rows = db.execute("""
+      SELECT name FROM mb_artist__artists WHERE mbid IN (SELECT mbid FROM placeholders)
+      UNION SELECT name FROM local_library__artists
+      WHERE mbid IN (SELECT mbid FROM placeholders)""").fetchall()
+    return frozenset(name.casefold() for (name,) in rows if name)
+
+
 def _local_identities(db: duckdb.DuckDBPyConnection) -> None:
     """Create ``local_identity``: the artist key of every library artist.
 
     The MBID when the library has one. Otherwise its name, as a last resort and
     only when exactly one MusicBrainz artist carries it (as name or alias), no
     other library artist wants it, and the countries do not contradict each
-    other. Everything else keeps its own ``local:<id>``.
+    other. Everything else keeps its own ``local:<id>``. Placeholders are never
+    candidates, so ``placeholders`` must exist already.
     """
+    placeholders = {mbid for (mbid,) in db.execute("SELECT mbid FROM placeholders").fetchall()}
     library = db.execute(
         "SELECT local_id, name, country, mbid FROM local_library__artists ORDER BY local_id"
     ).fetchall()
@@ -181,7 +206,7 @@ def _local_identities(db: duckdb.DuckDBPyConnection) -> None:
         while batch := cursor.fetchmany(50_000):
             for mbid, name, country in batch:
                 found = candidates.get(normalize_name(name or ""))
-                if found is not None:
+                if found is not None and mbid not in placeholders:
                     found[mbid] = country
     rows = []
     for local_id, name, country, mbid in library:
@@ -204,15 +229,11 @@ def _local_identities(db: duckdb.DuckDBPyConnection) -> None:
 
 
 def _aggregate(db: duckdb.DuckDBPyConnection) -> None:
+    _placeholders(db)
     _local_identities(db)
-    fixed = ",".join(f"('{mbid}')" for mbid in SPECIAL_MBIDS)
     special = "SELECT mbid FROM placeholders"
     special_ids = ",".join(map(str, SPECIAL_DISCOGS))
     statements = f"""
-    CREATE TABLE placeholders AS
-      SELECT mbid FROM (VALUES {fixed}) AS known(mbid)
-      UNION SELECT mbid FROM mb_artist__artists
-      WHERE name LIKE '[%]' AND lower(disambiguation) LIKE '%special purpose%';
     CREATE TABLE local_artists AS
       SELECT i.artist_key AS mbid, arg_min(l.name, l.local_id) AS name,
              arg_min(l.country, l.local_id) AS country, arg_min(l.area, l.local_id) AS area,
@@ -223,6 +244,7 @@ def _aggregate(db: duckdb.DuckDBPyConnection) -> None:
       SELECT mbid, list(struct_pack(k := tag, v := votes)) AS local_genres FROM (
         SELECT i.artist_key AS mbid, g.tag, CAST(sum(g.votes) AS BIGINT) AS votes
         FROM local_library__genres g JOIN local_identity i USING (local_id)
+        WHERE i.artist_key NOT IN ({special})
         GROUP BY 1, 2)
       GROUP BY mbid;
     CREATE TABLE artists AS
@@ -302,6 +324,7 @@ def _aggregate(db: duckdb.DuckDBPyConnection) -> None:
       SELECT i.artist_key AS mbid, a.* EXCLUDE (mbid)
       FROM local_library__audio a JOIN local_identity i USING (local_id)
       WHERE a.track_count >= {MIN_AUDIO_TRACKS} AND NOT a.mbid_collision
+        AND i.artist_key NOT IN ({special})
       QUALIFY row_number() OVER (PARTITION BY i.artist_key ORDER BY a.local_id) = 1;
     """
     db.execute(statements)
@@ -337,7 +360,7 @@ def _claims(rows: list[dict] | None) -> dict[str, tuple[WikidataClaim, ...]]:
     return {prop: tuple(values) for prop, values in claims.items()}
 
 
-def _evidence(row: dict) -> ArtistEvidence:
+def _evidence(row: dict, placeholder_names: frozenset[str]) -> ArtistEvidence:
     audio = None
     if row["has_audio"]:
         audio = LocalAudio(
@@ -345,7 +368,8 @@ def _evidence(row: dict) -> ArtistEvidence:
             mood_scores=json.loads(row["mood_scores_json"] or "{}"),
             rhythm_feel=tuple(row["rhythm_feel"] or ()),
             sonic_traits=tuple(row["sonic_traits"] or ()),
-            sonic_peers=tuple(row["sonic_peers"] or ()))
+            sonic_peers=tuple(peer for peer in row["sonic_peers"] or ()
+                              if peer.casefold() not in placeholder_names))
     return ArtistEvidence(
         mbid=row["mbid"], name=row["name"], artist_type=row["artist_type"],
         disambiguation=row["disambiguation"], country_code=row["country_code"],
@@ -375,10 +399,11 @@ def iter_evidence(root: Path, work_db: Path, batch_size: int = 5_000) -> Iterato
     try:
         _register(db, root)
         _aggregate(db)
+        placeholder_names = _placeholder_names(db)
         reader = db.execute(_FINAL).to_arrow_reader(batch_size)
         for batch in reader:
             for row in batch.to_pylist():
-                yield _evidence(row)
+                yield _evidence(row, placeholder_names)
     finally:
         db.close()
         work_db.unlink(missing_ok=True)

@@ -7,8 +7,9 @@ import os
 import pyarrow.parquet as pq
 import pytest
 
+from src.etl import extract_wikidata
 from src.etl.extract_wikidata import run
-from src.etl.snapshot import part_paths, read_manifest
+from src.etl.snapshot import SourceError, part_paths, read_manifest
 
 MBID = "b071f9fa-14b0-4217-8e97-eb41da73f598"
 
@@ -72,11 +73,78 @@ def test_terms_cover_referenced_items_only(root):
                      "Q20": ("United Kingdom", "GB")}
 
 
+BAD_ARTIST = '{"type":"item","id":"Q2","claims":{"P434": nope'
+BAD_TERMS = [f'{{"type":"item","id":"{qid}","labels": nope' for qid in ("Q10", "Q11", "Q20")]
+# Lines neither pass decodes: they must not dilute the error ratio.
+SKIPPED = [json.dumps(entity(f"Q{n}"), separators=(",", ":")) for n in range(1000, 6000)]
+
+
+def artists(count):
+    return [entity(f"Q{n}", {"P434": [statement(MBID)]}) for n in range(1000, 1000 + count)]
+
+
+def interrupt(monkeypatch, scan, after):
+    """Make the ``scan``-th pass over the dump die once line ``after`` is read."""
+    original, calls = extract_wikidata._lines, []
+
+    def lines(dump, threads):
+        calls.append(dump)
+        for number, line in original(dump, threads):
+            if len(calls) == scan and number > after:
+                raise OSError("interrupted")
+            yield number, line
+
+    monkeypatch.setattr(extract_wikidata, "_lines", lines)
+
+
 def test_bad_artist_line_is_counted(tmp_path):
-    filler = [entity(f"Q{n}") for n in range(2000)]
-    dump = write_dump(tmp_path / "d.json.bz2", filler, ['{"id":"Q1","claims":{"P434": nope'])
+    dump = write_dump(tmp_path / "d.json.bz2", artists(2000), [BAD_ARTIST])
     run(dump, tmp_path / "snap", threads=2)
     assert read_manifest(tmp_path / "snap", "wikidata_artist")["errors"] == 1
+
+
+def test_artist_errors_are_measured_against_decoded_lines(tmp_path):
+    dump = write_dump(tmp_path / "d.json.bz2", [ARTIST], [*SKIPPED, BAD_ARTIST])
+
+    with pytest.raises(SourceError, match="wikidata_artist"):
+        run(dump, tmp_path / "snap", threads=2)
+    assert read_manifest(tmp_path / "snap", "wikidata_artist")["completed"] is False
+
+
+def test_every_term_line_failing_fails_the_source(tmp_path):
+    dump = write_dump(tmp_path / "d.json.bz2", [ARTIST], [*SKIPPED, *BAD_TERMS])
+
+    for _ in range(2):  # running again must not complete it either
+        with pytest.raises(SourceError, match="wikidata_term"):
+            run(dump, tmp_path / "snap", threads=2)
+        assert read_manifest(tmp_path / "snap", "wikidata_term")["completed"] is False
+
+
+def test_errors_before_an_interruption_still_count(tmp_path, monkeypatch):
+    dump = write_dump(tmp_path / "d.json.bz2", [ARTIST], [*BAD_TERMS, *SKIPPED])
+    monkeypatch.setattr(extract_wikidata, "CHECKPOINT_LINES", 100)
+    interrupt(monkeypatch, scan=2, after=250)
+    with pytest.raises(OSError):
+        run(dump, tmp_path / "snap", batch_records=100, threads=2)
+    assert read_manifest(tmp_path / "snap", "wikidata_term")["errors"] == 3
+    monkeypatch.undo()
+
+    with pytest.raises(SourceError, match="wikidata_term"):
+        run(dump, tmp_path / "snap", batch_records=100, threads=2)
+    assert read_manifest(tmp_path / "snap", "wikidata_term")["completed"] is False
+
+
+def test_lines_decoded_before_an_interruption_still_count(tmp_path, monkeypatch):
+    dump = write_dump(tmp_path / "d.json.bz2", artists(1500), [BAD_ARTIST])
+    interrupt(monkeypatch, scan=1, after=1400)
+    with pytest.raises(OSError):
+        run(dump, tmp_path / "snap", batch_records=100, threads=2)
+    assert read_manifest(tmp_path / "snap", "wikidata_artist")["position"] > 1200
+    monkeypatch.undo()
+
+    run(dump, tmp_path / "snap", batch_records=100, threads=2)
+    manifest = read_manifest(tmp_path / "snap", "wikidata_artist")
+    assert (manifest["completed"], manifest["errors"], manifest["decoded"]) == (True, 1, 1501)
 
 
 def test_truncated_dump_leaves_source_incomplete(tmp_path):

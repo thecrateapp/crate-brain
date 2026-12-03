@@ -155,10 +155,21 @@ def _discogs_votes(ev: ArtistEvidence, taxonomy: Taxonomy) -> dict[str, int]:
     return dict(votes)
 
 
+def _wikidata_genres(ev: ArtistEvidence, taxonomy: Taxonomy) -> dict[str, int]:
+    """One vote per P136 label that is a genre as a whole: "abstract art" is not "abstract"."""
+    return {label: 1 for label in _wikidata_labels(ev, GENRE) if taxonomy.is_genre_term(label)}
+
+
+def _wikidata_scenes(ev: ArtistEvidence, taxonomy: Taxonomy) -> list[str]:
+    """Scenes named by P135, which mostly holds artistic or intellectual movements."""
+    return list(dict.fromkeys(scene for label in _wikidata_labels(ev, MOVEMENT)
+                              for scene in taxonomy.analyze(label).scenes))
+
+
 def _genres(ev: ArtistEvidence, taxonomy: Taxonomy) -> tuple[list[str], dict | None]:
     votes = _genre_votes({"mb_artist": ev.mb_tags, "mb_release_group": ev.rg_tags,
                           "discogs": _discogs_votes(ev, taxonomy),
-                          "wikidata": dict.fromkeys(_wikidata_labels(ev, GENRE), 1),
+                          "wikidata": _wikidata_genres(ev, taxonomy),
                           "local_library": ev.local_genres}, taxonomy)
     scored = _score(votes)
     if not scored:
@@ -219,7 +230,7 @@ def build_profile(ev: ArtistEvidence, taxonomy: Taxonomy,
         facets["genres"] = genre_entry
 
     scenes, scene_sources = _tag_facet(ev, taxonomy, "scenes")
-    movements = [label.casefold() for label in _wikidata_labels(ev, MOVEMENT)]
+    movements = _wikidata_scenes(ev, taxonomy)
     if movements:
         scenes = list(dict.fromkeys(scenes + movements))
         scene_sources = [*scene_sources, "wikidata"]
@@ -232,9 +243,10 @@ def build_profile(ev: ArtistEvidence, taxonomy: Taxonomy,
     if record_labels:
         facets["labels"] = _entry(["wikidata"], "low")
 
+    # P1412 is "languages spoken, written or signed", not the language sung.
     languages = _wikidata_labels(ev, LANGUAGE)
     if languages:
-        facets["language"] = _entry(["wikidata"], "medium" if len(languages) == 1 else "low")
+        facets["language"] = _entry(["wikidata"], "low")
 
     audio = ev.audio
     moods: list[str] = []

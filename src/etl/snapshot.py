@@ -64,15 +64,21 @@ def _replace_durably(temporary: Path, target: Path) -> None:
 
 
 class SnapshotWriter:
+    """Write one source. Bad records are limited to ``max_error_ratio`` of the position
+    reached, or of the records reported through :meth:`count_decoded` when
+    ``errors_over_decoded`` is set, for sources that decode only some of their input.
+    """
+
     def __init__(self, root: Path, source: str, dump: Path | None,
                  schemas: dict[str, pa.Schema], batch_records: int = 50_000,
-                 max_error_ratio: float = 0.001) -> None:
+                 max_error_ratio: float = 0.001, errors_over_decoded: bool = False) -> None:
         self.directory = Path(root) / source
         self.directory.mkdir(parents=True, exist_ok=True)
         self.source = source
         self.schemas = schemas
         self.batch_records = batch_records
         self.max_error_ratio = max_error_ratio
+        self.errors_over_decoded = errors_over_decoded
         if dump is None:
             self._discard()
         self.dump = None if dump is None else {"name": Path(dump).name,
@@ -89,6 +95,7 @@ class SnapshotWriter:
         self.completed: bool = manifest.get("completed", False)
         self.errors: int = manifest.get("errors", 0)
         self.error_positions: list[int] = list(manifest.get("error_positions", []))
+        self.decoded: int = manifest.get("decoded", 0)
         self._buffer: dict[str, list[dict]] = {table: [] for table in schemas}
         self._last_flush = self.resume_after
         self.position: int = self.resume_after
@@ -101,6 +108,10 @@ class SnapshotWriter:
         if position - self._last_flush >= self.batch_records:
             self._flush(position, completed=False)
 
+    def count_decoded(self) -> None:
+        """Count one record handed to the decoder, before knowing whether it is bad."""
+        self.decoded += 1
+
     def error(self, position: int) -> None:
         self.position = max(self.position, position)
         self.errors += 1
@@ -108,17 +119,21 @@ class SnapshotWriter:
             self.error_positions.append(position)
 
     def finish(self, position: int) -> dict:
-        too_many = position > 0 and self.errors / position > self.max_error_ratio
+        examined = self.decoded if self.errors_over_decoded else position
+        # Errors with nothing examined come from a manifest without a count: fail.
+        too_many = self.errors > 0 and (
+            examined == 0 or self.errors / examined > self.max_error_ratio)
         for table, schema in self.schemas.items():
             if not self.parts[table] and not self._buffer[table]:
                 self._write_part(table, schema.empty_table())
         manifest = self._flush(position, completed=not too_many)
         peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
-        print(f"{self.source}: {position:,} records, {self.errors:,} errors, "
+        decoded = f"{self.decoded:,} decoded, " if self.errors_over_decoded else ""
+        print(f"{self.source}: {position:,} records, {decoded}{self.errors:,} errors, "
               f"peak memory {peak_mb:,.0f} MB", flush=True)
         if too_many:
             raise SourceError(
-                f"{self.source}: {self.errors} bad records in {position} exceed "
+                f"{self.source}: {self.errors} bad records in {examined} exceed "
                 f"{self.max_error_ratio:.1%}; delete {self.directory} to retry")
         return manifest
 
@@ -145,6 +160,8 @@ class SnapshotWriter:
             "position": position, "errors": self.errors,
             "error_positions": self.error_positions, "completed": completed,
         }
+        if self.errors_over_decoded:
+            manifest["decoded"] = self.decoded
         temporary = self.directory / f"{MANIFEST}.tmp"
         temporary.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         _replace_durably(temporary, self.directory / MANIFEST)

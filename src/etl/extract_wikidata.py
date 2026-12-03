@@ -137,6 +137,7 @@ def _scan(writer: SnapshotWriter, dump: Path, threads: int, wanted: Callable[[by
         if number <= writer.resume_after:
             continue
         if wanted(line):
+            writer.count_decoded()
             try:
                 writer.add(number, convert(line.rstrip(b",\r\n")))
             except msgspec.DecodeError:
@@ -158,14 +159,17 @@ def _line_id(line: bytes) -> bytes | None:
 
 
 def run(dump: Path, root: Path, batch_records: int = 2_000_000, threads: int = 0) -> None:
-    artists = SnapshotWriter(root, ARTIST_SOURCE, dump, ARTIST_SCHEMAS, batch_records=batch_records)
+    # Most lines are never decoded, so they cannot count towards the error ratio.
+    artists = SnapshotWriter(root, ARTIST_SOURCE, dump, ARTIST_SCHEMAS, batch_records=batch_records,
+                             errors_over_decoded=True)
     marker = f'"{MUSICBRAINZ_ARTIST_ID}"'.encode()
     _scan(artists, dump, threads, lambda line: marker in line, _artist_rows)
 
     targets = {target.encode() for path in part_paths(root, ARTIST_SOURCE, "claims")
                for target in pq.read_table(path, columns=["target"]).column("target").to_pylist()}
     print(f"{TERM_SOURCE}: looking up {len(targets):,} referenced items", flush=True)
-    terms = SnapshotWriter(root, TERM_SOURCE, dump, TERM_SCHEMAS, batch_records=batch_records)
+    terms = SnapshotWriter(root, TERM_SOURCE, dump, TERM_SCHEMAS, batch_records=batch_records,
+                           errors_over_decoded=True)
     _scan(terms, dump, threads, lambda line: _line_id(line) in targets, _term_rows)
 
 

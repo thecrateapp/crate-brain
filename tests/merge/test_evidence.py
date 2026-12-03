@@ -5,8 +5,8 @@ import json
 import pytest
 
 from src.etl.snapshot import SourceError
-from src.merge.evidence import (ReleaseGroup, WikidataClaim, genre_vocabulary, iter_evidence,
-                                missing_sources)
+from src.merge.evidence import (SPECIAL_MBIDS, ReleaseGroup, WikidataClaim, genre_vocabulary,
+                                iter_evidence, missing_sources)
 from tests.merge.conftest import build_root, sample_tables
 
 
@@ -62,17 +62,39 @@ def test_vocabulary_has_curated_tags_and_discogs_styles(snapshot_root):
 
 
 def test_placeholder_artists_aggregate_nothing(tmp_path):
+    various = SPECIAL_MBIDS[0]
     tables = sample_tables()
     tables["mb_artist"]["artists"] += [
+        {"mbid": various, "name": "Various Artists", "ended": False},
         {"mbid": "P", "name": "[dialogue]", "disambiguation": "Special Purpose Artist", "ended": False},
         {"mbid": "Q", "name": "[bracketed band]", "disambiguation": "a band", "ended": False}]
+    tables["mb_artist"]["aliases"].append({"mbid": "P", "alias": "Chatter"})
     tables["mb_artist"]["tags"] += [
         {"mbid": mbid, "tag": "rock", "votes": 3, "is_genre": True} for mbid in "PQ"]
     tables["mb_release_group"]["credits"] += [{"rg_mbid": "rg1", "artist_mbid": mbid} for mbid in "PQ"]
+    local = tables["local_library"]
+    # A row carrying a placeholder MBID, two rows whose names only a placeholder
+    # carries (as name and as alias), and an artist with placeholders as neighbours.
+    local["artists"] += [{"local_id": 3, "name": "Compilations", "mbid": various},
+                         {"local_id": 4, "name": "Dialogue"},
+                         {"local_id": 5, "name": "Chatter"},
+                         {"local_id": 6, "name": "Listener", "mbid": "L"}]
+    peers = ["Various Artists", "Dialogue", "compilations", "[dialogue]", "Local A",
+             "[bracketed band]"]
+    local["audio"] += [{"local_id": n, "track_count": 5, "tempo_profile": "Fast",
+                        "mood_scores_json": "{}", "rhythm_feel": [], "sonic_traits": [],
+                        "sonic_peers": peers if n == 6 else [], "mbid_collision": False}
+                       for n in (3, 4, 5, 6)]
+    local["genres"] = [{"local_id": n, "tag": "emo", "votes": 2} for n in (3, 4, 5)]
     root = build_root(tmp_path / "placeholders", tables)
     found = {e.mbid: e for e in iter_evidence(root, tmp_path / "w.duckdb")}
     assert (found["P"].release_groups, found["P"].mb_tags, found["P"].rg_tags) == ((), {}, {})
     assert found["Q"].release_groups and found["Q"].mb_tags == {"rock": 3}
+    for mbid in (various, "P"):
+        assert (found[mbid].audio, found[mbid].local_genres, found[mbid].name_match) == (None, {}, False)
+    for key in ("local:4", "local:5"):
+        assert found[key].audio.tempo_profile == "Fast" and found[key].local_genres == {"emo": 2}
+    assert found["L"].audio.sonic_peers == ("Dialogue", "Local A", "[bracketed band]")
 
 
 def test_musicbrainz_vocabulary_comes_before_discogs(snapshot_root):
