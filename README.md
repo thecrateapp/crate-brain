@@ -135,6 +135,7 @@ interrumpir y reanuda desde su manifiesto. Con otras importaciones activas, ante
 S=data/processed/snapshots/AAAA-MM-DD
 .venv/bin/python -m src.etl.extract_mb_artists --snapshot-dir $S
 .venv/bin/python -m src.etl.extract_mb_release_groups --snapshot-dir $S
+.venv/bin/python -m src.etl.extract_mb_releases --snapshot-dir $S      # la fusión aún no lo lee
 .venv/bin/python -m src.etl.extract_discogs_artists --snapshot-dir $S
 .venv/bin/python -m src.etl.extract_discogs_masters --snapshot-dir $S
 .venv/bin/python -m src.etl.extract_wikidata --snapshot-dir $S        # ~1 h, usa todos los núcleos
@@ -160,6 +161,10 @@ se llame como una fecha se acumulan.
 Un snapshot cuyo `mb_artist` se extrajo sin la columna `begin_area_iso` ya no se puede
 fundir (`build_canonical` falla al leerlo) y el extractor lo da por completo: hay que
 extraer `mb_artist` en un directorio de snapshot nuevo.
+
+Del mismo modo, un `mb_release_group` extraído antes de que guardara `title` y la tabla
+`links` (masters de Discogs) se da por completo y no los gana: también hay que extraerlo
+en un directorio de snapshot nuevo.
 
 | Ruta | Devuelve |
 |---|---|

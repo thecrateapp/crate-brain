@@ -34,6 +34,34 @@ def test_missing_date_and_type_become_null(extract):
     assert (row["first_release_date"], row["primary_type"], row["secondary_types"]) == (None, None, [])
 
 
+def relation(kind, url):
+    return {"type": kind, "url": {"resource": url}}
+
+
+def test_release_group_title_and_discogs_master(extract):
+    table = extract([{"id": "rg1", "title": "Tago Mago", "relations": [
+        relation("discogs", "https://www.discogs.com/master/11329")]}])
+    assert table("release_groups")[0]["title"] == "Tago Mago"
+    assert table("links") == [{"rg_mbid": "rg1", "discogs_master_id": 11329}]
+
+
+def test_only_distinct_discogs_masters_are_linked(extract):
+    table = extract([{"id": "rg1", "title": "", "relations": [
+        relation("discogs", "https://www.discogs.com/master/11329"),
+        relation("discogs", "https://www.discogs.com/master/11329"),
+        relation("discogs", "https://www.discogs.com/release/42"),
+        relation("wikidata", "https://www.wikidata.org/wiki/Q1"),
+        {"type": "part of", "url": None},
+        {}]}])
+    assert table("links") == [{"rg_mbid": "rg1", "discogs_master_id": 11329}]
+    assert table("release_groups")[0]["title"] is None
+
+
+def test_release_group_without_title_or_relations(extract):
+    table = extract([{"id": "rg1", "title": None, "relations": None}])
+    assert (table("release_groups")[0]["title"], table("links")) == (None, [])
+
+
 def test_types_dates_and_tags(extract):
     table = extract([{"id": "rg1", "primary-type": "Album", "secondary-types": ["Live"],
                       "first-release-date": "1971-04-23",
