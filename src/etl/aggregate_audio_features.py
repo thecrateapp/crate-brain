@@ -78,32 +78,25 @@ def tempo_profile(bpm):
     return "High-speed (>150 BPM)"
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dsn", default=os.environ.get(
-        "CRATE_DATABASE_URL", "postgresql://crate_local:crate_local_dev_only@127.0.0.1:55439/crate"))
-    parser.add_argument("--duckdb", type=Path, default=Path("data/processed/music_kb.duckdb"))
-    args = parser.parse_args()
-    args.duckdb.parent.mkdir(parents=True, exist_ok=True)
-
-    with psycopg.connect(args.dsn) as pg:
-        with pg.cursor() as cur:
-            cur.execute(STATS_SQL)
-            stats = cur.fetchall()
-            cur.execute(MOODS_SQL)
-            moods: dict[int, list[tuple[str, float]]] = defaultdict(list)
-            for artist_id, mood, score in cur.fetchall():
-                moods[artist_id].append((mood, score))
-            cur.execute(KEYS_SQL)
-            keys: dict[int, list[tuple[str, str | None, int]]] = defaultdict(list)
-            for artist_id, key, scale, n in cur.fetchall():
-                keys[artist_id].append((key, scale, n))
-            cur.execute("""
-              SELECT c.artist_id,c.artist_name,c.track_count,c.bliss_vector,a.mbid
-              FROM artist_bliss_centroids c JOIN library_artists a ON a.id=c.artist_id
-              WHERE c.bliss_vector IS NOT NULL ORDER BY c.artist_id
-            """)
-            centroid_rows = cur.fetchall()
+def compute_profiles(pg) -> list[dict]:
+    """Return one acoustic profile per library artist from an open connection."""
+    with pg.cursor() as cur:
+        cur.execute(STATS_SQL)
+        stats = cur.fetchall()
+        cur.execute(MOODS_SQL)
+        moods: dict[int, list[tuple[str, float]]] = defaultdict(list)
+        for artist_id, mood, score in cur.fetchall():
+            moods[artist_id].append((mood, score))
+        cur.execute(KEYS_SQL)
+        keys: dict[int, list[tuple[str, str | None, int]]] = defaultdict(list)
+        for artist_id, key, scale, n in cur.fetchall():
+            keys[artist_id].append((key, scale, n))
+        cur.execute("""
+          SELECT c.artist_id,c.artist_name,c.track_count,c.bliss_vector,a.mbid
+          FROM artist_bliss_centroids c JOIN library_artists a ON a.id=c.artist_id
+          WHERE c.bliss_vector IS NOT NULL ORDER BY c.artist_id
+        """)
+        centroid_rows = cur.fetchall()
 
     peer_map = build_peers(centroid_rows)
     mbid_counts: dict[str, int] = defaultdict(int)
@@ -111,11 +104,11 @@ def main() -> None:
         if row[2]:
             mbid_counts[row[2]] += 1
 
-    output = []
+    profiles = []
     for row in stats:
         (artist_id, name, mbid, count, bpm50, bpm25, bpm75, energy50, energyvar,
          dance50, dancevar, dynamic50) = row
-        top_moods = [m for m, _ in sorted(moods[artist_id], key=lambda x: x[1], reverse=True)[:4]]
+        scored = sorted(moods[artist_id], key=lambda x: x[1], reverse=True)
         key_modes = keys[artist_id]
         dominant_key, dominant_scale = (key_modes[0][0], key_modes[0][1]) if key_modes else (None, None)
         feel = []
@@ -136,14 +129,43 @@ def main() -> None:
             traits.append("Danceable")
         if dynamic50 is not None and dynamic50 >= 10:
             traits.append("High dynamic range")
-        output.append((
-            artist_id, mbid, name, count, bpm50, bpm25, bpm75,
-            tempo_profile(bpm50), energy50, energyvar, dance50, dancevar,
-            json.dumps(top_moods), dominant_key, dominant_scale,
-            json.dumps(feel), json.dumps(traits), json.dumps(peer_map.get(artist_id, [])),
-            "low" if count < 3 or not mbid or mbid_counts[mbid] > 1 else "high",
-            mbid_counts.get(mbid, 0) > 1 if mbid else False,
-        ))
+        collision = bool(mbid) and mbid_counts[mbid] > 1
+        profiles.append({
+            "artist_id": artist_id, "artist_mbid": mbid, "artist": name, "track_count": count,
+            "bpm_p50": bpm50, "bpm_p25": bpm25, "bpm_p75": bpm75,
+            "tempo_profile": tempo_profile(bpm50), "energy_p50": energy50,
+            "energy_variance": energyvar, "danceability_p50": dance50,
+            "danceability_variance": dancevar,
+            "mood_scores": {mood: float(score) for mood, score in scored},
+            "dominant_moods": [mood for mood, _ in scored[:4]],
+            "dominant_key": dominant_key, "dominant_scale": dominant_scale,
+            "rhythm_feel": feel, "sonic_traits": traits,
+            "sonic_peers": peer_map.get(artist_id, []),
+            "confidence": "low" if count < 3 or not mbid or collision else "high",
+            "mbid_collision": collision,
+        })
+    return profiles
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dsn", default=os.environ.get(
+        "CRATE_DATABASE_URL", "postgresql://crate_local:crate_local_dev_only@127.0.0.1:55439/crate"))
+    parser.add_argument("--duckdb", type=Path, default=Path("data/processed/music_kb.duckdb"))
+    args = parser.parse_args()
+    args.duckdb.parent.mkdir(parents=True, exist_ok=True)
+
+    with psycopg.connect(args.dsn) as pg:
+        profiles = compute_profiles(pg)
+
+    output = [(
+        p["artist_id"], p["artist_mbid"], p["artist"], p["track_count"], p["bpm_p50"],
+        p["bpm_p25"], p["bpm_p75"], p["tempo_profile"], p["energy_p50"], p["energy_variance"],
+        p["danceability_p50"], p["danceability_variance"], json.dumps(p["dominant_moods"]),
+        p["dominant_key"], p["dominant_scale"], json.dumps(p["rhythm_feel"]),
+        json.dumps(p["sonic_traits"]), json.dumps(p["sonic_peers"]), p["confidence"],
+        p["mbid_collision"],
+    ) for p in profiles]
 
     db = duckdb.connect(str(args.duckdb))
     db.execute("BEGIN TRANSACTION")
