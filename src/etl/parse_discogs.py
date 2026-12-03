@@ -3,6 +3,11 @@
 All XML files are read through gzip + iterparse; only one artist, label, or
 release element is retained at a time. Completed files are recorded so reruns
 skip them, and batches are upserted for safe restart after interruption.
+
+Superseded by ``src.etl.extract_discogs_artists``, ``extract_discogs_masters`` and
+``extract_discogs_releases``; the labels dump has no replacement, as each release
+carries its labels' IDs and names. Kept for reference; the catalog never reads its
+output.
 """
 from __future__ import annotations
 

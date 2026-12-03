@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Estado (2026-12-03):** aprobado ese día, con la tarea 12 (escenas) añadida por el usuario. Están hechas las tareas 1 a 10 y la 12; la 11 (construcción real y aceptación) está pendiente. Durante la ejecución se enmendaron reglas (entre ellas, las de la tarea 12: solo los grupos reciben escenas por regla y su debut no puede ser posterior al último año; los empates entre ediciones de la tarea 7; `facets_json` en los tracks de la tarea 8). Donde este plan difiera, mandan la sección 14 del diseño y el código.
+
 **Goal:** sellos y épocas calculados desde lanzamientos reales, y perfiles de álbum y de track en el catálogo y la API.
 
 **Architecture:** fuentes nuevas o ampliadas escriben Parquet con el `SnapshotWriter` existente. DuckDB agrega por particiones; reglas puras construyen artistas, álbumes y tracks; el constructor añade las tablas `albums` y `tracks` a `catalog.sqlite`.

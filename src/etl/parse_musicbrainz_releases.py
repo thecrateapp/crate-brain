@@ -1,4 +1,8 @@
-"""Stream MusicBrainz release JSON lines into the shared knowledge DuckDB."""
+"""Stream MusicBrainz release JSON lines into the shared knowledge DuckDB.
+
+Superseded by ``src.etl.extract_mb_releases``, which writes the Parquet snapshot
+the catalog is built from. Kept for reference; the catalog never reads its output.
+"""
 from __future__ import annotations
 
 import argparse

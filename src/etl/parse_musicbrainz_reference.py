@@ -1,4 +1,9 @@
-"""Stream MusicBrainz label and place JSON-line tar.xz dumps."""
+"""Stream MusicBrainz label and place JSON-line tar.xz dumps.
+
+Superseded for labels by ``src.etl.extract_mb_labels``; places have no replacement
+and the catalog does not use them. Kept for reference; the catalog never reads its
+output.
+"""
 from __future__ import annotations
 
 import argparse

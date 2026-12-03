@@ -1,13 +1,17 @@
 # Diseño: catálogo musical precalculado
 
-Fecha: 2026-12-03. Estado: aprobado el 2026-12-03. Plan de las fases 0 y 1:
-[`../plans/2026-12-03-catalog-phases-0-1.md`](../plans/2026-12-03-catalog-phases-0-1.md).
+Fecha: 2026-12-03. Estado: aprobado el 2026-12-03. Fases 0 y 1 construidas y publicadas
+([plan](../plans/2026-12-03-catalog-phases-0-1.md)); fase 2 aprobada ese día e
+implementada, sin construir con los datos reales
+([plan](../plans/2026-12-03-catalog-phase-2.md), sección 14); fase 2b propuesta, sin
+aprobar (sección 15). El estado detallado está en el `README.md` del repositorio.
 
 ## 1. Objetivo
 
 Dado un artista, devolver en milisegundos y sin GPU un JSON de facetas culturales,
-históricas y acústicas. La cobertura debe ser la más amplia que permitan las fuentes,
-no solo la biblioteca local.
+históricas y acústicas; desde la fase 2, también perfiles de álbum y de los tracks de la
+biblioteca. La cobertura debe ser la más amplia que permitan las fuentes, no solo la
+biblioteca local.
 
 El entregable es un **servicio con su base de datos**, no un modelo. El plan anterior
 (SFT/QLoRA de Qwen 2.5 3B) queda aparcado hasta medir qué consultas no cubre el
@@ -21,7 +25,10 @@ catálogo.
 
 ### Criterios de éxito
 
-Son objetivos propuestos; ninguno se ha medido sobre el sistema nuevo.
+Objetivos fijados antes de implementar. La fase 1 midió los cuatro primeros (artistas,
+resolución, latencia y fuentes) y la memoria, y los cumplió; ver «Resultados» en el
+`README.md`. El tiempo de reconstrucción con la fase 2 y la latencia de álbumes y tracks
+sobre datos reales están sin medir.
 
 | Criterio | Objetivo |
 |---|---|
@@ -82,10 +89,10 @@ Cada bloque tiene una sola responsabilidad:
 | Unidad | Entrada | Salida |
 |---|---|---|
 | `src/etl/` | un volcado o Postgres | ficheros Parquet de esa fuente |
-| `src/merge/` | Parquet de todas las fuentes | tablas canónicas con procedencia |
-| `src/catalog/` (nuevo) | tablas canónicas | `catalog.sqlite` validado |
-| `src/service/` (nuevo) | `catalog.sqlite` | API HTTP (FastAPI) |
-| `src/eval/` (nuevo) | catálogo y conjunto verificado | informe de calidad |
+| `src/merge/` | Parquet de todas las fuentes | tablas canónicas de artistas, álbumes y tracks, con procedencia |
+| `src/catalog/` | tablas canónicas | `catalog.sqlite` validado |
+| `src/service/` | `catalog.sqlite` | API HTTP (FastAPI) |
+| `src/eval/` | catálogo, biblioteca local y conjunto de referencia | informes de calidad y de escenas |
 
 Se publica en SQLite porque el servicio hace consultas puntuales y concurrentes de
 solo lectura, con búsqueda de texto FTS5. DuckDB se queda en la fusión.
@@ -118,6 +125,8 @@ solo lectura, con búsqueda de texto FTS5. DuckDB se queda en la fusión.
 - Un manifiesto por fuente guarda el volcado (nombre y tamaño), las partes completas,
   la última línea o registro confirmado y si terminó.
 - Al reanudar se descomprime desde el principio y se saltan los registros confirmados.
+  La biblioteca local no tiene volcado y no reanuda: una extracción nueva solo sustituye
+  a la anterior cuando termina.
 - Los extractores no comparten fichero de salida, así que pueden ejecutarse en paralelo.
 - No se usa `executemany` para cargas masivas.
 - La actualización incremental se conserva de otra forma: cada fila canónica lleva un
@@ -129,12 +138,12 @@ solo lectura, con búsqueda de texto FTS5. DuckDB se queda en la fusión.
 | Fuente | Contenido | Fase |
 |---|---|---|
 | MusicBrainz `artist` | nombre, alias, tipo, área, fechas, tags, géneros, enlaces; sin filtrar | 1 |
-| MusicBrainz `release-group` | créditos, tipo, primera fecha, tags, géneros | 1 |
+| MusicBrainz `release-group` | créditos, tipo, primera fecha, tags, géneros; desde la fase 2, título y master de Discogs | 1 |
 | Discogs `artists` y `masters` | nombres; estilos y géneros por artista | 1 |
-| Postgres local | perfiles acústicos y vecinos Bliss | 1 |
-| MusicBrainz `release` y `label` | sellos, país, ediciones, pistas y recordings | 2 |
-| Discogs `releases` y `labels` | sellos y estilos | 2 |
-| Wikidata | P135, P136, P264, P1412, filtrando antes las líneas con P434 | 4 |
+| Postgres local | artistas, géneros, perfiles acústicos y vecinos Bliss; desde la fase 2, tracks | 1 |
+| MusicBrainz `release` y `label` | estado, fecha, país, sellos, número de pistas y recordings; nombres de sello y enlaces a Discogs | 2 |
+| Discogs `releases` | artistas, master, año, país, sellos, estilos, géneros y marca de no oficial. El volcado `labels` no se extrae: cada release trae nombre e ID del sello | 2 |
+| Wikidata | P135, P136, P264, P495, P740, P1412 de las entidades con P434 | 4, adelantada a la 1 |
 | Last.fm | tags ponderados | 4 |
 | AcousticBrainz (por descargar) | BPM, tonalidad, bailabilidad, mood por recording | 5 |
 
@@ -201,18 +210,20 @@ Los tags de artista y los géneros de álbum de la biblioteca votan género como
 ### Taxonomía de tags
 
 `taxonomy.py` clasifica con reglas fijas sobre un vocabulario que reúne los alias
-propios, los géneros que MusicBrainz marca como tales y los estilos de Discogs. Los
-estilos que describen una grabación y no un género (`vocal`, `comedy`, `interview`…)
-quedan fuera; las variantes `&`, `and` y `n` se unifican y se muestra la grafía de
-MusicBrainz. En la fase 3 un modelo frontera
-clasifica una vez el vocabulario completo (75.803 tags en la última construcción) en
-género canónico, escena, era, mood, rasgo sonoro o ruido. El resultado se guarda como
-tabla versionada y revisable. Enviar peticiones de pago requiere aprobación expresa.
+propios, los géneros que MusicBrainz marca como tales y los estilos de Discogs
+`masters`. Los estilos que describen una grabación y no un género (`vocal`, `comedy`,
+`interview`…) quedan fuera; las variantes `&`, `and` y `n` se unifican y se muestra la
+grafía de MusicBrainz. En la fase 3 un modelo frontera clasifica una vez el vocabulario
+completo de tags (75.803 análisis distintos en la última construcción de perfiles del
+pipeline anterior) en género canónico, escena, era, mood, rasgo sonoro o ruido. El
+resultado se guarda como tabla versionada y revisable. Enviar peticiones de pago
+requiere aprobación expresa.
 
 ## 7. Contrato de salida y API
 
-`profile` cumple exactamente `ArtistProfile` de `src/dataset/schema.py`. La
-procedencia va aparte para no alterar ese esquema.
+`profile` cumple exactamente `ArtistProfile` de `src/dataset/schema.py` (`AlbumProfile`
+y `TrackProfile` en álbumes y tracks). La procedencia va aparte, en `meta`, para no
+alterar esos esquemas. Ejemplo de artista:
 
 ```json
 {
@@ -245,8 +256,11 @@ procedencia va aparte para no alterar ese esquema.
 | `GET /v1/artists/{id}` | consulta por MBID | 1 |
 | `GET /v1/artists?q=<nombre>` | resolución por nombre o alias | 1 |
 | `GET /v1/tags/normalize?q=<tag>` | `80s hardcore` → era y género canónico | 1 |
-| `GET /v1/health` | versión y recuentos del catálogo | 1 |
-| álbumes y tracks | perfiles por `release-group` y recording | 2 |
+| `GET /v1/health` | versión, recuentos y fuentes ausentes | 1 |
+| `GET /v1/albums/{rg_mbid}` | álbum por `release-group` | 2 |
+| `GET /v1/artists/{id}/albums?limit=&offset=` | álbumes de un artista por primera fecha | 2 |
+| `GET /v1/albums?artist={id}&q=<título>` | álbum por artista y título exacto normalizado | 2 |
+| `GET /v1/tracks/{recording_mbid o entity_id}` | track de la biblioteca | 2 |
 
 Resolución por nombre: coincidencias exactas de nombre o alias, juntas; solo si no hay
 ninguna, búsqueda FTS5. Con varios candidatos exactos se devuelve el primero solo si
@@ -287,34 +301,34 @@ consultas sin cubrir.
 | 2 | releases, sellos, álbumes y tracks | `labels` sale de lanzamientos reales y la reconstrucción cumple el tiempo |
 | 2b | integración con Crate y actualización automática (sección 15) | Crate usa el catálogo sin pisar lo curado y un solo comando lo actualiza |
 | 3 | taxonomía de tags con modelo frontera | mejora la precisión de géneros y escenas en la evaluación |
-| 4 | Wikidata, ampliación de Last.fm, artistas solo en Discogs | mejora `language`, `scene` y cobertura |
+| 4 | Wikidata (adelantado), ampliación de Last.fm, artistas solo en Discogs | mejora `language`, `scene` y cobertura |
 | 5 | AcousticBrainz, popularidad y similares por escuchas | licencias confirmadas |
 | 6 | decidir si hace falta un respaldo con modelo | hay datos del registro de consultas sin cubrir |
 
-El primer plan de implementación cubrirá las fases 0 y 1.
+Hay un plan de implementación para las fases 0 y 1 y otro para la fase 2.
 
 ## 11. Código existente
 
 | Fichero (en `src/`) | Destino |
 |---|---|
 | `etl/streaming_tar.py` | se reutiliza |
-| `etl/parse_*.py` | se reutiliza el parseo; cambia la escritura |
-| `etl/incremental.py` | `content_hash` se reutiliza; las tablas de cambios se retiran |
-| `etl/aggregate_audio_features.py` | se reutiliza; salida a Parquet |
+| `etl/parse_*.py` | sustituidos por los extractores `etl/extract_*.py`; se conservan. Los lugares y el volcado de sellos de Discogs no tienen sustituto |
+| `etl/incremental.py` | `content_hash` se reutiliza; las tablas de cambios solo las usan los importadores antiguos |
+| `etl/aggregate_audio_features.py` | `extract_local_library` reutiliza su cálculo; salida a Parquet |
 | `etl/enrich_lastfm.py` | se reutiliza en fase 4 |
-| `merge/genre_normalizer.py` | se reutiliza y se amplía |
-| `merge/build_master_kb.py` | se sustituye por la fusión nueva |
-| `merge/build_music_entity_profiles.py` | base para álbumes y tracks en fase 2 |
+| `merge/genre_normalizer.py` | se reutiliza |
+| `merge/build_master_kb.py` | sustituido por la fusión nueva |
+| `merge/build_music_entity_profiles.py` | los tracks reutilizan su consulta y su perfil; los álbumes tienen regla nueva (`merge/albums.py`). Su salida no cambia |
 | `dataset/schema.py` | contrato de salida |
 | `dataset/build_entity_sft_dataset.py` | aparcado |
 | `distillation/` | se reorienta a taxonomía y evaluación |
 
 ## 12. Transición
 
-Al escribir este diseño hay dos importaciones activas: artistas de Discogs y releases
-de MusicBrainz. Se dejan correr. Detenerlas requiere permiso expreso, que se pedirá
-cuando el extractor nuevo esté probado. El de releases actual no guarda recordings ni
-pistas, así que ese volcado tendrá que leerse otra vez.
+Al escribir este diseño había dos importaciones activas, artistas de Discogs y releases
+de MusicBrainz. La primera terminó el 2026-12-03 y la segunda se detuvo ese día sin
+completarse. El catálogo no usa sus bases: como el importador antiguo de releases no
+guardaba recordings ni pistas, `extract_mb_releases` leyó el volcado de nuevo.
 
 ## 13. Riesgos y preguntas abiertas
 
@@ -326,27 +340,31 @@ pistas, así que ese volcado tendrá que leerse otra vez.
 - **Last.fm** solo cubre hoy 4.833 tracks y 2.334 artistas, por el puente de
   `lastfm_subset.zip`. La base de metadatos completa del Million Song Dataset podría
   ampliarlo; no se pudo verificar su disponibilidad.
-- **Wikidata** no se ha verificado y su importador actual (descompresión `bz2` de
-  Python sobre unos 100 GB) previsiblemente será muy lento. No hay `lbzip2` ni
-  `pbzip2` instalados.
+- **Wikidata:** el riesgo del importador antiguo (descompresión `bz2` de Python sobre
+  unos 100 GB) se resolvió con `extract_wikidata`, que descomprime en paralelo con
+  `indexed_bzip2`; tarda alrededor de una hora.
 - **Rust, pospuesto pero no descartado.** El 2026-12-03 un prototipo en Rust
   (`serde_json`, un hilo) parseó a 604–621 MB/s por núcleo y Python con `msgspec`
   tipado a 609–723 MB/s, frente a 88–93 MB/s con `json`. Se sigue en Python con
   `msgspec`. Reconsiderar Rust para Wikidata, para las releases de Discogs o si la
   reconstrucción no cumple su objetivo.
-- **Disco:** 157 GB libres. El tamaño del catálogo no está medido.
+- **Disco:** el catálogo de la fase 1 ocupa 2,21 GB por versión. Con álbumes y tracks no
+  está medido; se estima en unos 10 GB, y al publicar se conservan al menos tres.
 - **Popularidad:** sin ella, el desempate de homónimos es aproximado.
-- **Tiempo de reconstrucción:** leer `release` entero costó 718 s el 2026-12-03, sin
-  escribir. La reconstrucción con la fase 2 no se ha medido.
+- **Tiempo de reconstrucción:** extraer las fuentes nuevas o ampliadas de la fase 2
+  costó 39,6 min el 2026-12-03. La reconstrucción completa con la fase 2 no se ha medido.
 
 ## 14. Detalle de la fase 2
 
-Pendiente de aprobación junto con su plan,
-[`../plans/2026-12-03-catalog-phase-2.md`](../plans/2026-12-03-catalog-phase-2.md).
+Aprobada el 2026-12-03 junto con su plan,
+[`../plans/2026-12-03-catalog-phase-2.md`](../plans/2026-12-03-catalog-phase-2.md); las
+escenas se añadieron como tarea ese día. El código está implementado y probado con datos
+sintéticos; algunos pasos se han medido sueltos sobre las fuentes reales (`README.md`).
+La construcción completa, la publicación y la aceptación están pendientes.
 
-- **Sellos:** lanzamientos oficiales de MusicBrainz y releases de Discogs, por
-  `release-group` o master distinto, unidos por el enlace de sello a Discogs. Wikidata
-  queda como respaldo.
+- **Sellos:** lanzamientos oficiales de MusicBrainz y releases de Discogs no marcados
+  `Unofficial Release`, por `release-group` o master distinto, unidos por el enlace de
+  sello a Discogs. Wikidata queda como respaldo. Reglas completas en la sección 6.
 - **Épocas:** un `release-group` sin ningún release oficial no cuenta.
 - **Escenas** (decidido el 2026-12-03): una escena es un lugar, una época y un sonido,
   como Madchester o el punk del East Bay. Las subculturas y las ideologías no cuentan.
@@ -360,11 +378,13 @@ Pendiente de aprobación junto con su plan,
   y un debut no posterior al último año. El debut es el menor entre el año de formación
   y el primer lanzamiento que cuenta para la época. Las personas y los demás tipos solo
   reciben escenas por tag o P135: su ciudad es la de nacimiento. Como máximo 5
-  escenas, primero las de tag o P135. El borrador (104 escenas, ninguna revisada) se
-  revisa con `src.eval.scene_report`, que cuenta solo grupos con el tipo y el debut de
-  un snapshot.
-- **Álbumes:** todos los `release-group`, con `AlbumProfile`; géneros solo de sus
-  propios tags y ediciones oficiales. Las ediciones se ordenan por fecha; una fecha
+  escenas, primero las de tag o P135. El borrador (`src/merge/scenes.toml`, 104
+  escenas, ninguna revisada) se revisa con `src.eval.scene_report`, que cuenta solo
+  grupos con el tipo y el debut de un snapshot. Una definición descartada se deja con
+  `reviewed = false`: una prueba exige entre 100 y 150 entradas.
+- **Álbumes:** un `AlbumProfile` por `release-group` con título y un primer crédito
+  conocido que no sea un artista comodín; géneros solo de sus propios tags y ediciones
+  oficiales, como máximo 20. Las ediciones se ordenan por fecha; una fecha
   parcial cuenta como el final de su periodo (`1971` va después de todas las ediciones
   fechadas de 1971 y antes de 1972; `1971-08`, después de los días de agosto) y las
   que no tienen fecha van al final. Con la misma fecha van antes las que tienen lista de
@@ -386,7 +406,9 @@ Pendiente de aprobación junto con su plan,
   la tabla `tracks` detiene la fusión, y una extracción nueva de `local_library` solo
   sustituye a la anterior cuando termina.
 - **Catálogo:** tablas `albums` y `tracks`; se conservan la versión nueva y las dos
-  anteriores, y la que estaba en servicio nunca se borra al publicar.
+  anteriores, y la que estaba en servicio nunca se borra al publicar. Una faceta no
+  vacía sin fuente, o unos recuentos distintos de los del manifiesto, impiden publicar.
+  Las rutas están en la sección 7.
 
 ## 15. Fase 2b: integración con Crate y actualización automática
 
@@ -443,23 +465,27 @@ género antes de aplicar la taxonomía.
 | Catálogo servido | SQLite de solo lectura con FTS5 | consultas de la API |
 | Datos aplicados a la biblioteca | Postgres de Crate | interfaz, radio, mezclas y listas |
 
-Se usa SQLite porque en servicio nadie escribe: es un fichero (2,21 GB hoy; con álbumes
-y tracks no está medido), no añade otro servidor de base de datos y se publica o se
-revierte cambiando un enlace. La búsqueda por nombre no tolera erratas. La API no tiene
-autenticación. El p95 medido en la estación de trabajo está entre 1,3 y 1,8 ms; en el
-servidor no se ha medido.
+Se usa SQLite porque en servicio nadie escribe: es un fichero (2,21 GB el publicado, sin
+álbumes ni tracks; con ellos se estima en unos 10 GB, sin medir), no añade otro servidor
+de base de datos y se publica o se revierte cambiando un enlace. La búsqueda por nombre
+no tolera erratas. La API no tiene autenticación. El p95 de las consultas de artistas
+medido en la estación de trabajo está entre 1,3 y 1,8 ms; en el servidor no se ha
+medido.
 
 | Ruta | Estado |
 |---|---|
 | `GET /v1/artists/{id}` | existe |
 | `GET /v1/artists?q=` | existe |
-| `GET /v1/albums/{rg_mbid}` | fase 2 |
-| `GET /v1/albums?artist=&q=` | fase 2 |
+| `GET /v1/albums/{rg_mbid}` | implementada (fase 2); el catálogo publicado no tiene álbumes |
+| `GET /v1/albums?artist=&q=` | implementada (fase 2); igual |
+| `GET /v1/artists/{id}/albums` | implementada (fase 2); igual |
+| `GET /v1/tracks/{recording_mbid o entity_id}` | implementada (fase 2); el catálogo publicado no tiene tracks |
 | `POST /v1/artists/batch` | fase 2b: hasta 200 artistas con ID y nombre; indica si el nombre coincide con el nombre o un alias |
 | `POST /v1/albums/batch` | fase 2b: hasta 200 álbumes con ID, título y artista; indica si coinciden |
 
-La respuesta de un álbum incluye en `meta` la primera fecha y la confianza y las
-fuentes de géneros, década y sello.
+Desde la fase 2, la respuesta de un álbum incluye en `meta` la primera fecha, si hay
+release oficial y la confianza y las fuentes de cada faceta, entre ellas géneros, década
+y sello.
 
 ### 15.4 Despliegue
 
@@ -505,7 +531,8 @@ catálogo no cubra alimenta la decisión de la fase 6.
 **Álbum.** Función nueva en Crate, posterior a la fase 2:
 
 - Géneros: de los tags propios del `release-group`; no se heredan del artista.
-- Década: de la primera fecha del `release-group`.
+- Década: de la primera fecha del `release-group`, solo si la respuesta trae la faceta
+  `decade`.
 - Sello: los de la primera edición oficial.
 - No hay escena.
 - Sin `release-group` MBID se busca por MBID de artista y título; solo vale un
@@ -551,8 +578,8 @@ géneros y tracks. Así `crate-brain` deja de necesitar Postgres y el volcado co
 
 ### 15.10 Entregas
 
-1. `crate-brain`: rutas por lotes, `meta` de álbum, opción de escucha, imagen, comando
-   de actualización y temporizador.
+1. `crate-brain`: rutas por lotes, opción de escucha, imagen, comando de actualización
+   y temporizador. El `meta` de álbum ya lo dio la fase 2.
 2. Crate, artistas: tabla, cliente, consulta en el enriquecimiento y en «Infer facets»,
    sincronización y vista de administración de solo lectura.
 3. Crate, álbumes: consulta en el enriquecimiento y «Infer facets» de álbum.
