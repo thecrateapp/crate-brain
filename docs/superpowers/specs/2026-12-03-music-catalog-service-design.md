@@ -1,6 +1,7 @@
 # Diseño: catálogo musical precalculado
 
-Fecha: 2026-12-03. Estado: pendiente de revisión.
+Fecha: 2026-12-03. Estado: aprobado el 2026-12-03. Plan de las fases 0 y 1:
+[`../plans/2026-12-03-catalog-phases-0-1.md`](../plans/2026-12-03-catalog-phases-0-1.md).
 
 ## 1. Objetivo
 
