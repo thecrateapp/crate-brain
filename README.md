@@ -51,17 +51,16 @@ En `./data` (unos 144 GB con los derivados), fuera del control de versiones.
 
 | Fichero | Tamaño aprox. | Situación |
 |---|---:|---|
-| `artist.tar.xz` (MusicBrainz) | 1,8 GB | importado, con filtro |
-| `release.tar.xz` | 23,6 GB | importación en curso |
-| `release-group.tar.xz` | 1,3 GB | sin extractor |
-| `label.tar.xz` | 0,2 GB | importado |
-| `place.tar.xz` | 0,2 GB | importado |
-| `discogs_20261201_artists.xml.gz` | 0,5 GB | importación en curso |
-| `discogs_20261201_labels.xml.gz` | 0,1 GB | en la cola del mismo proceso |
-| `discogs_20261201_masters.xml.gz` | 0,6 GB | sin extractor |
-| `discogs_20261201_releases.xml.gz` | 11,4 GB | extractor listo, sin lanzar |
-| `latest-all.json.bz2` (Wikidata) | 104 GB | sin verificar ni importar |
-| `lastfm_tags.db` + `lastfm_subset.zip` | 0,6 GB | importado: 4.833 tracks, 2.334 artistas |
+| `artist.tar.xz` (MusicBrainz) | 1,8 GB | en el catálogo |
+| `release.tar.xz` | 23,6 GB | fase 2 (el importador antiguo quedó a medias) |
+| `release-group.tar.xz` | 1,3 GB | en el catálogo |
+| `label.tar.xz`, `place.tar.xz` | 0,2 GB c/u | fase 2 |
+| `discogs_20261201_artists.xml.gz` | 0,5 GB | en el catálogo |
+| `discogs_20261201_labels.xml.gz` | 0,1 GB | fase 2 |
+| `discogs_20261201_masters.xml.gz` | 0,6 GB | en el catálogo |
+| `discogs_20261201_releases.xml.gz` | 11,4 GB | fase 2 |
+| `latest-all.json.bz2` (Wikidata) | 104 GB | en el catálogo |
+| `lastfm_tags.db` + `lastfm_subset.zip` | 0,6 GB | fase 4 (solo importador antiguo) |
 | `lastfm_similars.db` | 4,1 GB | sin usar |
 
 La biblioteca local es una copia en PostgreSQL de la base de Crate: 1.141 artistas

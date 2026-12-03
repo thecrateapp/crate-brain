@@ -156,7 +156,9 @@ calibran contra el conjunto de evaluación.
 | `sonic_traits` | audio local y tags clasificados como rasgo sonoro |
 | `sonic_peers` | solo vecinos Bliss de la biblioteca local, máximo 5; fuera de ella, `[]` |
 
-Hasta la fase 2, `labels` sale vacío; hasta la fase 4, `language` es `null`. Los
+Wikidata se adelantó el 2026-12-03. Hasta la fase 2, `labels` es provisional: P264,
+hasta 5, con confianza baja. `language` toma la primera afirmación de P1412 (confianza
+baja si hay varias) y `origin.country` recurre a P495 cuando MusicBrainz no lo da. Los
 similares por escuchas, si se añaden, irán en un campo distinto de `sonic_peers`.
 
 Los datos acústicos locales solo se usan con 3 tracks o más y un MBID sin colisión.
