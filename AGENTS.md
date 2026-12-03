@@ -72,8 +72,9 @@ lances entrenamientos salvo que se pida.
 ## Forma de trabajar
 
 - Cambios de arquitectura: diseño y plan aprobados antes de implementar.
-- Código nuevo con pruebas. Hoy no hay ninguna: la fase 0 añade `tests/` con `pytest`.
-  Prueba los parsers con muestras pequeñas, nunca con el volcado completo.
+- Código nuevo con pruebas en `tests/`. Prueba los parsers con muestras pequeñas, nunca
+  con el volcado completo.
+- Rust está pospuesto, no descartado: ver riesgos del diseño antes de proponerlo.
 - Presenta las estimaciones como tales, separadas de lo medido.
 - Al informar de un ETL indica: proceso, tiempo, último checkpoint confirmado y qué no
   se ha podido comprobar.
@@ -83,9 +84,10 @@ lances entrenamientos salvo que se pida.
 ## Convenciones de código
 
 - Python con anotaciones de tipo y `from __future__ import annotations`.
-- Un script por fuente en `src/etl/`, con `argparse`, rutas por defecto relativas a la
-  raíz del repositorio y reanudación desde checkpoint.
-- Ejecuta desde la raíz con `.venv/bin/python`.
+- Un extractor por fuente en `src/etl/`, con `argparse` y reanudación desde el
+  manifiesto de `src/etl/snapshot.py`.
+- Los JSON de MusicBrainz se decodifican con estructuras tipadas de `msgspec`.
+- Ejecuta desde la raíz como módulo: `.venv/bin/python -m src.…`.
 - Escritura atómica: fichero temporal y renombrado.
 - Modelos Pydantic estrictos (`extra="forbid"`) para todo lo que se publique.
 - Dependencias en `requirements.txt` con límites de versión.
@@ -94,20 +96,21 @@ lances entrenamientos salvo que se pida.
 
 | Ruta | Contenido |
 |---|---|
-| `src/etl/` | extractores y agregación acústica |
-| `src/merge/` | fusión y normalización de facetas |
+| `src/etl/` | extractores, snapshots y agregación acústica |
+| `src/merge/` | taxonomía, evidencia, reglas de faceta y tablas canónicas |
+| `src/catalog/`, `src/service/` | catálogo SQLite y API local |
+| `src/eval/`, `eval/` | evaluación y conjunto de referencia |
 | `src/dataset/` | contrato Pydantic; generadores ChatML aparcados |
 | `src/distillation/` | piloto con Gemini |
-| `src/catalog/`, `src/service/`, `src/eval/` | previstos en el diseño, aún no existen |
 | `data/`, `data/processed/` | volcados y derivados |
 
 ## Verificación
 
 ```sh
-.venv/bin/python -m compileall -q src
+.venv/bin/pytest -q                                              # sin volcados ni Postgres
 .venv/bin/python src/distillation/run_gemini_pilot.py --limit 3   # simulación, sin red
 docker compose ps
 ```
 
-`compileall` solo comprueba sintaxis y escribe `__pycache__`; no sustituye a las
-pruebas. No hay comando de pruebas todavía.
+Un cambio en extractores, reglas o catálogo se da por bueno cuando las pruebas pasan.
+Para comprobarlo con datos reales, usa un directorio de snapshot nuevo.

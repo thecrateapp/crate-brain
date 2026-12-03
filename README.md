@@ -4,8 +4,8 @@ Catálogo musical precalculado: dado un artista, devolver en milisegundos y sin 
 JSON con sus facetas culturales, históricas y acústicas. Aspira a cubrir todo lo que
 permitan las fuentes abiertas disponibles, no solo una biblioteca local.
 
-> **Estado: en transición.** Hoy existen extractores y generadores de datasets. El
-> catálogo y la API todavía no están implementados. El diseño está en
+> **Estado: fase 1 implementada.** Hay extractores, fusión, catálogo SQLite y API local
+> para artistas y tags. El diseño está en
 > [`docs/superpowers/specs/2026-12-03-music-catalog-service-design.md`](docs/superpowers/specs/2026-12-03-music-catalog-service-design.md).
 
 El proyecto empezó como un pipeline de SFT/QLoRA para un modelo pequeño (Qwen 2.5 3B).
@@ -36,7 +36,7 @@ o `[]`.
 `sonic_peers` son hasta 5 artistas cercanos por similitud coseno de vectores Bliss,
 calculada sobre la biblioteca local.
 
-## Arquitectura objetivo
+## Arquitectura
 
 ```
 volcados + Postgres local → Parquet por fuente → fusión por MBID → catalog.sqlite → API
@@ -82,13 +82,19 @@ Medida el 2026-12-03 sobre 3.054.843 artistas de MusicBrainz, con tags sin norma
 ## Estructura
 
 ```
-src/etl/            extractores por fuente y agregación acústica
-src/merge/          fusión, normalización de géneros y perfiles de álbum y track
-src/dataset/        esquema Pydantic y generación de ChatML
+src/etl/            extractores por fuente, snapshots y agregación acústica
+src/merge/          taxonomía, evidencia por MBID, reglas de faceta y tablas canónicas
+src/catalog/        construcción, validación y publicación de catalog.sqlite
+src/service/        resolución de nombres y API local
+src/eval/           cobertura, resolución, latencia y precisión
+src/common/         utilidades compartidas
+src/dataset/        contrato Pydantic y generación de ChatML (vía aparcada)
 src/distillation/   piloto con Gemini (preparado, sin lanzar)
+tests/              pruebas con volcados sintéticos
+eval/               conjunto de referencia verificado a mano
 docs/superpowers/   diseños y planes
 data/               volcados
-data/processed/     DuckDB, Parquet, JSONL y volcado de Postgres
+data/processed/     snapshots, catálogo, DuckDB antiguos y volcado de Postgres
 docker-compose.yml  Postgres local con pgvector
 ```
 
@@ -114,10 +120,53 @@ Postgres escucha solo en `127.0.0.1:55439`. Las credenciales de `docker-compose.
 son exclusivamente de desarrollo local. Los scripts que leen Postgres aceptan `--dsn`;
 algunos leen además `CRATE_DATABASE_URL`.
 
-## Pipeline actual
+Las pruebas no necesitan los volcados ni Postgres:
 
-Antes de lanzar nada, comprueba que no haya importaciones activas: un fichero DuckDB
-en escritura queda bloqueado para otros procesos.
+```sh
+.venv/bin/pytest -q
+```
+
+## Construir y servir el catálogo
+
+Desde la raíz. Cada extractor escribe Parquet en el directorio del snapshot, se puede
+interrumpir y reanuda desde su manifiesto. Con otras importaciones activas, antepón
+`nice -n 19 ionice -c3`.
+
+```sh
+S=data/processed/snapshots/AAAA-MM-DD
+.venv/bin/python -m src.etl.extract_mb_artists --snapshot-dir $S
+.venv/bin/python -m src.etl.extract_mb_release_groups --snapshot-dir $S
+.venv/bin/python -m src.etl.extract_discogs_artists --snapshot-dir $S
+.venv/bin/python -m src.etl.extract_discogs_masters --snapshot-dir $S
+.venv/bin/python -m src.etl.extract_local_library --snapshot-dir $S   # necesita Postgres
+.venv/bin/python -m src.merge.build_canonical --snapshot-dir $S
+.venv/bin/python -m src.catalog.build --canonical $S/canonical
+.venv/bin/python -m src.service.app                                    # 127.0.0.1:8077
+.venv/bin/python -m src.eval.run_eval                                  # con la API levantada
+```
+
+El catálogo se publica en `data/processed/catalog/`; `catalog.sqlite` apunta a la
+última versión válida y las anteriores se conservan. La API la recoge sin reiniciar.
+
+| Ruta | Devuelve |
+|---|---|
+| `GET /v1/artists/{mbid}` | perfil y procedencia |
+| `GET /v1/artists?q=nombre` | `found`, `ambiguous` con candidatos, o 404 |
+| `GET /v1/tags/normalize?q=80s%20hardcore` | era, género canónico y facetas del tag |
+| `GET /v1/health` | versión, recuentos y fuentes ausentes |
+
+Las consultas sin respuesta se anotan en `data/processed/service/misses.jsonl`.
+
+`src.merge.build_canonical.changed_artists(anterior, nuevo)` devuelve los artistas
+añadidos, cambiados y eliminados entre dos snapshots.
+
+## Pipeline anterior
+
+Los scripts siguientes preceden al catálogo. Los extractores nuevos sustituyen a
+`parse_musicbrainz.py`, a la parte de artistas de `parse_discogs.py` y a
+`build_master_kb.py`. Releases, sellos, Wikidata y Last.fm solo existen aquí hasta sus
+fases. Un fichero DuckDB en escritura queda bloqueado para otros procesos: comprueba
+antes las importaciones activas.
 
 ```sh
 ps -eo pid,etime,args | grep 'src/etl' | grep -v grep
@@ -143,12 +192,23 @@ La reanudación e incrementalidad se explican en
 [`src/distillation/README.md`](src/distillation/README.md). La salida ChatML de los
 pasos 8 y 10 pertenece a la vía aparcada.
 
-## Limitaciones conocidas
+## Limitaciones del catálogo
 
-- **El cruce con Discogs va en la dirección equivocada.** `parse_discogs.py` busca URLs
-  de MusicBrainz, presentes en 2.641 de 10,3 millones de artistas de Discogs. El enlace
-  útil está en las relaciones de MusicBrainz (`mb_artist_urls`; 1,29 millones de
-  artistas del volcado enlazan a Discogs). `--artist-mbids-file` encontrará muy pocos.
+- `labels` va vacío (fase 2) y `language` es `null` (fase 4).
+- `sonic_peers`, `rhythm` y el mood de audio solo existen para artistas de la
+  biblioteca con 3 tracks o más y MBID sin colisión.
+- La ciudad sale de `begin-area`, que el volcado no tipa: puede ser una región.
+- Un solista o compositor fallecido sin lanzamientos en vida registrados queda sin
+  décadas activas.
+- La búsqueda parcial solo considera las primeras 50 coincidencias por popularidad
+  (número de `release-group`).
+- La precisión no está medida: `eval/gold_artists.jsonl` está sin verificar.
+
+## Limitaciones del pipeline anterior
+
+- **El cruce con Discogs de `parse_discogs.py` va en la dirección equivocada.** Busca
+  URLs de MusicBrainz, presentes en 2.641 de 10,3 millones de artistas de Discogs. El
+  catálogo nuevo cruza desde MusicBrainz. `--artist-mbids-file` encontrará muy pocos.
 - `parse_musicbrainz.py` solo guarda artistas con tags, géneros, área o fecha de inicio.
 - Las cargas con `executemany` son muy lentas: 288 frente a 46.903 filas/s en bloque,
   en una prueba de 20.000 filas.
@@ -162,7 +222,7 @@ pasos 8 y 10 pertenece a la vía aparcada.
 - El vocabulario de tags contiene ruido, como cadenas puramente numéricas.
 - El dataset de entidades pide en la respuesta datos acústicos e IDs internos que no se
   pueden deducir del nombre. No debe usarse para entrenar tal cual.
-- No hay pruebas automatizadas. El repositorio git existe desde el 2026-12-03, sin remoto.
+- Los scripts antiguos no tienen pruebas. El repositorio git no tiene remoto.
 
 ## Situación a 2026-12-03, 10:03
 

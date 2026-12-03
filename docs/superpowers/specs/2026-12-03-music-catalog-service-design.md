@@ -145,13 +145,13 @@ calibran contra el conjunto de evaluación.
 | `artist` | nombre canónico de MusicBrainz |
 | `origin.country` | `country` de MusicBrainz; si falta, Wikidata |
 | `origin.city` | `begin-area` de MusicBrainz si no coincide con el país. En la muestra revisada el área no indica su tipo, así que la confianza es media hasta contrastarla con el volcado `area` |
-| `era.active_decades` | décadas con lanzamientos originales según `release-group`; en grupos se añade la década de formación. En personas, `life-span` es nacimiento y muerte y no se usa |
+| `era.active_decades` | décadas con lanzamientos originales (álbum, single o EP; sin recopilatorios, directos ni remezclas) según `release-group`, hasta el año de muerte o disolución; en grupos se añade la década de formación. En personas, `life-span` es nacimiento y muerte y no cuenta como actividad |
 | `era.peak_era` | década con más álbumes de estudio, con un mínimo de 3; si no, `null` |
-| `genres` | voto ponderado: tags de artista 1,0; `release-group` 0,8; Discogs `masters` 0,8; Wikidata 0,6; Last.fm 0,4. Cada fuente aporta la proporción de sus votos. Máximo 5 géneros con puntuación de 0,15 o más |
+| `genres` | voto ponderado: tags de artista 1,0; `release-group` 0,8; Discogs `masters` 0,8; Wikidata 0,6; Last.fm 0,4. Puntuación: `Σ(peso × proporción) / Σ pesos de las fuentes que aportan algún género`. Máximo 5 géneros con 0,15 o más; si ninguno llega, se conserva el primero con confianza baja |
 | `scene` | tags clasificados como escena y P135 |
 | `labels` | hasta 5, por número de `release-group` distintos en lanzamientos oficiales; se excluye `[no label]` |
 | `language` | Wikidata; si no hay dato, `null`. El idioma del texto de una release no se usa |
-| `mood` | audio local; después AcousticBrainz; después tags. Máximo 4 |
+| `mood` | audio local con media de 0,5 o más (`acoustic` y `electronic` no son moods); después AcousticBrainz; después tags. Máximo 4 |
 | `rhythm` | audio local; después AcousticBrainz; si no, `null` y `[]` |
 | `sonic_traits` | audio local y tags clasificados como rasgo sonoro |
 | `sonic_peers` | solo vecinos Bliss de la biblioteca local, máximo 5; fuera de ella, `[]` |
@@ -159,9 +159,12 @@ calibran contra el conjunto de evaluación.
 Hasta la fase 2, `labels` sale vacío; hasta la fase 4, `language` es `null`. Los
 similares por escuchas, si se añaden, irán en un campo distinto de `sonic_peers`.
 
+Los datos acústicos locales solo se usan con 3 tracks o más y un MBID sin colisión.
+
 ### Taxonomía de tags
 
-`genre_normalizer.py` clasifica con reglas fijas. En la fase 3 un modelo frontera
+`taxonomy.py` clasifica con reglas fijas sobre un vocabulario que reúne los alias
+propios, los géneros que MusicBrainz marca como tales y los estilos de Discogs. En la fase 3 un modelo frontera
 clasifica una vez el vocabulario completo (75.803 tags en la última construcción) en
 género canónico, escena, era, mood, rasgo sonoro o ruido. El resultado se guarda como
 tabla versionada y revisable. Enviar peticiones de pago requiere aprobación expresa.
