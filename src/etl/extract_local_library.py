@@ -58,7 +58,8 @@ SCHEMAS = {
     "tracks": pa.schema([
         ("local_id", pa.int64()), ("artist_local_id", pa.int64()),
         ("recording_mbid", pa.string()), ("release_mbid", pa.string()),
-        ("release_mbid_from_album", pa.bool_()), ("title", pa.string()), ("album", pa.string()), ("artist", pa.string()),
+        ("release_mbid_from_album", pa.bool_()), ("title", pa.string()),
+        ("album", pa.string()), ("artist", pa.string()),
         ("track_number", pa.int64()), ("disc_number", pa.int64()), ("duration", pa.float64()),
         ("genre", pa.string()), ("bpm", pa.float64()), ("audio_key", pa.string()),
         ("audio_scale", pa.string()), ("energy", pa.float64()), ("mood_json", pa.string()),
