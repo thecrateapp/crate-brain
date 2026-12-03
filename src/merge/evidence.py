@@ -16,7 +16,9 @@ from pathlib import Path
 from typing import Iterator
 
 import duckdb
+import pyarrow as pa
 
+from src.common.names import normalize_name
 from src.etl import (extract_discogs_artists, extract_discogs_masters, extract_local_library,
                      extract_mb_artists, extract_mb_release_groups, extract_wikidata)
 from src.etl.snapshot import SourceError, part_paths, read_manifest
@@ -83,6 +85,9 @@ class ArtistEvidence:
     from_local_only: bool
     # Claims by property, preferred rank first and then in statement order.
     wikidata: dict[str, tuple[WikidataClaim, ...]] = field(default_factory=dict)
+    local_genres: dict[str, int] = field(default_factory=dict)
+    # The library data was attached by artist name, for lack of an MBID.
+    name_match: bool = False
 
 
 def _completed(root: Path, source: str) -> bool:
@@ -101,8 +106,10 @@ def _register(db: duckdb.DuckDBPyConnection, root: Path) -> None:
     for source, schemas in SOURCES.items():
         for table, schema in schemas.items():
             name = f"{source}__{table}"
-            if _completed(root, source):
-                paths = [str(path) for path in part_paths(root, source, table)]
+            # A snapshot taken before a table existed simply has none of it.
+            paths = ([str(path) for path in part_paths(root, source, table)]
+                     if _completed(root, source) else [])
+            if paths:
                 db.read_parquet(paths).create_view(name)
             else:
                 db.register(name, schema.empty_table())
@@ -148,7 +155,56 @@ def _release_group_lists(special: str) -> str:
     return "".join(statements)
 
 
+def _local_identities(db: duckdb.DuckDBPyConnection) -> None:
+    """Create ``local_identity``: the artist key of every library artist.
+
+    The MBID when the library has one. Otherwise its name, as a last resort and
+    only when exactly one MusicBrainz artist carries it (as name or alias), no
+    other library artist wants it, and the countries do not contradict each
+    other. Everything else keeps its own ``local:<id>``.
+    """
+    library = db.execute(
+        "SELECT local_id, name, country, mbid FROM local_library__artists ORDER BY local_id"
+    ).fetchall()
+    taken = {mbid for *_, mbid in library if mbid}
+    wanted: dict[str, list[int]] = {}
+    for local_id, name, _, mbid in library:
+        if not mbid:
+            wanted.setdefault(normalize_name(name or ""), []).append(local_id)
+    candidates: dict[str, dict[str, str | None]] = {name: {} for name in wanted if name}
+    if candidates:
+        cursor = db.execute("""
+          SELECT mbid, name, country FROM mb_artist__artists
+          UNION ALL
+          SELECT a.mbid, a.alias, m.country FROM mb_artist__aliases a
+          JOIN mb_artist__artists m USING (mbid)""")
+        while batch := cursor.fetchmany(50_000):
+            for mbid, name, country in batch:
+                found = candidates.get(normalize_name(name or ""))
+                if found is not None:
+                    found[mbid] = country
+    rows = []
+    for local_id, name, country, mbid in library:
+        key, match = mbid, "mbid"
+        if not mbid:
+            key, match = f"local:{local_id}", "local"
+            normalized = normalize_name(name or "")
+            found = candidates.get(normalized, {})
+            if len(wanted.get(normalized, ())) == 1 and len(found) == 1:
+                candidate, theirs = next(iter(found.items()))
+                conflicting = country and theirs and country.upper() != theirs.upper()
+                if candidate not in taken and not conflicting:
+                    key, match = candidate, "name"
+        rows.append({"local_id": local_id, "artist_key": key, "match": match})
+    schema = pa.schema([("local_id", pa.int64()), ("artist_key", pa.string()),
+                        ("match", pa.string())])
+    db.register("identity_rows", pa.Table.from_pylist(rows, schema=schema))
+    db.execute("CREATE TABLE local_identity AS SELECT * FROM identity_rows")
+    db.unregister("identity_rows")
+
+
 def _aggregate(db: duckdb.DuckDBPyConnection) -> None:
+    _local_identities(db)
     fixed = ",".join(f"('{mbid}')" for mbid in SPECIAL_MBIDS)
     special = "SELECT mbid FROM placeholders"
     special_ids = ",".join(map(str, SPECIAL_DISCOGS))
@@ -158,9 +214,17 @@ def _aggregate(db: duckdb.DuckDBPyConnection) -> None:
       UNION SELECT mbid FROM mb_artist__artists
       WHERE name LIKE '[%]' AND lower(disambiguation) LIKE '%special purpose%';
     CREATE TABLE local_artists AS
-      SELECT mbid, arg_min(name, local_id) AS name, arg_min(country, local_id) AS country,
-             arg_min(area, local_id) AS area
-      FROM local_library__artists WHERE mbid IS NOT NULL GROUP BY mbid;
+      SELECT i.artist_key AS mbid, arg_min(l.name, l.local_id) AS name,
+             arg_min(l.country, l.local_id) AS country, arg_min(l.area, l.local_id) AS area,
+             bool_or(i.match = 'name') AS name_match
+      FROM local_library__artists l JOIN local_identity i USING (local_id)
+      GROUP BY i.artist_key;
+    CREATE TABLE local_genre_lists AS
+      SELECT mbid, list(struct_pack(k := tag, v := votes)) AS local_genres FROM (
+        SELECT i.artist_key AS mbid, g.tag, CAST(sum(g.votes) AS BIGINT) AS votes
+        FROM local_library__genres g JOIN local_identity i USING (local_id)
+        GROUP BY 1, 2)
+      GROUP BY mbid;
     CREATE TABLE artists AS
       SELECT mbid, name, "type" AS artist_type, disambiguation, country AS country_code,
              area_name, area_iso, begin_area_name, begin_date, end_date, ended,
@@ -235,9 +299,10 @@ def _aggregate(db: duckdb.DuckDBPyConnection) -> None:
       WHERE a.mbid NOT IN ({special})
       GROUP BY a.mbid;
     CREATE TABLE audio AS
-      SELECT * FROM local_library__audio
-      WHERE mbid IS NOT NULL AND track_count >= {MIN_AUDIO_TRACKS} AND NOT mbid_collision
-      QUALIFY row_number() OVER (PARTITION BY mbid ORDER BY local_id) = 1;
+      SELECT i.artist_key AS mbid, a.* EXCLUDE (mbid)
+      FROM local_library__audio a JOIN local_identity i USING (local_id)
+      WHERE a.track_count >= {MIN_AUDIO_TRACKS} AND NOT a.mbid_collision
+      QUALIFY row_number() OVER (PARTITION BY i.artist_key ORDER BY a.local_id) = 1;
     """
     db.execute(statements)
 
@@ -246,8 +311,9 @@ _FINAL = """
 SELECT a.*, al.aliases, mt.mb_tags, rt.rg_tags, st.discogs_styles, st.discogs_genres,
        rg.release_groups, au.mbid IS NOT NULL AS has_audio, au.tempo_profile,
        au.mood_scores_json, au.rhythm_feel, au.sonic_traits, au.sonic_peers,
-       la.mbid IS NOT NULL AS local_priority, wd.wikidata
+       la.mbid IS NOT NULL AS local_priority, la.name_match, lg.local_genres, wd.wikidata
 FROM artists a
+LEFT JOIN local_genre_lists lg USING (mbid)
 LEFT JOIN wikidata_lists wd USING (mbid)
 LEFT JOIN alias_lists al USING (mbid)
 LEFT JOIN mb_tag_lists mt USING (mbid)
@@ -294,7 +360,8 @@ def _evidence(row: dict) -> ArtistEvidence:
             ReleaseGroup(group["p"], tuple(group["s"] or ()), group["d"])
             for group in row["release_groups"] or ()),
         audio=audio, local_priority=bool(row["local_priority"]),
-        from_local_only=bool(row["from_local_only"]), wikidata=_claims(row["wikidata"]))
+        from_local_only=bool(row["from_local_only"]), wikidata=_claims(row["wikidata"]),
+        local_genres=_counts(row["local_genres"]), name_match=bool(row["name_match"]))
 
 
 def iter_evidence(root: Path, work_db: Path, batch_size: int = 5_000) -> Iterator[ArtistEvidence]:

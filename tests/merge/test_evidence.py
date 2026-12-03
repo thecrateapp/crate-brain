@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from src.etl.snapshot import SourceError
@@ -83,6 +85,60 @@ def test_wikidata_claims_join_one_to_one_preferred_first(ev):
         "P136": (WikidataClaim("Blues", None, True), WikidataClaim("rock music", None, False)),
         "P495": (WikidataClaim("United Kingdom", "GB", False),)}
     assert ev["B"].wikidata == ev["C"].wikidata == ev["D"].wikidata == {}
+
+
+def library_tables():
+    """Local artists without an MBID: one unique name, one unknown, one shared, one taken."""
+    tables = sample_tables()
+    tables["mb_artist"]["artists"].append(
+        {"mbid": "E", "name": "Artist E", "country": "GB", "ended": False})
+    tables["mb_artist"]["aliases"] += [{"mbid": m, "alias": "Shared"} for m in "BC"]
+    local = tables["local_library"]
+    local["artists"] += [{"local_id": n, "name": name, "country": country} for n, name, country in (
+        (3, "artist d", None), (4, "Nobody Knows", "ES"), (5, "Shared", None),
+        (6, "Artist A", None), (7, "Artist E", "ES"))]
+    local["audio"] += [{"local_id": n, "track_count": 5, "mood_scores_json": "{}",
+                        "tempo_profile": "Fast", "rhythm_feel": [], "sonic_traits": [],
+                        "sonic_peers": [], "mbid_collision": False} for n in (3, 4)]
+    local["genres"] = [{"local_id": 1, "tag": "grunge", "votes": 1},
+                       {"local_id": 3, "tag": "emo", "votes": 2},
+                       {"local_id": 4, "tag": "screamo", "votes": 1}]
+    return tables
+
+
+@pytest.fixture
+def library(tmp_path):
+    root = build_root(tmp_path / "library", library_tables())
+    return {e.mbid: e for e in iter_evidence(root, tmp_path / "w.duckdb")}
+
+
+def test_unique_name_attaches_local_data_to_the_musicbrainz_artist(library):
+    matched = library["D"]
+    assert matched.name_match and matched.local_priority and not matched.from_local_only
+    assert matched.audio.tempo_profile == "Fast" and matched.local_genres == {"emo": 2}
+    assert "local:3" not in library
+
+
+def test_unknown_shared_taken_or_conflicting_names_get_their_own_id(library):
+    assert {"local:4", "local:5", "local:6", "local:7"} <= set(library)
+    own = library["local:4"]
+    assert own.from_local_only and own.local_priority and not own.name_match
+    assert (own.name, own.country_code, own.local_genres) == ("Nobody Knows", "ES", {"screamo": 1})
+    assert own.audio.tempo_profile == "Fast"
+    assert not any(library[m].name_match for m in "ABCE")
+
+
+def test_artists_matched_by_mbid_get_local_genres(library):
+    assert library["A"].local_genres == {"grunge": 1} and not library["A"].name_match
+
+
+def test_local_snapshot_without_a_genres_table_still_reads(tmp_path):
+    root = build_root(tmp_path / "old", sample_tables())
+    manifest = root / "local_library" / "manifest.json"
+    data = json.loads(manifest.read_text())
+    del data["parts"]["genres"]
+    manifest.write_text(json.dumps(data))
+    assert all(e.local_genres == {} for e in iter_evidence(root, tmp_path / "w.duckdb"))
 
 
 def test_missing_artist_source_fails(tmp_path):

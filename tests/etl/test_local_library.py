@@ -5,7 +5,7 @@ import json
 import pytest
 
 from src.etl.aggregate_audio_features import build_peers, tempo_profile
-from src.etl.extract_local_library import audio_rows
+from src.etl.extract_local_library import audio_rows, genre_rows
 
 PROFILE = {
     "artist_id": 1, "artist_mbid": "m", "track_count": 4, "tempo_profile": None,
@@ -27,6 +27,14 @@ def test_peers_exclude_same_mbid_and_cap_at_five():
     peers = build_peers(rows)
     assert "Duplicate Of A" not in peers[1] and len(peers[1]) == 5
     assert peers[1][0] == "Other 3"
+
+
+def test_genre_rows_count_artist_tags_and_split_album_genres():
+    rows = genre_rows([(1, ["emo", "post-rock", " "]), (2, None)],
+                      [(1, "Post-Punk, New Wave"), (1, "Post-Punk"), (2, "Funk / Soul; Jazz"), (1, " ")])
+    assert {(r["local_id"], r["tag"], r["votes"]) for r in rows} == {
+        (1, "emo", 1), (1, "post-rock", 1), (1, "Post-Punk", 2), (1, "New Wave", 1),
+        (2, "Funk", 1), (2, "Soul", 1), (2, "Jazz", 1)}
 
 
 def test_audio_rows_serialise_mood_scores():

@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+from collections import Counter
 from pathlib import Path
 
 import psycopg
@@ -23,7 +25,25 @@ SCHEMAS = {
         ("tempo_profile", pa.string()), ("mood_scores_json", pa.string()),
         ("rhythm_feel", pa.list_(pa.string())), ("sonic_traits", pa.list_(pa.string())),
         ("sonic_peers", pa.list_(pa.string())), ("mbid_collision", pa.bool_())]),
+    "genres": pa.schema([("local_id", pa.int64()), ("tag", pa.string()), ("votes", pa.int64())]),
 }
+GENRE_SEPARATORS = re.compile(r"[,;/]")
+
+
+def genre_rows(artist_tags: list[tuple[int, list | None]],
+               album_genres: list[tuple[int, str]]) -> list[dict]:
+    """Votes per tag: one for each artist tag, one for each album naming a genre."""
+    votes: Counter[tuple[int, str]] = Counter()
+    for local_id, tags in artist_tags:
+        for tag in tags or []:
+            if isinstance(tag, str) and tag.strip():
+                votes[(local_id, tag.strip())] += 1
+    for local_id, genre in album_genres:
+        for part in GENRE_SEPARATORS.split(genre or ""):
+            if part.strip():
+                votes[(local_id, part.strip())] += 1
+    return [{"local_id": local_id, "tag": tag, "votes": count}
+            for (local_id, tag), count in votes.items()]
 
 
 def audio_rows(profiles: list[dict]) -> list[dict]:
@@ -49,11 +69,18 @@ def run(dsn: str, root: Path) -> dict:
                         "country": (country or "").strip() or None,
                         "area": (area or "").strip() or None}
                        for local_id, name, mbid, country, area in cur.fetchall()]
+            cur.execute("SELECT id,tags_json FROM library_artists WHERE tags_json IS NOT NULL")
+            artist_tags = cur.fetchall()
+            cur.execute("""SELECT a.id,al.genre FROM library_albums al
+                           JOIN library_artists a ON a.name=al.artist
+                           WHERE btrim(coalesce(al.genre,''))<>''""")
+            genres = genre_rows(artist_tags, cur.fetchall())
         profiles = compute_profiles(pg)
     writer = SnapshotWriter(root, SOURCE, None, SCHEMAS)
-    writer.add(1, {"artists": artists, "audio": audio_rows(profiles)})
+    writer.add(1, {"artists": artists, "audio": audio_rows(profiles), "genres": genres})
     manifest = writer.finish(1)
-    print(f"{SOURCE}: {len(artists):,} artists, {len(profiles):,} audio profiles", flush=True)
+    print(f"{SOURCE}: {len(artists):,} artists, {len(profiles):,} audio profiles, "
+          f"{len(genres):,} genre tags", flush=True)
     return manifest
 
 

@@ -15,10 +15,12 @@ from src.dataset.schema import ArtistProfile, Era, Origin, Rhythm
 from src.merge.evidence import ArtistEvidence
 from src.merge.taxonomy import Taxonomy
 
-GENRE_WEIGHTS = {"mb_artist": 1.0, "mb_release_group": 0.8, "discogs": 0.8, "wikidata": 0.6}
+GENRE_WEIGHTS = {"mb_artist": 1.0, "mb_release_group": 0.8, "discogs": 0.8, "wikidata": 0.6,
+                 "local_library": 0.6}
 SOURCE_NAMES = {"mb_artist": "musicbrainz_artist",
                 "mb_release_group": "musicbrainz_release_group", "discogs": "discogs",
-                "wikidata": "wikidata"}
+                "wikidata": "wikidata", "local_library": "local_library"}
+LIBRARY_SOURCES = {"local_library", "local_audio"}
 GENRE, MOVEMENT, RECORD_LABEL, ORIGIN_COUNTRY, LANGUAGE = "P136", "P135", "P264", "P495", "P1412"
 MAX_LABELS = 5
 NO_LABEL = "[no label]"
@@ -156,7 +158,8 @@ def _discogs_votes(ev: ArtistEvidence, taxonomy: Taxonomy) -> dict[str, int]:
 def _genres(ev: ArtistEvidence, taxonomy: Taxonomy) -> tuple[list[str], dict | None]:
     votes = _genre_votes({"mb_artist": ev.mb_tags, "mb_release_group": ev.rg_tags,
                           "discogs": _discogs_votes(ev, taxonomy),
-                          "wikidata": dict.fromkeys(_wikidata_labels(ev, GENRE), 1)}, taxonomy)
+                          "wikidata": dict.fromkeys(_wikidata_labels(ev, GENRE), 1),
+                          "local_library": ev.local_genres}, taxonomy)
     scored = _score(votes)
     if not scored:
         return [], None
@@ -266,6 +269,11 @@ def build_profile(ev: ArtistEvidence, taxonomy: Taxonomy,
     peers = list(audio.sonic_peers)[:MAX_PEERS] if audio else []
     if peers:
         facets["sonic_peers"] = _entry(["local_audio"], "high")
+
+    if ev.name_match:
+        for facet, entry in facets.items():
+            if LIBRARY_SOURCES.intersection(entry["sources"]):
+                facets[facet] = _entry([*entry["sources"], "name_match"], "low")
 
     profile = ArtistProfile(
         artist=ev.name, origin=origin, era=era, genres=genres, scene=scenes,

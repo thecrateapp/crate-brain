@@ -193,6 +193,25 @@ def test_wikidata_movement_joins_tag_scenes():
     assert facets["scene"]["sources"] == ["musicbrainz_artist", "wikidata"]
 
 
+def test_library_genres_weigh_like_wikidata():
+    sources = {"mb_artist": {"pop": 1}, "local_library": {"rock": 1}}
+    assert score_genres(sources, Taxonomy())[1] == ("rock", pytest.approx(0.6 / 1.6))
+
+
+def test_library_genres_alone_give_genres():
+    profile, facets = build(local_genres={"Post-Punk": 3})
+    assert profile.genres == ["post punk"]
+    assert facets["genres"] == {"sources": ["local_library"], "confidence": "medium"}
+
+
+def test_name_match_marks_what_came_from_the_library_as_doubtful():
+    _, facets = build(name_match=True, country_code="GB", local_genres={"emo": 1},
+                      mb_tags={"rock": 1}, audio=audio(tempo_profile="Fast"))
+    assert facets["rhythm"] == {"sources": ["local_audio", "name_match"], "confidence": "low"}
+    assert facets["genres"]["confidence"] == "low" and "name_match" in facets["genres"]["sources"]
+    assert facets["origin.country"] == {"sources": ["musicbrainz"], "confidence": "high"}
+
+
 def test_local_only_country_source():
     _, facets = build(country_code="ES", from_local_only=True)
     assert facets["origin.country"] == {"sources": ["local_library"], "confidence": "medium"}
