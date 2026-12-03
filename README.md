@@ -138,6 +138,7 @@ S=data/processed/snapshots/AAAA-MM-DD
 .venv/bin/python -m src.etl.extract_mb_release_groups --snapshot-dir $S
 .venv/bin/python -m src.etl.extract_discogs_artists --snapshot-dir $S
 .venv/bin/python -m src.etl.extract_discogs_masters --snapshot-dir $S
+.venv/bin/python -m src.etl.extract_wikidata --snapshot-dir $S        # ~1 h, usa todos los núcleos
 .venv/bin/python -m src.etl.extract_local_library --snapshot-dir $S   # necesita Postgres
 .venv/bin/python -m src.merge.build_canonical --snapshot-dir $S
 .venv/bin/python -m src.catalog.build --canonical $S/canonical
@@ -163,9 +164,9 @@ añadidos, cambiados y eliminados entre dos snapshots.
 ## Pipeline anterior
 
 Los scripts siguientes preceden al catálogo. Los extractores nuevos sustituyen a
-`parse_musicbrainz.py`, a la parte de artistas de `parse_discogs.py` y a
-`build_master_kb.py`. Releases, sellos, Wikidata y Last.fm solo existen aquí hasta sus
-fases. Un fichero DuckDB en escritura queda bloqueado para otros procesos: comprueba
+`parse_musicbrainz.py`, `parse_wikidata.py`, a la parte de artistas de
+`parse_discogs.py` y a `build_master_kb.py`. Releases, sellos y Last.fm solo existen
+aquí hasta sus fases. Un fichero DuckDB en escritura queda bloqueado para otros procesos: comprueba
 antes las importaciones activas.
 
 ```sh
@@ -194,7 +195,12 @@ pasos 8 y 10 pertenece a la vía aparcada.
 
 ## Limitaciones del catálogo
 
-- `labels` va vacío (fase 2) y `language` es `null` (fase 4).
+- `labels` es provisional: sale de Wikidata, con confianza baja, y mezcla sellos con
+  grupos discográficos. La fase 2 los calculará desde los lanzamientos.
+- `language` solo existe donde Wikidata anota idiomas de una persona; las bandas casi
+  nunca lo tienen.
+- `scene` incluye movimientos de Wikidata que a veces son corrientes artísticas o
+  etiquetas muy generales (`classical music`, `romanticism`).
 - `sonic_peers`, `rhythm` y el mood de audio solo existen para artistas de la
   biblioteca con 3 tracks o más y MBID sin colisión.
 - La ciudad sale de `begin-area`, que el volcado no tipa: puede ser una región.
@@ -224,33 +230,53 @@ pasos 8 y 10 pertenece a la vía aparcada.
   pueden deducir del nombre. No debe usarse para entrenar tal cual.
 - Los scripts antiguos no tienen pruebas. El repositorio git no tiene remoto.
 
-## Resultados de la fase 1 (2026-12-03)
+## Resultados (2026-12-03)
 
-Primer catálogo construido con los volcados reales: 3.054.844 artistas, 2,18 GB.
+Catálogo construido con los volcados reales: 3.054.844 artistas, 2,21 GB.
 
 | Objetivo | Resultado |
 |---|---|
-| 700.000 artistas o más con género canónico | cumplido: 732.617 |
-| 100 % de los MBID locales resueltos | cumplido: 1.079 de 1.079 |
-| p95 por MBID o nombre menor de 50 ms | cumplido: 2,7 ms y 4,6 ms (parcial: 12,4 ms) |
+| 700.000 artistas o más con género canónico | cumplido: 754.793 |
+| 100 % de los MBID locales resueltos | cumplido: 1.079 de 1.079 (uno solo existe en la biblioteca) |
+| p95 por MBID o nombre menor de 50 ms | cumplido: 1,1 ms y 1,2 ms (parcial: 1,8 ms) |
 | Facetas no vacías con fuente | cumplido: el constructor rechaza lo contrario |
-| Memoria de cada proceso ETL menor de 4 GB | extractores 262 MB como máximo; la fusión rondó 1,5 GB en una muestra, sin medir el pico |
+| Memoria de cada proceso ETL menor de 4 GB | cumplido: fusión 2,4 GB; extractores menos de 0,5 GB |
 | Precisión | **sin medir**: el conjunto de referencia está sin verificar |
 
-La reconstrucción llevó unos 17 minutos (extracción 7, fusión 8, publicación 2). La
-latencia se midió en la misma máquina, en serie, sobre 2.000 artistas al azar.
+La latencia se midió en la misma máquina, en serie, sobre 2.000 artistas al azar.
+Sin Wikidata la reconstrucción lleva unos 17 minutos; Wikidata añade alrededor de una
+hora.
 
-Artistas con cada faceta: país 1.512.695, época 1.084.740, género 732.617, ciudad
-440.110, rasgos sonoros 73.612, mood 23.934, ritmo y similares 1.069, escena 804.
-De los 1.079 artistas locales, 1.037 tienen género.
+| Faceta | Artistas |
+|---|---:|
+| país | 1.517.945 |
+| época | 1.084.732 |
+| género | 754.793 |
+| ciudad | 440.110 |
+| idioma | 148.401 |
+| época pico | 117.010 |
+| sellos (provisionales) | 52.635 |
+| rasgos sonoros | 34.619 |
+| escena | 5.375 |
+| mood | 2.811 |
+| ritmo y similares Bliss | 1.069 |
+
+De los 1.079 artistas locales, 1.038 tienen género, 513 sellos y 66 idioma. Wikidata
+aporta 326.783 artistas cruzados uno a uno.
 
 Problemas observados en los datos reales:
 
 - `peak_era` se desvía en artistas con muchas ediciones no oficiales: los
-  `release-group` no indican estado. The Rolling Stones sale con los noventa.
-- Los rasgos y moods sacados de tags admiten un solo voto y meten ruido.
-- La escena cubre muy poco con la lista fija actual (fase 3).
+  `release-group` no indican estado. The Rolling Stones sale con los noventa, marcado
+  con confianza baja.
+- Mood y rasgos exigen el 5 % de los votos de tags; es estricto y está sin calibrar.
 - Los géneros propios de la biblioteca local no se usan como fuente.
+- Cada reconstrucción deja una versión de unos 2,2 GB en `data/processed/catalog/`;
+  no se purgan solas.
+
+Pendiente de la revisión de la rama: códigos de país históricos (`SU`, `YU`…) salen
+`null`; unos 1.100 artistas muestran un país como ciudad; un registro de consultas sin
+permiso de escritura convierte un 404 en 500.
 
 ## Otros procesos y datos
 
@@ -266,7 +292,7 @@ Problemas observados en los datos reales:
 1. Escritura en bloque, cruce correcto con Discogs, catálogo y API de artistas y tags.
 2. Releases, sellos, álbumes y tracks.
 3. Taxonomía de tags con un modelo frontera.
-4. Wikidata, ampliación de Last.fm y artistas que solo están en Discogs.
+4. Ampliación de Last.fm y artistas que solo están en Discogs (Wikidata, ya hecho).
 5. AcousticBrainz, popularidad y similares por escuchas.
 6. Decidir, con datos de uso, si hace falta un respaldo con modelo.
 
