@@ -224,14 +224,40 @@ pasos 8 y 10 pertenece a la vía aparcada.
   pueden deducir del nombre. No debe usarse para entrenar tal cual.
 - Los scripts antiguos no tienen pruebas. El repositorio git no tiene remoto.
 
-## Situación a 2026-12-03, 10:03
+## Resultados de la fase 1 (2026-12-03)
 
-- En marcha: artistas de Discogs (unas 14 h) y releases de MusicBrainz (unas 9 h).
-- Releases de Discogs no está lanzado.
-- Generados: 1.139 perfiles acústicos, 1.069 ejemplos ChatML de artista, 11.116
-  perfiles de álbum, 136.662 de track y 75.803 análisis de tags.
+Primer catálogo construido con los volcados reales: 3.054.844 artistas, 2,18 GB.
+
+| Objetivo | Resultado |
+|---|---|
+| 700.000 artistas o más con género canónico | cumplido: 732.617 |
+| 100 % de los MBID locales resueltos | cumplido: 1.079 de 1.079 |
+| p95 por MBID o nombre menor de 50 ms | cumplido: 2,7 ms y 4,6 ms (parcial: 12,4 ms) |
+| Facetas no vacías con fuente | cumplido: el constructor rechaza lo contrario |
+| Memoria de cada proceso ETL menor de 4 GB | extractores 262 MB como máximo; la fusión rondó 1,5 GB en una muestra, sin medir el pico |
+| Precisión | **sin medir**: el conjunto de referencia está sin verificar |
+
+La reconstrucción llevó unos 17 minutos (extracción 7, fusión 8, publicación 2). La
+latencia se midió en la misma máquina, en serie, sobre 2.000 artistas al azar.
+
+Artistas con cada faceta: país 1.512.695, época 1.084.740, género 732.617, ciudad
+440.110, rasgos sonoros 73.612, mood 23.934, ritmo y similares 1.069, escena 804.
+De los 1.079 artistas locales, 1.037 tienen género.
+
+Problemas observados en los datos reales:
+
+- `peak_era` se desvía en artistas con muchas ediciones no oficiales: los
+  `release-group` no indican estado. The Rolling Stones sale con los noventa.
+- Los rasgos y moods sacados de tags admiten un solo voto y meten ruido.
+- La escena cubre muy poco con la lista fija actual (fase 3).
+- Los géneros propios de la biblioteca local no se usan como fuente.
+
+## Otros procesos y datos
+
+- Siguen en marcha dos importaciones del pipeline anterior (artistas de Discogs y
+  releases de MusicBrainz). El catálogo no depende de ellas.
+- Generados antes del catálogo: datasets ChatML y perfiles de álbum y track.
 - El piloto de Gemini no ha enviado ninguna petición.
-- Disco libre: 157 GB.
 
 ## Hoja de ruta
 
