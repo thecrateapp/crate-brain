@@ -254,8 +254,9 @@ Problemas observados en los datos reales:
 
 ## Otros procesos y datos
 
-- Siguen en marcha dos importaciones del pipeline anterior (artistas de Discogs y
-  releases de MusicBrainz). El catálogo no depende de ellas.
+- No quedan importaciones del pipeline anterior en marcha. La de Discogs terminó el
+  2026-12-03 (10.327.729 artistas y 2.448.631 sellos). La de releases de MusicBrainz
+  se detuvo ese día con checkpoint en la línea 1.980.000. El catálogo no usa sus bases.
 - Generados antes del catálogo: datasets ChatML y perfiles de álbum y track.
 - El piloto de Gemini no ha enviado ninguna petición.
 
