@@ -1,0 +1,130 @@
+"""Resumable Parquet snapshots of one source, checkpointed by a manifest.
+
+A batch is durable only once the manifest cites its parts: parts are written to
+a temporary name and renamed first, then the manifest is replaced the same way.
+A crash in between leaves an uncited part that is ignored and later overwritten.
+"""
+from __future__ import annotations
+
+import json
+import os
+import resource
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+MANIFEST = "manifest.json"
+MAX_ERROR_POSITIONS = 100
+
+
+class SourceError(RuntimeError):
+    """A source cannot be imported or read as it is."""
+
+
+def read_manifest(root: Path, source: str) -> dict | None:
+    path = Path(root) / source / MANIFEST
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def part_paths(root: Path, source: str, table: str) -> list[Path]:
+    """Return only the parts the manifest cites."""
+    manifest = read_manifest(root, source)
+    if manifest is None:
+        return []
+    return [Path(root) / source / name for name in manifest["parts"].get(table, [])]
+
+
+def _replace_durably(temporary: Path, target: Path) -> None:
+    with temporary.open("rb") as handle:
+        os.fsync(handle.fileno())
+    os.replace(temporary, target)
+
+
+class SnapshotWriter:
+    def __init__(self, root: Path, source: str, dump: Path | None,
+                 schemas: dict[str, pa.Schema], batch_records: int = 50_000,
+                 max_error_ratio: float = 0.001) -> None:
+        self.directory = Path(root) / source
+        self.directory.mkdir(parents=True, exist_ok=True)
+        self.source = source
+        self.schemas = schemas
+        self.batch_records = batch_records
+        self.max_error_ratio = max_error_ratio
+        if dump is None:
+            self._discard()
+        self.dump = None if dump is None else {"name": Path(dump).name,
+                                               "size": Path(dump).stat().st_size}
+        manifest = read_manifest(root, source)
+        if manifest is not None and manifest["dump"] != self.dump:
+            raise SourceError(
+                f"{self.directory} was built from {manifest['dump']}, not {self.dump}; "
+                "use another snapshot directory")
+        manifest = manifest or {}
+        self.parts: dict[str, list[str]] = {
+            table: list(manifest.get("parts", {}).get(table, [])) for table in schemas}
+        self.resume_after: int = manifest.get("position", 0)
+        self.completed: bool = manifest.get("completed", False)
+        self.errors: int = manifest.get("errors", 0)
+        self.error_positions: list[int] = list(manifest.get("error_positions", []))
+        self._buffer: dict[str, list[dict]] = {table: [] for table in schemas}
+        self._last_flush = self.resume_after
+
+    def add(self, position: int, rows: dict[str, list[dict]]) -> None:
+        """Record the rows of one input record; ``position`` is that record."""
+        for table, values in rows.items():
+            self._buffer[table].extend(values)
+        if position - self._last_flush >= self.batch_records:
+            self._flush(position, completed=False)
+
+    def error(self, position: int) -> None:
+        self.errors += 1
+        if len(self.error_positions) < MAX_ERROR_POSITIONS:
+            self.error_positions.append(position)
+
+    def finish(self, position: int) -> dict:
+        too_many = position > 0 and self.errors / position > self.max_error_ratio
+        for table, schema in self.schemas.items():
+            if not self.parts[table] and not self._buffer[table]:
+                self._write_part(table, schema.empty_table())
+        manifest = self._flush(position, completed=not too_many)
+        peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+        print(f"{self.source}: {position:,} records, {self.errors:,} errors, "
+              f"peak memory {peak_mb:,.0f} MB", flush=True)
+        if too_many:
+            raise SourceError(
+                f"{self.source}: {self.errors} bad records in {position} exceed "
+                f"{self.max_error_ratio:.1%}; delete {self.directory} to retry")
+        return manifest
+
+    def _discard(self) -> None:
+        (self.directory / MANIFEST).unlink(missing_ok=True)
+        for pattern in ("*.parquet", "*.tmp"):
+            for path in self.directory.glob(pattern):
+                path.unlink()
+
+    def _write_part(self, table: str, data: pa.Table) -> None:
+        name = f"{table}-{len(self.parts[table]):05d}.parquet"
+        temporary = self.directory / f"{name}.tmp"
+        pq.write_table(data, temporary)
+        _replace_durably(temporary, self.directory / name)
+        self.parts[table].append(name)
+
+    def _flush(self, position: int, completed: bool) -> dict:
+        for table, schema in self.schemas.items():
+            if self._buffer[table]:
+                self._write_part(table, pa.Table.from_pylist(self._buffer[table], schema=schema))
+                self._buffer[table] = []
+        manifest = {
+            "source": self.source, "dump": self.dump, "parts": self.parts,
+            "position": position, "errors": self.errors,
+            "error_positions": self.error_positions, "completed": completed,
+        }
+        temporary = self.directory / f"{MANIFEST}.tmp"
+        temporary.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        _replace_durably(temporary, self.directory / MANIFEST)
+        self._last_flush = position
+        self.completed = completed
+        return manifest
