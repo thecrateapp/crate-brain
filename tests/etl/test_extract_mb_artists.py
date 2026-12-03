@@ -45,6 +45,15 @@ def test_area_dates_and_aliases(extract):
     assert table("aliases") == [{"mbid": BARE, "alias": "The Stones"}]
 
 
+def test_begin_area_keeps_its_iso_code(extract):
+    _, table = extract([
+        artist(mbid="country", **{"begin-area": {"name": "Russia", "iso-3166-1-codes": ["RU"]}}),
+        artist(mbid="city", **{"begin-area": {"name": "London"}}),
+        artist(mbid="nowhere")])
+    rows = {row["mbid"]: row["begin_area_iso"] for row in table("artists")}
+    assert rows == {"country": "RU", "city": None, "nowhere": None}
+
+
 def test_null_collections_are_accepted(extract):
     manifest, table = extract([artist(**{"tags": None, "genres": None, "relations": None,
                                           "aliases": None, "area": None, "begin-area": None,

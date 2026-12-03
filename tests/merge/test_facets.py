@@ -15,8 +15,8 @@ TODAY = date(2026, 12, 3)
 def evidence(**overrides) -> ArtistEvidence:
     base = dict(
         mbid="m", name="Artist", artist_type=None, disambiguation=None, country_code=None,
-        area_name=None, area_iso=None, begin_area_name=None, begin_date=None, end_date=None,
-        ended=False, aliases=(), mb_tags={}, rg_tags={}, discogs_styles={}, discogs_genres={},
+        area_name=None, area_iso=None, begin_area_name=None, begin_area_iso=None, begin_date=None,
+        end_date=None, ended=False, aliases=(), mb_tags={}, rg_tags={}, discogs_styles={}, discogs_genres={},
         release_groups=(), audio=None, local_priority=False, from_local_only=False)
     return ArtistEvidence(**{**base, **overrides})
 
@@ -43,6 +43,29 @@ def test_country(code, name):
 
 def test_area_iso_is_used_without_country_code():
     assert country_name(None, "ES") == "Spain"
+
+
+@pytest.mark.parametrize("code,name", [
+    ("SU", "USSR, Union of Soviet Socialist Republics"), ("XK", "Kosovo"), ("XW", None)])
+def test_historic_and_special_codes(code, name):
+    assert country_name(code) == name
+
+
+@pytest.mark.parametrize("code,name", [
+    ("XC", "Czechoslovakia"), ("XG", "East Germany"), ("CS", "Serbia and Montenegro"),
+    ("YU", "Yugoslavia, (Socialist) Federal Republic of")])
+def test_codes_musicbrainz_uses_for_former_countries(code, name):
+    assert country_name(code) == name
+
+
+@pytest.mark.parametrize("code,name", [("SK", "Slovakia"), ("GE", "Georgia"), ("AI", "Anguilla")])
+def test_reassigned_codes_keep_their_current_country(code, name):
+    assert country_name(code) == name
+
+
+def test_area_with_iso_code_is_not_a_city():
+    assert origin_of(evidence(country_code="RU", begin_area_name="Russia",
+                              begin_area_iso="RU")).city is None
 
 
 @pytest.mark.parametrize("area", ["England", "united kingdom"])

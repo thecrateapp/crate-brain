@@ -55,6 +55,15 @@ def test_collision_or_few_tracks_get_no_audio(ev):
     assert ev["A"].audio is None and ev["A"].local_priority and not ev["A"].from_local_only
 
 
+def test_begin_area_iso_reaches_the_evidence(tmp_path):
+    tables = sample_tables()
+    tables["mb_artist"]["artists"][0].update(begin_area_name="Russia", begin_area_iso="RU")
+    root = build_root(tmp_path / "areas", tables)
+    found = {e.mbid: e for e in iter_evidence(root, tmp_path / "w.duckdb")}
+    assert (found["A"].begin_area_name, found["A"].begin_area_iso) == ("Russia", "RU")
+    assert found["B"].begin_area_iso is None and found["LOCAL"].begin_area_iso is None
+
+
 def test_vocabulary_has_curated_tags_and_discogs_styles(snapshot_root):
     vocabulary = genre_vocabulary(snapshot_root)
     assert {"rock", "pop", "Blues Rock", "Dub"} <= set(vocabulary)

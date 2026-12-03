@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import sqlite3
 from datetime import date
 
@@ -8,6 +10,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from src.catalog import build as catalog_build
 from src.catalog.build import CatalogError, Control, build
 from src.common.names import normalize_name
 from src.merge import build_canonical
@@ -37,6 +40,34 @@ def db(canonical, out):
     connection = sqlite3.connect(build(canonical, out, 1, []))
     yield connection
     connection.close()
+
+
+@pytest.fixture
+def broken_integrity_check(monkeypatch):
+    """Damage every candidate built from now on: an index that disagrees with its table."""
+    load = catalog_build._load
+
+    def load_then_damage(db, canonical):
+        load(db, canonical)
+        db.commit()
+        db.execute("PRAGMA writable_schema=ON")
+        db.execute("UPDATE sqlite_master SET sql='CREATE INDEX names_norm ON names(mbid)' "
+                   "WHERE name='names_norm'")
+        db.commit()
+        db.execute("PRAGMA writable_schema=RESET")
+
+    monkeypatch.setattr(catalog_build, "_load", load_then_damage)
+
+
+def catalogs(out):
+    return sorted(path.name for path in out.glob("catalog-*.sqlite"))
+
+
+def seed(out, *versions):
+    """Stand-ins for earlier publications; pruning only looks at their names."""
+    out.mkdir(parents=True, exist_ok=True)
+    for version in versions:
+        (out / f"catalog-{version}.sqlite").write_bytes(b"")
 
 
 def test_punctuation_only_names_stay_distinct():
@@ -101,6 +132,90 @@ def test_passing_control_and_rebuild_keeps_both_versions(canonical, out):
     second = build(canonical, out, 1, [Control("LOCAL", "Spain", "")])
     assert first != second and first.exists()
     assert (out / "catalog.sqlite").resolve() == second.resolve()
+
+
+def test_publication_keeps_two_previous_versions(canonical, out):
+    for _ in range(4):
+        build(canonical, out, 1, [])
+    assert len(list(out.glob("catalog-*.sqlite"))) == 3
+
+
+def test_names_freed_by_pruning_are_not_reused(canonical, out):
+    published = [build(canonical, out, 1, []).name for _ in range(6)]
+    assert published == ["catalog-2026-12-03.sqlite",
+                         *(f"catalog-2026-12-03-{number}.sqlite" for number in range(2, 7))]
+    assert catalogs(out) == sorted(published[-3:])
+    assert (out / "catalog.sqlite").resolve().name == published[-1]
+
+
+def test_previous_versions_are_ordered_by_date_then_number(canonical, out):
+    seed(out, "2026-12-01", "2026-12-02", "2026-12-02-2", "2026-12-02-10")
+    # Modification times say the opposite of the names, and must not count.
+    for age, version in enumerate(("2026-12-02-10", "2026-12-02-2", "2026-12-02", "2026-12-01")):
+        os.utime(out / f"catalog-{version}.sqlite", (1_000_000 + age, 1_000_000 + age))
+    build(canonical, out, 1, [])
+    assert catalogs(out) == [f"catalog-{version}.sqlite"
+                             for version in ("2026-12-02-10", "2026-12-02-2", "2026-12-03")]
+
+
+def test_a_newer_date_outranks_a_higher_number(canonical, out):
+    seed(out, "2026-11-30-10", "2026-12-01", "2026-12-02")
+    build(canonical, out, 1, [], keep_previous=1)
+    assert catalogs(out) == ["catalog-2026-12-02.sqlite", "catalog-2026-12-03.sqlite"]
+
+
+def test_the_published_file_is_never_pruned(canonical, out):
+    seed(out, "2027-01-01", "2027-01-01-2", "2027-02-01")
+    published = build(canonical, out, 1, [])
+    assert published.name == "catalog-2026-12-03.sqlite" and published.stat().st_size > 0
+    assert catalogs(out) == [f"catalog-{version}.sqlite"
+                             for version in ("2026-12-03", "2027-01-01-2", "2027-02-01")]
+
+
+def test_only_files_named_by_the_builder_are_pruned(canonical, out):
+    seed(out, "2026-01-01", "backup", "2026-01-01-old", "2026-01-01-1", "2026-01-01-02")
+    (out / "catalog-2026-01-01.sqlite.bak").write_bytes(b"")
+    (out / "notes.txt").write_text("keep")
+    (out / "catalog-2025-01-01.sqlite").symlink_to("notes.txt")
+    (out / "catalog-2025-01-02.sqlite").mkdir()
+    build(canonical, out, 1, [], keep_previous=0)
+    assert sorted(path.name for path in out.iterdir()) == [
+        "catalog-2025-01-01.sqlite", "catalog-2025-01-02.sqlite", "catalog-2026-01-01-02.sqlite",
+        "catalog-2026-01-01-1.sqlite", "catalog-2026-01-01-old.sqlite",
+        "catalog-2026-01-01.sqlite.bak", "catalog-2026-12-03.sqlite", "catalog-backup.sqlite",
+        "catalog.sqlite", "notes.txt"]
+
+
+def test_negative_keep_previous_is_refused(canonical, out):
+    with pytest.raises(ValueError):
+        build(canonical, out, 1, [], keep_previous=-1)
+    assert not out.exists()
+
+
+def test_failed_publication_prunes_nothing(canonical, out):
+    seed(out, "2026-12-01", "2026-12-02")
+    with pytest.raises(CatalogError):
+        build(canonical, out, 1_000, [], keep_previous=0)
+    assert catalogs(out) == ["catalog-2026-12-01.sqlite", "catalog-2026-12-02.sqlite"]
+
+
+def test_corrupt_candidate_is_not_published(canonical, out, broken_integrity_check):
+    with pytest.raises(CatalogError):
+        build(canonical, out, 1, [])
+
+
+def test_corrupt_candidate_keeps_previous_catalog(canonical, out, request):
+    previous = build(canonical, out, 1, [])
+    request.getfixturevalue("broken_integrity_check")
+    with pytest.raises(CatalogError, match="integrity"):
+        build(canonical, out, 1, [], keep_previous=0)
+    assert (out / "catalog.sqlite").resolve() == previous.resolve()
+    assert sorted(p.name for p in out.iterdir()) == ["catalog-2026-12-03.sqlite", "catalog.sqlite"]
+
+
+def test_canonical_run_reports_peak_memory(tmp_path, capsys):
+    make_canonical(tmp_path / "2026-12-03")
+    assert re.search(r"canonical: .*peak memory [\d,]+ MB", capsys.readouterr().out)
 
 
 def test_too_few_artists_is_rejected(canonical, out):

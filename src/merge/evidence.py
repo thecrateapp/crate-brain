@@ -71,6 +71,8 @@ class ArtistEvidence:
     area_name: str | None
     area_iso: str | None
     begin_area_name: str | None
+    # Set only when the begin area is a whole country.
+    begin_area_iso: str | None
     begin_date: str | None
     end_date: str | None
     ended: bool
@@ -249,12 +251,12 @@ def _aggregate(db: duckdb.DuckDBPyConnection) -> None:
       GROUP BY mbid;
     CREATE TABLE artists AS
       SELECT mbid, name, "type" AS artist_type, disambiguation, country AS country_code,
-             area_name, area_iso, begin_area_name, begin_date, end_date, ended,
+             area_name, area_iso, begin_area_name, begin_area_iso, begin_date, end_date, ended,
              FALSE AS from_local_only
       FROM (SELECT * FROM mb_artist__artists
             QUALIFY row_number() OVER (PARTITION BY mbid) = 1)
       UNION ALL
-      SELECT mbid, name, NULL, NULL, country, area, NULL, NULL, NULL, NULL, FALSE, TRUE
+      SELECT mbid, name, NULL, NULL, country, area, NULL, NULL, NULL, NULL, NULL, FALSE, TRUE
       FROM local_artists WHERE mbid NOT IN (SELECT mbid FROM mb_artist__artists);
 
     CREATE TABLE forward_links AS
@@ -374,8 +376,8 @@ def _evidence(row: dict, placeholder_names: frozenset[str]) -> ArtistEvidence:
         mbid=row["mbid"], name=row["name"], artist_type=row["artist_type"],
         disambiguation=row["disambiguation"], country_code=row["country_code"],
         area_name=row["area_name"], area_iso=row["area_iso"],
-        begin_area_name=row["begin_area_name"], begin_date=row["begin_date"],
-        end_date=row["end_date"], ended=bool(row["ended"]),
+        begin_area_name=row["begin_area_name"], begin_area_iso=row["begin_area_iso"],
+        begin_date=row["begin_date"], end_date=row["end_date"], ended=bool(row["ended"]),
         aliases=tuple(row["aliases"] or ()),
         mb_tags=_counts(row["mb_tags"]), rg_tags=_counts(row["rg_tags"]),
         discogs_styles=_counts(row["discogs_styles"]),

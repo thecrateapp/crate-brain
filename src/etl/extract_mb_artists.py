@@ -20,8 +20,8 @@ SCHEMAS = {
         ("mbid", pa.string()), ("name", pa.string()), ("sort_name", pa.string()),
         ("type", pa.string()), ("country", pa.string()), ("area_name", pa.string()),
         ("area_iso", pa.string()), ("begin_area_name", pa.string()),
-        ("begin_date", pa.string()), ("end_date", pa.string()), ("ended", pa.bool_()),
-        ("disambiguation", pa.string())]),
+        ("begin_area_iso", pa.string()), ("begin_date", pa.string()), ("end_date", pa.string()),
+        ("ended", pa.bool_()), ("disambiguation", pa.string())]),
     "aliases": pa.schema([("mbid", pa.string()), ("alias", pa.string())]),
     "tags": pa.schema([("mbid", pa.string()), ("tag", pa.string()), ("votes", pa.int64()),
                        ("is_genre", pa.bool_())]),
@@ -90,6 +90,7 @@ def convert(artist: Artist) -> dict[str, list[dict]] | None:
     if not artist.id or not artist.name:
         return None
     area, life = artist.area or Area(), artist.life_span or LifeSpan()
+    begin_area = artist.begin_area or Area()
     links: dict[tuple[str, str], None] = {}
     for relation in artist.relations or []:
         resource = relation.url.resource if relation.url else None
@@ -103,7 +104,8 @@ def convert(artist: Artist) -> dict[str, list[dict]] | None:
             "mbid": artist.id, "name": artist.name, "sort_name": artist.sort_name,
             "type": artist.type, "country": artist.country or None,
             "area_name": area.name, "area_iso": area.iso[0] if area.iso else None,
-            "begin_area_name": artist.begin_area.name if artist.begin_area else None,
+            "begin_area_name": begin_area.name,
+            "begin_area_iso": begin_area.iso[0] if begin_area.iso else None,
             "begin_date": life.begin or None, "end_date": life.end or None,
             "ended": bool(life.ended), "disambiguation": artist.disambiguation or None}],
         "aliases": [{"mbid": artist.id, "alias": alias} for alias in aliases],

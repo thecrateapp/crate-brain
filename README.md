@@ -146,7 +146,17 @@ S=data/processed/snapshots/AAAA-MM-DD
 ```
 
 El catálogo se publica en `data/processed/catalog/`; `catalog.sqlite` apunta a la
-última versión válida y las anteriores se conservan. La API la recoge sin reiniciar.
+última versión válida y la API la recoge sin reiniciar. Un candidato que no supere la
+comprobación de integridad de SQLite, el recuento o los casos de control no se publica.
+
+**Publicar borra sin vuelta atrás las versiones antiguas:** quedan la recién publicada y
+las dos anteriores, ordenadas por fecha del catálogo y sufijo numérico (`-10` es
+posterior a `-2`). Solo se borran ficheros `catalog-AAAA-MM-DD[-N].sqlite`; los de un
+snapshot cuyo directorio no se llame como una fecha se acumulan.
+
+Un snapshot cuyo `mb_artist` se extrajo sin la columna `begin_area_iso` ya no se puede
+fundir (`build_canonical` falla al leerlo) y el extractor lo da por completo: hay que
+extraer `mb_artist` en un directorio de snapshot nuevo.
 
 | Ruta | Devuelve |
 |---|---|
@@ -155,7 +165,8 @@ El catálogo se publica en `data/processed/catalog/`; `catalog.sqlite` apunta a 
 | `GET /v1/tags/normalize?q=80s%20hardcore` | era, género canónico y facetas del tag |
 | `GET /v1/health` | versión, recuentos y fuentes ausentes |
 
-Las consultas sin respuesta se anotan en `data/processed/service/misses.jsonl`.
+Las consultas sin respuesta se anotan en `data/processed/service/misses.jsonl`. Si no se
+puede escribir, la respuesta sigue siendo 404 y la API deja un aviso en su registro.
 
 `src.merge.build_canonical.changed_artists(anterior, nuevo)` devuelve los artistas
 añadidos, cambiados y eliminados entre dos snapshots.
@@ -205,7 +216,8 @@ pasos 8 y 10 pertenece a la vía aparcada.
 - `sonic_peers`, `rhythm` y el mood de audio solo existen para artistas de la
   biblioteca con 3 tracks o más y MBID sin colisión. Los artistas comodín se quitan de
   `sonic_peers` al fusionar, sin reponer el hueco.
-- La ciudad sale de `begin-area`, que el volcado no tipa: puede ser una región.
+- La ciudad sale de `begin-area`, que el volcado no tipa: se descartan las áreas con
+  código de país, pero puede quedar una región.
 - Un solista o compositor fallecido sin lanzamientos en vida registrados queda sin
   décadas activas.
 - La búsqueda parcial solo considera las primeras 50 coincidencias por popularidad
@@ -237,8 +249,8 @@ pasos 8 y 10 pertenece a la vía aparcada.
 Catálogo construido con los volcados reales: 3.054.844 artistas, 2,21 GB.
 
 Las cifras son anteriores a las reglas actuales sobre comodines, escenas, géneros de
-Wikidata e idioma: el catálogo no se ha reconstruido. Estimación sobre los Parquet del
-mismo snapshot: unos 800 artistas con escena en lugar de 5.375.
+Wikidata, idioma, país y ciudad: el catálogo no se ha reconstruido. Estimación sobre los
+Parquet del mismo snapshot: unos 800 artistas con escena en lugar de 5.375.
 
 | Objetivo | Resultado |
 |---|---|
@@ -282,12 +294,11 @@ Problemas observados en los datos reales:
 - Las uniones por nombre pueden equivocarse de homónimo y están sin verificar.
 - Un artista repetido en la biblioteca con dos grafías (`Oh Sees` y `Osees`) queda en
   dos entradas; la búsqueda devuelve la de MusicBrainz.
-- Cada reconstrucción deja una versión de unos 2,2 GB en `data/processed/catalog/`;
-  no se purgan solas.
-
-Pendiente de la revisión de la rama: códigos de país históricos (`SU`, `YU`…) salen
-`null`; unos 1.100 artistas muestran un país como ciudad; un registro de consultas sin
-permiso de escritura convierte un 404 en 500.
+- En el catálogo publicado, los códigos de país históricos (`SU`, `YU`…) salen `null` y
+  unos 1.100 artistas muestran un país como ciudad. El código ya lo corrige; falta volver
+  a extraer `mb_artist` y reconstruir.
+- Cada versión del catálogo ocupa unos 2,2 GB en `data/processed/catalog/`. La próxima
+  publicación borrará las anteriores a las dos últimas.
 
 ## Otros procesos y datos
 

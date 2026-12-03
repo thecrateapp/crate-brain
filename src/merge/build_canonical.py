@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import resource
 from datetime import date
 from pathlib import Path
 
@@ -90,7 +91,8 @@ def run(root: Path, today: date) -> dict:
         json.dumps(vocabulary, ensure_ascii=False), encoding="utf-8")
     manifest = {"version": root.name, **counts, "missing_sources": missing_sources(root)}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print(f"canonical: {counts}", flush=True)
+    peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+    print(f"canonical: {counts}, peak memory {peak_mb:,.0f} MB", flush=True)
     return manifest
 
 

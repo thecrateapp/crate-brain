@@ -40,6 +40,9 @@ DERIVED_TYPES = {"Compilation", "Live", "Remix", "DJ-mix"}
 EARLIEST_RECORDING = 1860
 MIN_PEAK_ALBUMS = 3
 YEAR = re.compile(r"\s*(\d{4})")
+# Codes MusicBrainz uses that pycountry lacks, or (CS) gives two former countries.
+EXTRA_COUNTRIES = {"XK": "Kosovo", "XC": "Czechoslovakia", "XG": "East Germany",
+                   "CS": "Serbia and Montenegro"}
 NOT_CITIES = frozenset(
     name.casefold()
     for country in pycountry.countries
@@ -49,8 +52,15 @@ NOT_CITIES = frozenset(
 
 
 def country_name(code: str | None, area_iso: str | None = None) -> str | None:
+    """Name of a current or former country; a reassigned code means its current holder."""
     value = (code or area_iso or "").strip().upper()
-    country = pycountry.countries.get(alpha_2=value) if len(value) == 2 else None
+    if len(value) != 2:
+        return None
+    country = pycountry.countries.get(alpha_2=value)
+    if country is None:
+        if value in EXTRA_COUNTRIES:
+            return EXTRA_COUNTRIES[value]
+        country = pycountry.historic_countries.get(alpha_2=value)
     if country is None:
         return None
     return getattr(country, "common_name", country.name)
@@ -58,7 +68,8 @@ def country_name(code: str | None, area_iso: str | None = None) -> str | None:
 
 def origin_of(ev: ArtistEvidence) -> Origin:
     city = (ev.begin_area_name or "").strip() or None
-    if city and (city.casefold() in NOT_CITIES or (ev.area_iso and city == ev.area_name)):
+    if city and (ev.begin_area_iso or city.casefold() in NOT_CITIES
+                 or (ev.area_iso and city == ev.area_name)):
         city = None
     return Origin(city=city,
                   country=country_name(ev.country_code, ev.area_iso) or _wikidata_country(ev))

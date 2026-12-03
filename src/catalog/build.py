@@ -1,9 +1,13 @@
-"""Build the read-only SQLite catalog, validate it and publish it atomically."""
+"""Build the read-only SQLite catalog, validate it and publish it atomically.
+
+Publishing permanently deletes all but the newest previous versions.
+"""
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,6 +16,11 @@ import pyarrow.parquet as pq
 
 BATCH = 20_000
 CURRENT = "catalog.sqlite"
+KEEP_PREVIOUS = 2
+# The unsuffixed name is the first publication of its version; later ones count from 2.
+SUFFIX = r"(?:-([2-9]|[1-9]\d+))?\.sqlite"
+# Only dated versions can be ordered, so only they are ever deleted.
+DATED = re.compile(r"catalog-(\d{4}-\d{2}-\d{2})" + SUFFIX)
 SCHEMA = """
 CREATE TABLE artists(
   mbid TEXT PRIMARY KEY, name TEXT, disambiguation TEXT, country TEXT, begin_date TEXT,
@@ -79,7 +88,17 @@ def _load(db: sqlite3.Connection, canonical: Path) -> None:
     db.executemany("INSERT OR IGNORE INTO vocabulary VALUES (?)", [(term,) for term in terms])
 
 
+def _check_integrity(db: sqlite3.Connection) -> None:
+    try:
+        problems = [row[0] for row in db.execute("PRAGMA integrity_check(10)")]
+    except sqlite3.DatabaseError as error:
+        raise CatalogError(f"integrity check failed: {error}") from error
+    if problems != ["ok"]:
+        raise CatalogError(f"integrity check failed: {'; '.join(problems)}")
+
+
 def _validate(db: sqlite3.Connection, min_artists: int, controls: list[Control]) -> None:
+    _check_integrity(db)
     count = db.execute("SELECT count(*) FROM artists").fetchone()[0]
     if count < min_artists:
         raise CatalogError(f"only {count:,} artists, expected at least {min_artists:,}")
@@ -92,15 +111,41 @@ def _validate(db: sqlite3.Connection, min_artists: int, controls: list[Control])
 
 
 def _free_name(out_dir: Path, version: str) -> tuple[str, Path]:
-    candidate, number = version, 1
-    while (out_dir / f"catalog-{candidate}.sqlite").exists():
-        number += 1
-        candidate = f"{version}-{number}"
+    """Name the next publication of ``version``, numbered after every one still there.
+
+    Pruning leaves gaps, and filling one would make the new file look old.
+    """
+    pattern = re.compile(re.escape(f"catalog-{version}") + SUFFIX)
+    taken = [int(match.group(1) or 1) for path in out_dir.iterdir()
+             if (match := pattern.fullmatch(path.name))]
+    number = max(taken, default=0) + 1
+    candidate = version if number == 1 else f"{version}-{number}"
     return candidate, out_dir / f"catalog-{candidate}.sqlite"
 
 
-def build(canonical: Path, out_dir: Path, min_artists: int, controls: list[Control]) -> Path:
-    """Publish ``canonical`` as the current catalog; earlier versions are kept."""
+def _prune(out_dir: Path, published: Path, keep_previous: int) -> None:
+    """Delete the dated versions beyond the ``keep_previous`` newest besides ``published``.
+
+    Newest means by catalog date, then by numeric suffix.
+    """
+    previous = sorted(
+        ((match.group(1), int(match.group(2) or 1), path) for path in out_dir.iterdir()
+         if (match := DATED.fullmatch(path.name)) and path.name != published.name
+         and path.is_file() and not path.is_symlink()),
+        reverse=True)
+    for _, _, path in previous[keep_previous:]:
+        path.unlink()
+        print(f"Deleted old catalog {path}", flush=True)
+
+
+def build(canonical: Path, out_dir: Path, min_artists: int, controls: list[Control],
+          keep_previous: int = KEEP_PREVIOUS) -> Path:
+    """Publish ``canonical`` as the current catalog.
+
+    Once it is published, only the ``keep_previous`` newest earlier versions stay.
+    """
+    if keep_previous < 0:
+        raise ValueError(f"keep_previous must not be negative: {keep_previous}")
     canonical, out_dir = Path(canonical), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     manifest = json.loads((canonical / "manifest.json").read_text(encoding="utf-8"))
@@ -130,6 +175,7 @@ def build(canonical: Path, out_dir: Path, min_artists: int, controls: list[Contr
     link.unlink(missing_ok=True)
     os.symlink(target.name, link)
     os.replace(link, out_dir / CURRENT)
+    _prune(out_dir, target, keep_previous)
     return target
 
 

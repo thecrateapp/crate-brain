@@ -70,6 +70,15 @@ def client(out, miss_log):
     return TestClient(create_app(out / "catalog.sqlite", miss_log))
 
 
+@pytest.fixture
+def client_with_unwritable_log(out, tmp_path):
+    """The log's directory is taken by a regular file, so nothing can be appended."""
+    blocker = tmp_path / "blocker"
+    blocker.write_text("not a directory")
+    app = create_app(out / "catalog.sqlite", blocker / "misses.jsonl")
+    return TestClient(app, raise_server_exceptions=False)
+
+
 def search(client, query):
     return client.get("/v1/artists", params={"q": query}).json()
 
@@ -127,6 +136,16 @@ def test_miss_is_logged(client, miss_log):
 def test_unknown_id_is_404_and_logged(client, miss_log):
     assert client.get("/v1/artists/not-an-mbid").status_code == 404
     assert json.loads(miss_log.read_text().splitlines()[-1])["kind"] == "id"
+
+
+def test_unwritable_miss_log_still_answers_404(client_with_unwritable_log):
+    assert client_with_unwritable_log.get("/v1/artists", params={"q": "Nobody"}).status_code == 404
+
+
+def test_unwritable_miss_log_is_reported(client_with_unwritable_log, caplog):
+    response = client_with_unwritable_log.get("/v1/artists/not-an-mbid")
+    assert response.status_code == 404 and response.json()["status"] == "not_found"
+    assert "miss log" in caplog.text
 
 
 @pytest.mark.parametrize("q", ["", "   ", "x" * 201])

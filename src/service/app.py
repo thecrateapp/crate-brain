@@ -1,12 +1,14 @@
 """Local HTTP API over the published catalog.
 
 Each request opens the catalog read-only, so a newly published version is
-served without a restart. Unanswered lookups are appended to a miss log.
+served without a restart. Unanswered lookups are appended to a miss log, on a
+best effort basis: failing to write it never changes the answer.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
@@ -21,6 +23,7 @@ from src.merge.taxonomy import Taxonomy
 from src.service.resolve import get_by_id, not_found, resolve
 
 MAX_QUERY = 200
+LOGGER = logging.getLogger(__name__)
 
 
 def _meta(db: sqlite3.Connection) -> dict[str, str]:
@@ -43,11 +46,14 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
             db.close()
 
     def miss(kind: str, query: str) -> JSONResponse:
-        miss_log.parent.mkdir(parents=True, exist_ok=True)
         line = json.dumps({"ts": datetime.now().astimezone().isoformat(), "kind": kind,
                            "q": query}, ensure_ascii=False)
-        with miss_log.open("a", encoding="utf-8") as handle:
-            handle.write(line + "\n")
+        try:
+            miss_log.parent.mkdir(parents=True, exist_ok=True)
+            with miss_log.open("a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
+        except OSError as error:
+            LOGGER.warning("cannot write the miss log %s: %s", miss_log, error)
         return JSONResponse(not_found(), status_code=404)
 
     def checked(query: str) -> str:
