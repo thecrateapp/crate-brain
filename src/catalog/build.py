@@ -69,7 +69,11 @@ def _load(db: sqlite3.Connection, canonical: Path) -> None:
         db.executemany("INSERT INTO names VALUES (?,?,?)",
                        [(r["name_norm"], r["mbid"], r["kind"]) for r in batch.to_pylist()])
     db.execute("CREATE INDEX names_norm ON names(name_norm)")
-    db.execute("INSERT INTO names_fts(name_norm, mbid) SELECT name_norm, mbid FROM names")
+    # Inserted most prolific first: search can take the first matches by rowid
+    # instead of ranking every row that contains a common word.
+    db.execute("""INSERT INTO names_fts(name_norm, mbid)
+                  SELECT n.name_norm, n.mbid FROM names n JOIN artists a USING (mbid)
+                  ORDER BY a.rg_count DESC, a.local_priority DESC, n.mbid""")
     terms = json.loads((canonical / "vocabulary.json").read_text(encoding="utf-8"))
     db.executemany("INSERT OR IGNORE INTO vocabulary VALUES (?)", [(term,) for term in terms])
 
