@@ -48,6 +48,8 @@ lances entrenamientos salvo que se pida.
 - Discogs se cruza desde las relaciones de MusicBrainz hacia `discogs.com/artist/<id>`.
 - Wikidata se cruza por P434.
 - La biblioteca local marca prioridad; nunca limita qué artistas se importan.
+- Un artista local sin MBID se une por nombre solo con candidato único (`name_match`);
+  si no, conserva `local:<id>`.
 - Deduplica tracks por recording MBID, después por huella Chromaprint y por último por
   ID local.
 
