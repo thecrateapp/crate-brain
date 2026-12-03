@@ -33,7 +33,9 @@ def album_tables() -> dict[str, dict[str, list[dict]]]:
     Various Artists; "untagged" belongs to A, which has artist tags; "duet" credits
     B before A; "nameless" has no title; "dropped" credits no artist at all;
     "partial" mixes year, month and day dates; "late" has 20 dated editions in 1990
-    plus one dated only "1990".
+    plus one dated only "1990". Same-day editions: in "tietrack" the smaller MBID has
+    no tracklist, in "tielabel" no label; in "midnights" one edition differs in tracks
+    and label from two that agree; in "labelvote" two of three share a label set.
     """
     tables = release_tables()
     groups = tables["mb_release_group"]
@@ -46,10 +48,14 @@ def album_tables() -> dict[str, dict[str, list[dict]]]:
         _group("compilation", "Various Gold", "1990"), _group("untagged", "Untagged", "1985"),
         _group("duet", "Duet", "2000"), _group("nameless", None, "2001"),
         _group("dropped", "Dropped", "2002"), _group("partial", "Partial Dates", "1972"),
-        _group("late", "Late Year", "1990")]
+        _group("late", "Late Year", "1990"),
+        *(_group(rg, rg.title(), "2022-10-21")
+          for rg in ("tietrack", "tielabel", "midnights", "labelvote"))]
     groups["credits"] += [{"rg_mbid": rg, "artist_mbid": artist} for rg, artist in (
-        ("partial", "A"), ("late", "A"), ("many", "A"), ("boot", "A"), ("compilation", SPECIAL_MBIDS[0]), ("compilation", "A"),
-        ("untagged", "A"), ("duet", "B"), ("duet", "A"), ("nameless", "A"))]
+        ("partial", "A"), ("late", "A"), ("many", "A"), ("boot", "A"),
+        ("compilation", SPECIAL_MBIDS[0]), ("compilation", "A"), ("untagged", "A"),
+        ("duet", "B"), ("duet", "A"), ("nameless", "A"), ("tietrack", "A"),
+        ("tielabel", "A"), ("midnights", "A"), ("labelvote", "A"))]
     for tag in groups["tags"]:
         if tag["rg_mbid"] == "rg1":
             tag["votes"] = 9
@@ -77,7 +83,17 @@ def album_tables() -> dict[str, dict[str, list[dict]]]:
             ("p1", "1972-03"), ("p2", "1972"), ("p3", "1972-03-05"), ("p4", "1973-01-01"),
             ("p5", None), ("p0", "1972-03"))),
         _release("late0", "late", day="1990"),
-        *(_release(f"late{n:02d}", "late", day=f"1990-01-{n:02d}") for n in range(1, 21))]
+        *(_release(f"late{n:02d}", "late", day=f"1990-01-{n:02d}") for n in range(1, 21)),
+        *(_release(release, rg, day="2022-10-21", tracks=tracks) for release, rg, tracks in (
+            ("t0", "tietrack", 0), ("t1", "tietrack", 10),
+            ("u0", "tielabel", 10), ("u1", "tielabel", 10),
+            ("v0", "midnights", 20), ("v1", "midnights", 13), ("v2", "midnights", 13),
+            ("w0", "labelvote", 10), ("w1", "labelvote", 10), ("w2", "labelvote", 10)))]
+    releases["labels"] += [
+        {"release_mbid": release, "label_mbid": None, "label_name": name}
+        for release, name in (("t0", "X"), ("t1", "X"), ("u1", "X"), ("v0", "Taylor Swift"),
+                              ("v1", "Republic"), ("v2", "Republic"), ("w0", "X"),
+                              ("w1", "Y"), ("w1", "Z"), ("w2", "Z"), ("w2", "Y"))]
     releases["labels"] += [
         {"release_mbid": "r1c", "label_mbid": "L-TR", "label_name": "Track Record"},
         {"release_mbid": "r1c", "label_mbid": None, "label_name": "Not On Label"},
@@ -115,6 +131,35 @@ def test_partial_dates_sort_at_the_end_of_their_period(album_for):
 
 def test_editions_capped_at_twenty(album_for):
     assert len(album_for("many").editions) == 20
+
+
+def test_same_day_edition_with_a_tracklist_comes_first(albums):
+    profile, facets = albums["tietrack"]
+    assert [e.release_mbid for e in profile.editions] == ["t1", "t0"]
+    assert profile.track_count == 10 and facets["track_count"]["confidence"] == "high"
+
+
+def test_same_day_edition_with_labels_comes_first(albums):
+    profile, facets = albums["tielabel"]
+    assert [e.release_mbid for e in profile.editions] == ["u1", "u0"]
+    assert profile.editions[0].labels == ["X"] and facets["labels"]["confidence"] == "medium"
+
+
+def test_most_frequent_track_count_and_labels_win_a_tie(albums):
+    profile, facets = albums["midnights"]
+    assert profile.editions[0].release_mbid == "v1"
+    assert (profile.track_count, profile.editions[0].labels) == (13, ["Republic"])
+    # The tied editions still disagree: both facets lose a step of confidence.
+    assert facets["track_count"]["confidence"] == "medium"
+    assert facets["labels"]["confidence"] == "low"
+
+
+def test_label_sets_are_compared_regardless_of_order(albums):
+    profile, facets = albums["labelvote"]
+    assert profile.editions[0].release_mbid == "w1"
+    assert profile.editions[0].labels == ["Y", "Z"]
+    assert facets["labels"]["confidence"] == "low"
+    assert facets["track_count"]["confidence"] == "high"
 
 
 def test_cap_applies_after_the_order(album_for):

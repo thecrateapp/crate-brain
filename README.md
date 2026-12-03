@@ -235,21 +235,28 @@ title_norm, first_date, official, profile_json, facets_json, content_hash`), un
 - `editions`: releases oficiales por fecha, como máximo 20. Una fecha parcial cuenta
   como el final de su periodo: `1971` va después de todas las ediciones fechadas de 1971
   y antes de 1972, y `1971-08` después de los días de agosto; sin fecha, al final. La
-  fecha se muestra tal como se publicó. Cada edición lleva sus
-  sellos sin `[no label]` ni `Not On Label`, el código de país de MusicBrainz y el
-  master de Discogs del grupo, solo si enlaza exactamente uno.
-- `track_count` es el de la primera edición oficial; una edición sin lista de pistas
-  da `null`.
+  fecha se muestra tal como se publicó. Entre ediciones con la misma fecha de orden van
+  primero las que tienen lista de pistas, después las que tienen sello, después las del
+  número de pistas y el conjunto de sellos más repetidos entre ellas; el MBID solo hace
+  el orden determinista. Cada edición lleva sus sellos sin `[no label]` ni
+  `Not On Label`, el código de país de MusicBrainz y el master de Discogs del grupo,
+  solo si enlaza exactamente uno.
+- `track_count` es el de la primera edición; una edición sin lista de pistas da `null`.
 - Confianza: alta con géneros y release oficial, media con uno de los dos, baja sin
   ninguno.
 - `facets_json` da fuente y confianza de `genres`, `decade` (primera fecha del grupo;
-  baja sin release oficial), `labels` (los de la primera edición), `editions`,
-  `track_count` y `discogs_master_id`.
+  baja sin release oficial), `labels` (los de la primera edición; media), `editions`,
+  `track_count` (alta) y `discogs_master_id`. Si las ediciones empatadas con la primera
+  siguen sin ponerse de acuerdo (entre las que tienen pistas, o entre las que tienen
+  sello), `track_count` baja a media y `labels` a baja.
 
 Sobre `phase2b/2026-12-03` (solo álbumes, DuckDB a 2 GB y 8 hilos, 2026-12-03): entre
-453 y 571 s, memoria máxima entre 1,88 y 2,34 GB en dos ejecuciones, 4.368.882 álbumes de 4.673.291 grupos (301.563 omitidos por
-`Various Artists` o `[unknown]`). Con géneros, 1.512.722; confianza alta 1.420.644,
-media 2.679.227 y baja 269.011; sin release oficial, 361.089. Parquet de 1,5 GB.
+403 y 571 s y memoria máxima entre 1,88 y 2,34 GB en tres ejecuciones. 4.368.882
+álbumes de 4.673.291 grupos: se omiten 304.409, de ellos 301.563 por `Various Artists`
+o `[unknown]` y el resto por otros artistas comodín. Con géneros, 1.512.722; confianza
+alta 1.420.644, media 2.679.227 y baja 269.011; sin release oficial, 361.089. Por
+empates sin acuerdo, 75.289 `track_count` bajan a media y 47.348 `labels` a baja
+(108.120 álbumes en total). Parquet de 1,5 GB.
 
 ## Pipeline anterior
 
@@ -317,9 +324,12 @@ pasos 8 y 10 pertenece a la vía aparcada.
   (número de `release-group`).
 - La precisión no está medida: `eval/gold_artists.jsonl` está sin verificar.
 - En álbumes, la «primera edición» (su `track_count` y sus sellos) es la oficial con la
-  fecha más temprana, contando una fecha parcial como el final de su periodo. Si varias
-  salen el mismo día, manda el MBID del release, no la edición original; y si la
-  original solo tiene el año, una reedición fechada de ese año va antes que ella.
+  fecha más temprana, contando una fecha parcial como el final de su periodo; si la
+  original solo tiene el año, una reedición fechada de ese año va antes que ella. Entre
+  ediciones del mismo día decide la mayoría, no cuál es la original: `Red` de Taylor
+  Swift toma 22 pistas porque abundan las ediciones de lujo de ese día, y con mayorías
+  empatadas manda el MBID. En esos casos la confianza de la faceta baja, pero el valor
+  puede seguir siendo el de una edición especial.
 
 ## Limitaciones del pipeline anterior
 

@@ -50,6 +50,10 @@ class Edition:
     track_count: int | None
     # In the release's own order, without "[no label]" or "Not On Label" entries.
     labels: tuple[str, ...]
+    # Editions with the same sort date disagree on the track count (among those with
+    # a tracklist) or on the label set (among those with labels).
+    tracks_disputed: bool = False
+    labels_disputed: bool = False
 
 
 @dataclass(frozen=True)
@@ -116,35 +120,57 @@ def _aggregate(db: duckdb.DuckDBPyConnection, root: Path, has_releases: bool) ->
       GROUP BY rg_mbid''')}
     -- A partial date stands for the end of its period: "1971-08" after the days of August
     -- 1971, "1971" after every dated edition of 1971 and before 1972. Undated go last.
-    {partitioned("editions", f'''
-      SELECT rg_mbid, release_mbid, date, country, track_count,
-             row_number() OVER (PARTITION BY rg_mbid
-                                ORDER BY edition_sort_key(date) ASC NULLS LAST,
-                                         release_mbid) AS n
-      FROM (SELECT DISTINCT ON (release_mbid) * FROM mb_release__releases
-            WHERE status = 'Official' AND rg_mbid IS NOT NULL AND release_mbid IS NOT NULL
-              AND hash(rg_mbid) % {{slice}})
-      QUALIFY n <= {MAX_EDITIONS}''')}
+    {partitioned("official_releases", '''
+      SELECT DISTINCT ON (release_mbid) release_mbid, rg_mbid, date, country, track_count,
+             edition_sort_key(date) AS sort_key
+      FROM mb_release__releases
+      WHERE status = 'Official' AND rg_mbid IS NOT NULL AND release_mbid IS NOT NULL
+        AND hash(rg_mbid) % {slice}''')}
     {partitioned("edition_labels", f'''
-      SELECT release_mbid, list(name ORDER BY position) AS labels FROM (
+      SELECT release_mbid, list(name ORDER BY position) AS labels,
+             list_sort(list(name)) AS label_set
+      FROM (
         SELECT l.release_mbid, coalesce(l.label_name, m.name) AS name,
                min((l.filename, l.file_row_number)) AS position
         FROM {labels} l
         LEFT JOIN (SELECT mbid, min(name) AS name FROM mb_label__labels GROUP BY mbid) m
           ON m.mbid = l.label_mbid
-        WHERE l.release_mbid IN (SELECT release_mbid FROM editions)
+        WHERE l.release_mbid IN (SELECT release_mbid FROM official_releases)
           AND l.label_mbid IS DISTINCT FROM '{NO_LABEL_MBID}'
           AND hash(l.release_mbid) % {{slice}}
         GROUP BY 1, 2)
       WHERE name IS NOT NULL AND NOT is_no_label(name)
       GROUP BY release_mbid''')}
+    -- Editions sharing a sort date are tied. Among them, those with a tracklist and then
+    -- those with labels come first, then the most frequent track count and label set;
+    -- the MBID only keeps the order deterministic. A tie whose editions with a tracklist
+    -- (with labels) still disagree is flagged, and lowers that facet's confidence.
+    {partitioned("editions", f'''
+      SELECT *,
+             row_number() OVER (PARTITION BY rg_mbid
+                                ORDER BY sort_key ASC NULLS LAST, has_tracks DESC,
+                                         has_labels DESC, same_tracks DESC, same_labels DESC,
+                                         release_mbid) AS n
+      FROM (
+        SELECT o.*, el.labels, coalesce(o.track_count, 0) > 0 AS has_tracks,
+               el.labels IS NOT NULL AS has_labels,
+               count(*) OVER (PARTITION BY o.rg_mbid, o.sort_key, o.track_count) AS same_tracks,
+               count(*) OVER (PARTITION BY o.rg_mbid, o.sort_key, el.label_set) AS same_labels,
+               coalesce(min(nullif(o.track_count, 0)) OVER tie
+                        <> max(nullif(o.track_count, 0)) OVER tie, FALSE) AS tracks_disputed,
+               coalesce(min(el.label_set) OVER tie <> max(el.label_set) OVER tie,
+                        FALSE) AS labels_disputed
+        FROM official_releases o LEFT JOIN edition_labels el USING (release_mbid)
+        WHERE hash(o.rg_mbid) % {{slice}}
+        WINDOW tie AS (PARTITION BY o.rg_mbid, o.sort_key))
+      QUALIFY n <= {MAX_EDITIONS}''')}
     {partitioned("edition_lists", '''
-      SELECT e.rg_mbid,
-             list(struct_pack(r := e.release_mbid, d := e.date, c := e.country,
-                              t := e.track_count, l := el.labels) ORDER BY e.n) AS editions
-      FROM editions e LEFT JOIN edition_labels el USING (release_mbid)
-      WHERE hash(e.rg_mbid) % {slice}
-      GROUP BY e.rg_mbid''')}
+      SELECT rg_mbid,
+             list(struct_pack(r := release_mbid, d := date, c := country, t := track_count,
+                              l := labels, td := tracks_disputed, ld := labels_disputed)
+                  ORDER BY n) AS editions
+      FROM editions WHERE hash(rg_mbid) % {slice}
+      GROUP BY rg_mbid''')}
     {partitioned("album_rows", f'''
       SELECT g.rg_mbid, g.title, g.primary_type, g.secondary_types, g.first_release_date,
              c.artist_mbid, a.name AS artist_name, t.tags, m.discogs_master_id,
@@ -158,8 +184,8 @@ def _aggregate(db: duckdb.DuckDBPyConnection, root: Path, has_releases: bool) ->
       LEFT JOIN (SELECT * FROM edition_lists WHERE hash(rg_mbid) % {{slice}}) e USING (rg_mbid)
       WHERE c.artist_mbid NOT IN (SELECT mbid FROM placeholders)''')}
     DROP TABLE first_credits; DROP TABLE artist_names; DROP TABLE masters;
-    DROP TABLE tag_lists; DROP TABLE editions; DROP TABLE edition_labels;
-    DROP TABLE edition_lists;
+    DROP TABLE tag_lists; DROP TABLE official_releases; DROP TABLE edition_labels;
+    DROP TABLE editions; DROP TABLE edition_lists;
     """)
 
 
@@ -174,7 +200,8 @@ def _evidence(row: dict) -> AlbumEvidence:
         official=row["official"],
         editions=tuple(
             Edition(release_mbid=e["r"], date=e["d"], country=e["c"], track_count=e["t"],
-                    labels=tuple(e["l"] or ()))
+                    labels=tuple(e["l"] or ()), tracks_disputed=bool(e["td"]),
+                    labels_disputed=bool(e["ld"]))
             for e in row["editions"] or ()))
 
 
@@ -224,11 +251,14 @@ def build_album(ev: AlbumEvidence, taxonomy: Taxonomy) -> tuple[AlbumProfile, di
         facets["editions"] = _entry([RELEASE_SOURCE], "high")
         if master:
             facets["discogs_master_id"] = _entry([GROUP_SOURCE], "high")
+    # Same-date editions that still disagree make the pick a vote: one step lower.
     if first and first.labels:
         # Labels of the first official edition, from MusicBrainz alone.
-        facets["labels"] = _entry([RELEASE_SOURCE], "medium")
-    if track_count is not None:
-        facets["track_count"] = _entry([RELEASE_SOURCE], "high")
+        facets["labels"] = _entry([RELEASE_SOURCE],
+                                  "low" if first.labels_disputed else "medium")
+    if first and track_count is not None:
+        facets["track_count"] = _entry([RELEASE_SOURCE],
+                                       "medium" if first.tracks_disputed else "high")
 
     confidence = "high" if genres and official else "medium" if genres or official else "low"
     profile = AlbumProfile(
