@@ -108,6 +108,19 @@ def test_too_few_artists_is_rejected(canonical, out):
         build(canonical, out, 1_000, [])
 
 
+def test_peak_era_without_its_own_source_is_rejected(canonical, out):
+    path = canonical / "artists.parquet"
+    rows = pq.read_table(path).to_pylist()
+    profile = json.loads(rows[0]["profile_json"])
+    profile["era"] = {"active_decades": ["1990s"], "peak_era": "1990s"}
+    facets = {**json.loads(rows[0]["facets_json"]), "era": {"sources": ["x"], "confidence": "high"}}
+    facets.pop("era.peak", None)
+    rows[0].update(profile_json=json.dumps(profile), facets_json=json.dumps(facets))
+    pq.write_table(pa.Table.from_pylist(rows, schema=pq.read_schema(path)), path)
+    with pytest.raises(CatalogError, match="era.peak"):
+        build(canonical, out, 1, [])
+
+
 def test_facet_without_source_is_rejected(canonical, out):
     path = canonical / "artists.parquet"
     rows = pq.read_table(path).to_pylist()

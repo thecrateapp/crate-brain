@@ -161,10 +161,22 @@ similares por escuchas, si se añaden, irán en un campo distinto de `sonic_peer
 
 Los datos acústicos locales solo se usan con 3 tracks o más y un MBID sin colisión.
 
+- Un mood o rasgo sacado de tags necesita al menos el 5 % de los votos de tags del
+  artista; como máximo 5 rasgos de tags. Las palabras que ya forman parte de un género
+  (`heavy metal`) no cuentan. Si se mezclan rasgos de audio y de tags, la confianza es
+  media.
+- `era.peak_era` lleva su propia entrada de procedencia (`era.peak`) con confianza
+  baja: los `release-group` no indican si un lanzamiento es oficial.
+- Los artistas comodín de MusicBrainz (nombre entre corchetes y marcados como
+  *special purpose artist*) no acumulan evidencia.
+
 ### Taxonomía de tags
 
 `taxonomy.py` clasifica con reglas fijas sobre un vocabulario que reúne los alias
-propios, los géneros que MusicBrainz marca como tales y los estilos de Discogs. En la fase 3 un modelo frontera
+propios, los géneros que MusicBrainz marca como tales y los estilos de Discogs. Los
+estilos que describen una grabación y no un género (`vocal`, `comedy`, `interview`…)
+quedan fuera; las variantes `&`, `and` y `n` se unifican y se muestra la grafía de
+MusicBrainz. En la fase 3 un modelo frontera
 clasifica una vez el vocabulario completo (75.803 tags en la última construcción) en
 género canónico, escena, era, mood, rasgo sonoro o ruido. El resultado se guarda como
 tabla versionada y revisable. Enviar peticiones de pago requiere aprobación expresa.
@@ -208,9 +220,9 @@ procedencia va aparte para no alterar ese esquema.
 | `GET /v1/health` | versión y recuentos del catálogo | 1 |
 | álbumes y tracks | perfiles por `release-group` y recording | 2 |
 
-Resolución por nombre: coincidencia exacta de nombre, después alias, después búsqueda
-FTS5. Con varios candidatos exactos se devuelve el primero solo si tiene al menos diez
-veces más `release-group` que el segundo; en otro caso `status` es `ambiguous`,
+Resolución por nombre: coincidencias exactas de nombre o alias, juntas; solo si no hay
+ninguna, búsqueda FTS5. Con varios candidatos exactos se devuelve el primero solo si
+tiene al menos diez veces más `release-group` que el segundo; en otro caso `status` es `ambiguous`,
 `profile` es `null` y `alternatives` lista candidatos con país, fechas y
 desambiguación. Una coincidencia solo aproximada nunca se devuelve como `found`.
 

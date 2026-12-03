@@ -1,8 +1,10 @@
 """Artist resolution over the read-only catalog.
 
-Order: exact name, exact alias, then full-text search. A full-text match is only
-ever a suggestion. Among several exact matches one wins outright only when it
-has ten times the release groups of the next.
+Exact matches pool primary names and aliases, so that "Bowie" can reach the
+artist who carries it as an alias; only without any exact match is full-text
+search used, and its results are only ever suggestions. Among several exact
+matches one wins outright only when it has ten times the release groups of the
+next.
 """
 from __future__ import annotations
 
@@ -52,12 +54,12 @@ def get_by_id(db: sqlite3.Connection, mbid: str) -> dict | None:
     return _envelope("found", db, rows[0]) if rows else None
 
 
-def _exact(db: sqlite3.Connection, name: str, kind: str) -> list[sqlite3.Row]:
+def _exact(db: sqlite3.Connection, name: str) -> list[sqlite3.Row]:
     return _rows(db, f"""
       SELECT {COLUMNS} FROM artists a
-      WHERE a.mbid IN (SELECT mbid FROM names WHERE name_norm=? AND kind=?)
+      WHERE a.mbid IN (SELECT mbid FROM names WHERE name_norm=?)
       ORDER BY a.rg_count DESC, a.local_priority DESC, a.mbid LIMIT ?
-    """, [name, kind, MAX_ALTERNATIVES + 1])
+    """, [name, MAX_ALTERNATIVES + 1])
 
 
 def _search(db: sqlite3.Connection, name: str) -> list[sqlite3.Row]:
@@ -77,7 +79,7 @@ def _search(db: sqlite3.Connection, name: str) -> list[sqlite3.Row]:
 
 def resolve(db: sqlite3.Connection, query: str) -> dict:
     name = normalize_name(query)
-    matches = _exact(db, name, "name") or _exact(db, name, "alias")
+    matches = _exact(db, name)
     if matches:
         first, others = matches[0], matches[1:]
         if not others or first["rg_count"] >= DOMINANCE * max(others[0]["rg_count"], 1):

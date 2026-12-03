@@ -4,6 +4,7 @@ import pytest
 
 from src.etl.snapshot import SourceError
 from src.merge.evidence import ReleaseGroup, genre_vocabulary, iter_evidence, missing_sources
+from tests.merge.conftest import build_root, sample_tables
 
 
 @pytest.fixture
@@ -55,6 +56,25 @@ def test_vocabulary_has_curated_tags_and_discogs_styles(snapshot_root):
     vocabulary = genre_vocabulary(snapshot_root)
     assert {"rock", "pop", "Blues Rock", "Dub"} <= set(vocabulary)
     assert "noise" not in vocabulary and "Reggae" not in vocabulary
+
+
+def test_placeholder_artists_aggregate_nothing(tmp_path):
+    tables = sample_tables()
+    tables["mb_artist"]["artists"] += [
+        {"mbid": "P", "name": "[dialogue]", "disambiguation": "Special Purpose Artist", "ended": False},
+        {"mbid": "Q", "name": "[bracketed band]", "disambiguation": "a band", "ended": False}]
+    tables["mb_artist"]["tags"] += [
+        {"mbid": mbid, "tag": "rock", "votes": 3, "is_genre": True} for mbid in "PQ"]
+    tables["mb_release_group"]["credits"] += [{"rg_mbid": "rg1", "artist_mbid": mbid} for mbid in "PQ"]
+    root = build_root(tmp_path / "placeholders", tables)
+    found = {e.mbid: e for e in iter_evidence(root, tmp_path / "w.duckdb")}
+    assert (found["P"].release_groups, found["P"].mb_tags, found["P"].rg_tags) == ((), {}, {})
+    assert found["Q"].release_groups and found["Q"].mb_tags == {"rock": 3}
+
+
+def test_musicbrainz_vocabulary_comes_before_discogs(snapshot_root):
+    vocabulary = genre_vocabulary(snapshot_root)
+    assert vocabulary.index("rock") < vocabulary.index("Blues Rock")
 
 
 def test_missing_artist_source_fails(tmp_path):

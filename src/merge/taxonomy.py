@@ -152,6 +152,12 @@ def _decades(raw: str) -> list[str]:
 
 # Words whose genre depends on context: curated vocabularies must not claim them.
 AMBIGUOUS = ("hardcore",)
+# Discogs styles and tags that describe a recording rather than a musical genre.
+NON_GENRES = (
+    "audiobook", "ballad", "comedy", "contemporary", "dialogue", "education", "educational",
+    "interview", "modern", "monolog", "non music", "promotional", "public broadcast",
+    "radioplay", "special effects", "speech", "story", "technical", "therapy", "vocal",
+)
 DISCOGS_GENRES: dict[str, tuple[str, ...]] = {
     "Blues": ("blues",), "Classical": ("classical",), "Electronic": ("electronic",),
     "Funk / Soul": ("funk", "soul"), "Hip Hop": ("hip hop",), "Jazz": ("jazz",),
@@ -160,7 +166,9 @@ DISCOGS_GENRES: dict[str, tuple[str, ...]] = {
 
 
 def _tokens(value: str) -> tuple[str, ...]:
-    return tuple(normalize_text(value).split())
+    """Matching key of a term: ``rock & roll``, ``rock n roll`` and ``rock and roll`` agree."""
+    words = normalize_text(value.replace("&", " and ")).split()
+    return tuple("and" if word == "n" else word for word in words)
 
 
 class Taxonomy:
@@ -172,12 +180,16 @@ class Taxonomy:
         self._scenes = {_tokens(scene): scene for scene in SCENES}
         self._moods = {_tokens(term): mood for mood, terms in MOODS.items() for term in terms}
         self._traits = {_tokens(trait): trait for trait in TRAITS}
-        reserved = {*self._scenes, *self._moods, *self._traits, *map(_tokens, AMBIGUOUS)}
+        self._names: dict[str, str] = {key: key.replace("_", " ") for key in GENRES}
+        reserved = {*self._scenes, *self._moods, *self._traits,
+                    *map(_tokens, (*AMBIGUOUS, *NON_GENRES))}
         for genre in extra_genres:
             key = _tokens(genre)
             if not key or key in reserved or all(token.isdigit() for token in key):
                 continue
-            self._genres.setdefault(key, "_".join(key))
+            canonical_id = self._genres.setdefault(key, "_".join(key))
+            # The first spelling given wins and is kept for display.
+            self._names.setdefault(canonical_id, " ".join(genre.casefold().split()))
         self._longest = max(map(len, (*self._genres, *reserved)))
         self._cache: dict[tuple[str, tuple[str, ...]], GenreTagAnalysis] = {}
 
@@ -215,7 +227,7 @@ class Taxonomy:
             occupied.update(span)
             exact = size == len(tokens)
             found.setdefault(canonical_id, GenreMatch(
-                canonical_id=canonical_id, name=canonical_id.replace("_", " "),
+                canonical_id=canonical_id, name=self._names[canonical_id],
                 confidence=0.99 if exact else 0.94, status="exact" if exact else "alias"))
         matches = list(found.values())
         years = _decades(raw)
@@ -223,9 +235,12 @@ class Taxonomy:
             matches = _resolve_hardcore(text, context_tags, bool(years))
 
         present = {gram for _, _, gram in grams}
+        # "heavy metal" names a genre; it does not also assert a "heavy" trait.
+        free = {gram for start, size, gram in grams
+                if not occupied.intersection(range(start, start + size))}
         scenes = [name for key, name in self._scenes.items() if key in present]
-        moods = list(dict.fromkeys(name for key, name in self._moods.items() if key in present))
-        traits = [name for key, name in self._traits.items() if key in present]
+        moods = list(dict.fromkeys(name for key, name in self._moods.items() if key in free))
+        traits = [name for key, name in self._traits.items() if key in free]
         ambiguous = any(match.confidence <= 0.5 for match in matches)
         populated = bool(matches or years or scenes or moods or traits)
         status = "unmapped" if not populated else "ambiguous" if ambiguous else "mapped"

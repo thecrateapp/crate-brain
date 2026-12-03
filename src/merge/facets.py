@@ -26,6 +26,9 @@ MAX_PEERS = 5
 AUDIO_MOODS = {"sad": "melancholic", "dark": "dark", "happy": "upbeat", "party": "energetic",
                "relaxed": "relaxed", "aggressive": "aggressive"}
 MOOD_THRESHOLD = 0.5
+# A tag-derived mood or trait needs this share of all the artist's tag votes.
+TAG_SHARE = 0.05
+MAX_TAG_TRAITS = 5
 ORIGINAL_TYPES = {"Album", "Single", "EP"}
 DERIVED_TYPES = {"Compilation", "Live", "Remix", "DJ-mix"}
 EARLIEST_RECORDING = 1860
@@ -150,20 +153,21 @@ def _genres(ev: ArtistEvidence, taxonomy: Taxonomy) -> tuple[list[str], dict | N
     return genres, _entry(sources, confidence)
 
 
-def _tag_facet(ev: ArtistEvidence, taxonomy: Taxonomy, attribute: str) -> tuple[list[str], list[str]]:
+def _tag_facet(ev: ArtistEvidence, taxonomy: Taxonomy, attribute: str,
+               min_share: float = 0.0, limit: int | None = None) -> tuple[list[str], list[str]]:
     """Values of one tag facet ordered by votes, and the sources that supplied them."""
     votes: Counter[str] = Counter()
-    sources = []
+    suppliers: dict[str, set[str]] = {}
     for source, tags in (("mb_artist", ev.mb_tags), ("mb_release_group", ev.rg_tags)):
-        supplied = False
         for tag, count in tags.items():
             for value in getattr(taxonomy.analyze(tag), attribute):
                 votes[value] += count
-                supplied = True
-        if supplied:
-            sources.append(SOURCE_NAMES[source])
+                suppliers.setdefault(value, set()).add(source)
+    total = sum(ev.mb_tags.values()) + sum(ev.rg_tags.values())
     ordered = sorted(votes.items(), key=lambda item: (-item[1], item[0]))
-    return [value for value, _ in ordered], sources
+    values = [value for value, count in ordered if count >= min_share * total][:limit]
+    used = {source for value in values for source in suppliers[value]}
+    return values, [SOURCE_NAMES[s] for s in ("mb_artist", "mb_release_group") if s in used]
 
 
 def _entry(sources: list[str], confidence: str) -> dict:
@@ -184,6 +188,9 @@ def build_profile(ev: ArtistEvidence, taxonomy: Taxonomy,
     if era.active_decades:
         source = "mb_release_group" if _release_years(ev, today) else "mb_artist"
         facets["era"] = _entry([SOURCE_NAMES[source]], "high")
+    if era.peak_era:
+        # Release groups carry no official/bootleg status, so reissues can move the peak.
+        facets["era.peak"] = _entry([SOURCE_NAMES["mb_release_group"]], "low")
 
     genres, genre_entry = _genres(ev, taxonomy)
     if genre_entry:
@@ -203,8 +210,7 @@ def build_profile(ev: ArtistEvidence, taxonomy: Taxonomy,
     if moods:
         facets["mood"] = _entry(["local_audio"], "high")
     else:
-        moods, mood_sources = _tag_facet(ev, taxonomy, "moods")
-        moods = moods[:MAX_MOODS]
+        moods, mood_sources = _tag_facet(ev, taxonomy, "moods", TAG_SHARE, MAX_MOODS)
         if moods:
             facets["mood"] = _entry(mood_sources, "low")
 
@@ -213,12 +219,16 @@ def build_profile(ev: ArtistEvidence, taxonomy: Taxonomy,
     if rhythm.tempo_profile or rhythm.feel:
         facets["rhythm"] = _entry(["local_audio"], "high")
 
-    tag_traits, trait_sources = _tag_facet(ev, taxonomy, "sonic_traits")
+    tag_traits, trait_sources = _tag_facet(ev, taxonomy, "sonic_traits", TAG_SHARE, MAX_TAG_TRAITS)
     audio_traits = list(audio.sonic_traits) if audio else []
     traits = list(dict.fromkeys(audio_traits + tag_traits))
     if traits:
-        facets["sonic_traits"] = (_entry(["local_audio", *trait_sources], "high") if audio_traits
-                                  else _entry(trait_sources, "low"))
+        if not audio_traits:
+            facets["sonic_traits"] = _entry(trait_sources, "low")
+        elif len(traits) > len(audio_traits):
+            facets["sonic_traits"] = _entry(["local_audio", *trait_sources], "medium")
+        else:
+            facets["sonic_traits"] = _entry(["local_audio"], "high")
 
     peers = list(audio.sonic_peers)[:MAX_PEERS] if audio else []
     if peers:

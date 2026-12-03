@@ -54,6 +54,25 @@ def test_discogs_top_level_genres():
     assert taxonomy.discogs_genre("Folk, World, & Country") == []
 
 
+@pytest.mark.parametrize("tag", ["heavy metal", "psychedelic rock", "dark ambient"])
+def test_words_consumed_by_a_genre_are_not_moods_or_traits(tag):
+    analysis = Taxonomy().analyze(tag)
+    assert analysis.genres and analysis.moods == [] and analysis.sonic_traits == []
+
+
+@pytest.mark.parametrize("style", ["Vocal", "Ballad", "Modern", "Comedy", "Interview", "Non-Music"])
+def test_non_musical_styles_are_not_genres(style):
+    assert Taxonomy([style]).analyze(style).genres == []
+
+
+def test_spelling_variants_share_one_genre():
+    taxonomy = Taxonomy(["rock and roll", "Rock & Roll", "J-Pop", "contemporary r&b"])
+    assert names(taxonomy.analyze("Rock & Roll")) == names(taxonomy.analyze("rock n roll")) == [
+        "rock and roll"]
+    assert names(taxonomy.analyze("j pop")) == ["j-pop"]
+    assert names(taxonomy.analyze("Contemporary R and B")) == ["contemporary r&b"]
+
+
 def test_module_functions_keep_working():
     assert names(analyze_tag("synthpop")) == ["synth pop"]
     assert unique_genres(["Screamo, Emo"]) == ["screamo", "emo"]

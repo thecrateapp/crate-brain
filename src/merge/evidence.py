@@ -25,7 +25,8 @@ REQUIRED = extract_mb_artists.SOURCE
 SOURCES = {module.SOURCE: module.SCHEMAS for module in (
     extract_mb_artists, extract_mb_release_groups, extract_discogs_artists,
     extract_discogs_masters, extract_local_library)}
-# "Various Artists" and "[unknown]" are placeholders, not artists.
+# "Various Artists" and "[unknown]" are placeholders, not artists; MusicBrainz's
+# other bracketed "special purpose" entries are recognised from the dump.
 SPECIAL_MBIDS = ("89ad4ac3-39f7-470e-963a-56509c546377", "125ec42a-7229-4250-afc5-e057484327fe")
 SPECIAL_DISCOGS = (194, 355)
 MIN_AUDIO_TRACKS = 3
@@ -99,11 +100,13 @@ def genre_vocabulary(root: Path) -> list[str]:
     db = duckdb.connect()
     try:
         _register(db, root)
+        # MusicBrainz terms come first: their spelling is the one displayed.
         rows = db.execute("""
-          SELECT tag FROM mb_artist__tags WHERE is_genre
-          UNION SELECT tag FROM mb_release_group__tags WHERE is_genre
-          UNION SELECT value FROM discogs_master__styles WHERE kind='style'
-          ORDER BY 1
+          SELECT term FROM (
+            SELECT tag AS term, 0 AS origin FROM mb_artist__tags WHERE is_genre
+            UNION ALL SELECT tag, 0 FROM mb_release_group__tags WHERE is_genre
+            UNION ALL SELECT value, 1 FROM discogs_master__styles WHERE kind='style')
+          GROUP BY term ORDER BY min(origin), term
         """).fetchall()
         return [row[0] for row in rows]
     finally:
@@ -111,9 +114,14 @@ def genre_vocabulary(root: Path) -> list[str]:
 
 
 def _aggregate(db: duckdb.DuckDBPyConnection) -> None:
-    special = ",".join(f"'{mbid}'" for mbid in SPECIAL_MBIDS)
+    fixed = ",".join(f"('{mbid}')" for mbid in SPECIAL_MBIDS)
+    special = "SELECT mbid FROM placeholders"
     special_ids = ",".join(map(str, SPECIAL_DISCOGS))
     statements = f"""
+    CREATE TABLE placeholders AS
+      SELECT mbid FROM (VALUES {fixed}) AS known(mbid)
+      UNION SELECT mbid FROM mb_artist__artists
+      WHERE name LIKE '[%]' AND lower(disambiguation) LIKE '%special purpose%';
     CREATE TABLE local_artists AS
       SELECT mbid, arg_min(name, local_id) AS name, arg_min(country, local_id) AS country,
              arg_min(area, local_id) AS area

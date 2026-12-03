@@ -42,7 +42,7 @@ DEFAULT_CONTROLS = (Control("b071f9fa-14b0-4217-8e97-eb41da73f598", "United King
 def _non_empty_facets(profile: dict) -> set[str]:
     values = {
         "origin.country": profile["origin"]["country"], "origin.city": profile["origin"]["city"],
-        "era": profile["era"]["active_decades"] or profile["era"]["peak_era"],
+        "era": profile["era"]["active_decades"], "era.peak": profile["era"]["peak_era"],
         "genres": profile["genres"], "scene": profile["scene"], "mood": profile["mood"],
         "rhythm": profile["rhythm"]["tempo_profile"] or profile["rhythm"]["feel"],
         "sonic_traits": profile["sonic_traits"], "sonic_peers": profile["sonic_peers"]}

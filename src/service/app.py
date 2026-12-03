@@ -75,7 +75,7 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
             version = _meta(db)["catalog_version"]
             taxonomy = taxonomies.get(version)
             if taxonomy is None:
-                terms = [row[0] for row in db.execute("SELECT term FROM vocabulary")]
+                terms = [row[0] for row in db.execute("SELECT term FROM vocabulary ORDER BY rowid")]
                 taxonomy = Taxonomy(terms)
                 taxonomies.clear()
                 taxonomies[version] = taxonomy

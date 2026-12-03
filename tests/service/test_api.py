@@ -17,13 +17,16 @@ def uid(number: int) -> str:
     return f"{number:08d}-0000-4000-8000-abcdefabcdef"
 
 
-MBID, NIRVANA_SMALL, GHOST_A, GHOST_B, ALIASED, STONES, PUNCT = (uid(n) for n in range(1, 8))
+(MBID, NIRVANA_SMALL, GHOST_A, GHOST_B, ALIASED, STONES, PUNCT, FRANK, OTHER_ZAPPA, PINK_BAND,
+ PINK_SINGER) = (uid(n) for n in range(1, 12))
 
 
 def catalog_tables():
     artists = [(MBID, "Nirvana", 120), (NIRVANA_SMALL, "Nirvana", 12), (GHOST_A, "Ghost", 50),
                (GHOST_B, "Ghost", 20), (ALIASED, "Official Name", 1),
-               (STONES, "The Rolling Stones", 3), (PUNCT, "!!!", 2)]
+               (STONES, "The Rolling Stones", 3), (PUNCT, "!!!", 2),
+               (FRANK, "Frank Zappa", 60), (OTHER_ZAPPA, "Zappa", 1),
+               (PINK_BAND, "Pink", 20), (PINK_SINGER, "P!nk", 40)]
     groups, credits = [], []
     for mbid, _, count in artists:
         for number in range(count):
@@ -35,10 +38,13 @@ def catalog_tables():
         "mb_artist": {
             "artists": [{"mbid": mbid, "name": name, "country": "US", "ended": False}
                         for mbid, name, _ in artists],
-            "aliases": [{"mbid": ALIASED, "alias": "Nickname"}],
-            "tags": [{"mbid": MBID, "tag": "grunge", "votes": 9, "is_genre": True}],
+            "aliases": [{"mbid": ALIASED, "alias": "Nickname"},
+                        {"mbid": FRANK, "alias": "Zappa"}, {"mbid": PINK_SINGER, "alias": "Pink"}],
+            "tags": [{"mbid": MBID, "tag": "grunge", "votes": 9, "is_genre": True},
+                     {"mbid": MBID, "tag": "rock and roll", "votes": 1, "is_genre": True}],
         },
         "mb_release_group": {"release_groups": groups, "credits": credits},
+        "discogs_master": {"styles": [{"master_id": 1, "value": "Rock & Roll", "kind": "style"}]},
     }
 
 
@@ -137,8 +143,25 @@ def test_new_catalog_is_picked_up_without_restart(client, tmp_path, out):
     assert client.get("/v1/health").json()["catalog_version"] == "first"
     publish(tmp_path / "second", out)
     health = client.get("/v1/health").json()
-    assert health["catalog_version"] == "second" and health["artists"] == 7
-    assert health["with_genres"] == 1 and "discogs_master" in health["missing_sources"]
+    assert health["catalog_version"] == "second" and health["artists"] == 11
+    assert health["with_genres"] == 1 and "discogs_artist" in health["missing_sources"]
+
+
+def test_prolific_alias_holder_beats_obscure_namesake(client):
+    body = search(client, "Zappa")
+    assert body["status"] == "found" and body["meta"]["id"] == FRANK
+    assert [a["id"] for a in body["alternatives"]] == [OTHER_ZAPPA]
+
+
+def test_name_and_alias_holders_of_similar_weight_are_ambiguous(client):
+    body = search(client, "Pink")
+    assert body["status"] == "ambiguous"
+    assert [a["id"] for a in body["alternatives"]] == [PINK_SINGER, PINK_BAND]
+
+
+def test_tag_spelling_variants_use_the_musicbrainz_name(client):
+    body = client.get("/v1/tags/normalize", params={"q": "rock n roll"}).json()
+    assert [g["name"] for g in body["genres"]] == ["rock and roll"]
 
 
 def test_tag_normalize(client):

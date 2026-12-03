@@ -122,6 +122,33 @@ def test_tag_mood_when_audio_has_none():
     assert profile.mood == ["relaxed"] and facets["mood"]["confidence"] == "low"
 
 
+def test_stray_votes_do_not_make_a_mood_or_trait():
+    profile, facets = build(mb_tags={"rock": 100}, rg_tags={"acoustic": 2, "relaxed": 2})
+    assert profile.sonic_traits == [] and profile.mood == []
+    assert "sonic_traits" not in facets and "mood" not in facets
+
+
+def test_only_vote_for_an_artist_still_counts():
+    assert build(mb_tags={"acoustic": 1})[0].sonic_traits == ["acoustic"]
+
+
+def test_tag_traits_are_capped():
+    tags = ["acoustic", "distorted", "instrumental", "lo-fi", "minimalist", "orchestral"]
+    assert len(build(mb_tags={tag: 1 for tag in tags})[0].sonic_traits) == 5
+
+
+def test_trait_confidence_reflects_its_weakest_source():
+    pure = build(audio=audio(sonic_traits=("Danceable",)))[1]["sonic_traits"]
+    mixed = build(audio=audio(sonic_traits=("Danceable",)), mb_tags={"lo-fi": 3})[1]["sonic_traits"]
+    assert (pure["confidence"], mixed["confidence"]) == ("high", "medium")
+
+
+def test_peak_era_carries_its_own_low_confidence():
+    _, facets = build(release_groups=(album("1971"), album("1972"), album("1973")))
+    assert facets["era"]["confidence"] == "high"
+    assert facets["era.peak"] == {"sources": ["musicbrainz_release_group"], "confidence": "low"}
+
+
 def test_local_only_country_source():
     _, facets = build(country_code="ES", from_local_only=True)
     assert facets["origin.country"] == {"sources": ["local_library"], "confidence": "medium"}
@@ -136,7 +163,8 @@ def test_no_evidence_gives_empty_profile():
 def non_empty_facet_keys(profile: ArtistProfile) -> set[str]:
     values = {
         "origin.country": profile.origin.country, "origin.city": profile.origin.city,
-        "era": profile.era.active_decades, "genres": profile.genres, "scene": profile.scene,
+        "era": profile.era.active_decades, "era.peak": profile.era.peak_era,
+        "genres": profile.genres, "scene": profile.scene,
         "mood": profile.mood, "rhythm": profile.rhythm.tempo_profile or profile.rhythm.feel,
         "sonic_traits": profile.sonic_traits, "sonic_peers": profile.sonic_peers}
     return {key for key, value in values.items() if value}
