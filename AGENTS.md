@@ -62,9 +62,14 @@ lances entrenamientos salvo que se pida.
 - En solistas, `life-span` de MusicBrainz es nacimiento y muerte, no carrera.
 - Los perfiles cumplen exactamente `ArtistProfile`, `AlbumProfile` y `TrackProfile`
   (`src/dataset/schema.py`). Cambiar esos contratos requiere aprobación.
-- Solo se publican las escenas de `src/merge/scenes.toml` con `reviewed = true`; no
+- De `src/merge/scenes.toml` solo se publican las escenas con `reviewed = true`; no
   marques ninguna sin revisión del usuario. Las descartadas se quedan con
-  `reviewed = false`.
+  `reviewed = false`. Aparte, los nueve nombres fijos de `SCENES`
+  (`src/merge/taxonomy.py`) se publican desde tags y P135 sin pasar revisión:
+  `madchester`, `detroit techno`, `seattle grunge`, `east bay punk`,
+  `bristol trip hop`, `motown`, `riot grrrl`, `new york punk` y `c86`. Seis de ellos
+  son además entradas sin revisar de `scenes.toml` (todos salvo `madchester`, `motown`
+  y `riot grrrl`); su regla de lugar, época y sonido no se aplica hasta revisarlas.
 
 ### Servicios externos, secretos y publicación
 
