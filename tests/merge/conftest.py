@@ -4,12 +4,19 @@ from __future__ import annotations
 import pytest
 
 from src.etl import (extract_discogs_artists, extract_discogs_masters, extract_local_library,
-                     extract_mb_artists, extract_mb_release_groups)
+                     extract_mb_artists, extract_mb_release_groups, extract_wikidata)
 from src.etl.snapshot import SnapshotWriter
 
 SOURCES = {module.SOURCE: module.SCHEMAS for module in (
     extract_mb_artists, extract_mb_release_groups, extract_discogs_artists,
     extract_discogs_masters, extract_local_library)}
+SOURCES[extract_wikidata.ARTIST_SOURCE] = extract_wikidata.ARTIST_SCHEMAS
+SOURCES[extract_wikidata.TERM_SOURCE] = extract_wikidata.TERM_SCHEMAS
+
+
+def _wd_claim(qid, prop, target, ordinal=0, preferred=False):
+    return {"qid": qid, "property": prop, "target": target, "ordinal": ordinal,
+            "preferred": preferred}
 
 
 def write_source(root, source, tables):
@@ -59,6 +66,17 @@ def sample_tables() -> dict[str, dict[str, list[dict]]]:
                        {"master_id": 13, "value": "Reggae", "kind": "genre"},
                        {"master_id": 14, "value": "Noise", "kind": "style"}],
         },
+        "wikidata_artist": {
+            # Q1 matches A one to one; B has two items and Q4 names two artists.
+            "artists": [{"qid": qid, "mbid": mbid} for qid, mbid in
+                        (("Q1", "a"), ("Q2", "b"), ("Q3", "b"), ("Q4", "c"), ("Q4", "d"))],
+            "claims": [_wd_claim("Q1", "P136", "Q10", 0), _wd_claim("Q1", "P136", "Q11", 1, True),
+                       _wd_claim("Q1", "P495", "Q20"), _wd_claim("Q2", "P136", "Q10"),
+                       _wd_claim("Q3", "P136", "Q11"), _wd_claim("Q4", "P136", "Q10")],
+        },
+        "wikidata_term": {"terms": [
+            {"qid": "Q10", "label": "rock music"}, {"qid": "Q11", "label": "Blues"},
+            {"qid": "Q20", "label": "United Kingdom", "iso": "GB"}]},
         "local_library": {
             "artists": [{"local_id": 1, "name": "Local A", "mbid": "A"},
                         {"local_id": 2, "name": "Local Only", "mbid": "LOCAL", "country": "ES",

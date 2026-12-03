@@ -44,6 +44,7 @@ def _non_empty_facets(profile: dict) -> set[str]:
         "origin.country": profile["origin"]["country"], "origin.city": profile["origin"]["city"],
         "era": profile["era"]["active_decades"], "era.peak": profile["era"]["peak_era"],
         "genres": profile["genres"], "scene": profile["scene"], "mood": profile["mood"],
+        "labels": profile["labels"], "language": profile["language"],
         "rhythm": profile["rhythm"]["tempo_profile"] or profile["rhythm"]["feel"],
         "sonic_traits": profile["sonic_traits"], "sonic_peers": profile["sonic_peers"]}
     return {facet for facet, value in values.items() if value}

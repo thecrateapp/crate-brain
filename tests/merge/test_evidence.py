@@ -3,7 +3,8 @@ from __future__ import annotations
 import pytest
 
 from src.etl.snapshot import SourceError
-from src.merge.evidence import ReleaseGroup, genre_vocabulary, iter_evidence, missing_sources
+from src.merge.evidence import (ReleaseGroup, WikidataClaim, genre_vocabulary, iter_evidence,
+                                missing_sources)
 from tests.merge.conftest import build_root, sample_tables
 
 
@@ -75,6 +76,13 @@ def test_placeholder_artists_aggregate_nothing(tmp_path):
 def test_musicbrainz_vocabulary_comes_before_discogs(snapshot_root):
     vocabulary = genre_vocabulary(snapshot_root)
     assert vocabulary.index("rock") < vocabulary.index("Blues Rock")
+
+
+def test_wikidata_claims_join_one_to_one_preferred_first(ev):
+    assert ev["A"].wikidata == {
+        "P136": (WikidataClaim("Blues", None, True), WikidataClaim("rock music", None, False)),
+        "P495": (WikidataClaim("United Kingdom", "GB", False),)}
+    assert ev["B"].wikidata == ev["C"].wikidata == ev["D"].wikidata == {}
 
 
 def test_missing_artist_source_fails(tmp_path):

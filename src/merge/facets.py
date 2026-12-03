@@ -15,9 +15,13 @@ from src.dataset.schema import ArtistProfile, Era, Origin, Rhythm
 from src.merge.evidence import ArtistEvidence
 from src.merge.taxonomy import Taxonomy
 
-GENRE_WEIGHTS = {"mb_artist": 1.0, "mb_release_group": 0.8, "discogs": 0.8}
+GENRE_WEIGHTS = {"mb_artist": 1.0, "mb_release_group": 0.8, "discogs": 0.8, "wikidata": 0.6}
 SOURCE_NAMES = {"mb_artist": "musicbrainz_artist",
-                "mb_release_group": "musicbrainz_release_group", "discogs": "discogs"}
+                "mb_release_group": "musicbrainz_release_group", "discogs": "discogs",
+                "wikidata": "wikidata"}
+GENRE, MOVEMENT, RECORD_LABEL, ORIGIN_COUNTRY, LANGUAGE = "P136", "P135", "P264", "P495", "P1412"
+MAX_LABELS = 5
+NO_LABEL = "[no label]"
 GENRE_THRESHOLD = 0.15
 MIN_GENRE_CONFIDENCE = 0.7
 MAX_GENRES = 5
@@ -54,7 +58,17 @@ def origin_of(ev: ArtistEvidence) -> Origin:
     city = (ev.begin_area_name or "").strip() or None
     if city and (city.casefold() in NOT_CITIES or (ev.area_iso and city == ev.area_name)):
         city = None
-    return Origin(city=city, country=country_name(ev.country_code, ev.area_iso))
+    return Origin(city=city,
+                  country=country_name(ev.country_code, ev.area_iso) or _wikidata_country(ev))
+
+
+def _wikidata_country(ev: ArtistEvidence) -> str | None:
+    names = (country_name(claim.iso) for claim in ev.wikidata.get(ORIGIN_COUNTRY, ()))
+    return next((name for name in names if name), None)
+
+
+def _wikidata_labels(ev: ArtistEvidence, prop: str) -> list[str]:
+    return list(dict.fromkeys(claim.label for claim in ev.wikidata.get(prop, ())))
 
 
 def _year(value: str | None) -> int | None:
@@ -141,7 +155,8 @@ def _discogs_votes(ev: ArtistEvidence, taxonomy: Taxonomy) -> dict[str, int]:
 
 def _genres(ev: ArtistEvidence, taxonomy: Taxonomy) -> tuple[list[str], dict | None]:
     votes = _genre_votes({"mb_artist": ev.mb_tags, "mb_release_group": ev.rg_tags,
-                          "discogs": _discogs_votes(ev, taxonomy)}, taxonomy)
+                          "discogs": _discogs_votes(ev, taxonomy),
+                          "wikidata": dict.fromkeys(_wikidata_labels(ev, GENRE), 1)}, taxonomy)
     scored = _score(votes)
     if not scored:
         return [], None
@@ -179,8 +194,12 @@ def build_profile(ev: ArtistEvidence, taxonomy: Taxonomy,
     facets: dict[str, dict] = {}
     origin = origin_of(ev)
     if origin.country:
-        facets["origin.country"] = (_entry(["local_library"], "medium") if ev.from_local_only
-                                    else _entry(["musicbrainz"], "high"))
+        if country_name(ev.country_code, ev.area_iso) is None:
+            facets["origin.country"] = _entry(["wikidata"], "medium")
+        elif ev.from_local_only:
+            facets["origin.country"] = _entry(["local_library"], "medium")
+        else:
+            facets["origin.country"] = _entry(["musicbrainz"], "high")
     if origin.city:
         facets["origin.city"] = _entry(["musicbrainz"], "medium")
 
@@ -197,8 +216,22 @@ def build_profile(ev: ArtistEvidence, taxonomy: Taxonomy,
         facets["genres"] = genre_entry
 
     scenes, scene_sources = _tag_facet(ev, taxonomy, "scenes")
+    movements = [label.casefold() for label in _wikidata_labels(ev, MOVEMENT)]
+    if movements:
+        scenes = list(dict.fromkeys(scenes + movements))
+        scene_sources = [*scene_sources, "wikidata"]
     if scenes:
         facets["scene"] = _entry(scene_sources, "medium")
+
+    # Provisional until phase 2 derives labels from the releases themselves.
+    record_labels = [name for name in _wikidata_labels(ev, RECORD_LABEL)
+                     if name.casefold() != NO_LABEL][:MAX_LABELS]
+    if record_labels:
+        facets["labels"] = _entry(["wikidata"], "low")
+
+    languages = _wikidata_labels(ev, LANGUAGE)
+    if languages:
+        facets["language"] = _entry(["wikidata"], "medium" if len(languages) == 1 else "low")
 
     audio = ev.audio
     moods: list[str] = []
@@ -235,6 +268,7 @@ def build_profile(ev: ArtistEvidence, taxonomy: Taxonomy,
         facets["sonic_peers"] = _entry(["local_audio"], "high")
 
     profile = ArtistProfile(
-        artist=ev.name, origin=origin, era=era, genres=genres, scene=scenes, labels=[],
-        language=None, mood=moods, rhythm=rhythm, sonic_traits=traits, sonic_peers=peers)
+        artist=ev.name, origin=origin, era=era, genres=genres, scene=scenes,
+        labels=record_labels, language=languages[0] if languages else None, mood=moods,
+        rhythm=rhythm, sonic_traits=traits, sonic_peers=peers)
     return profile, facets

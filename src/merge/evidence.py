@@ -11,20 +11,22 @@ single Discogs artist pointing at it.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
 
 import duckdb
 
 from src.etl import (extract_discogs_artists, extract_discogs_masters, extract_local_library,
-                     extract_mb_artists, extract_mb_release_groups)
+                     extract_mb_artists, extract_mb_release_groups, extract_wikidata)
 from src.etl.snapshot import SourceError, part_paths, read_manifest
 
 REQUIRED = extract_mb_artists.SOURCE
 SOURCES = {module.SOURCE: module.SCHEMAS for module in (
     extract_mb_artists, extract_mb_release_groups, extract_discogs_artists,
     extract_discogs_masters, extract_local_library)}
+SOURCES[extract_wikidata.ARTIST_SOURCE] = extract_wikidata.ARTIST_SCHEMAS
+SOURCES[extract_wikidata.TERM_SOURCE] = extract_wikidata.TERM_SCHEMAS
 # "Various Artists" and "[unknown]" are placeholders, not artists; MusicBrainz's
 # other bracketed "special purpose" entries are recognised from the dump.
 SPECIAL_MBIDS = ("89ad4ac3-39f7-470e-963a-56509c546377", "125ec42a-7229-4250-afc5-e057484327fe")
@@ -51,6 +53,13 @@ class LocalAudio:
 
 
 @dataclass(frozen=True)
+class WikidataClaim:
+    label: str
+    iso: str | None
+    preferred: bool
+
+
+@dataclass(frozen=True)
 class ArtistEvidence:
     mbid: str
     name: str
@@ -72,6 +81,8 @@ class ArtistEvidence:
     audio: LocalAudio | None
     local_priority: bool
     from_local_only: bool
+    # Claims by property, preferred rank first and then in statement order.
+    wikidata: dict[str, tuple[WikidataClaim, ...]] = field(default_factory=dict)
 
 
 def _completed(root: Path, source: str) -> bool:
@@ -204,6 +215,25 @@ def _aggregate(db: duckdb.DuckDBPyConnection) -> None:
         JOIN discogs_master__styles s USING (master_id)
         GROUP BY 1, 2, 3)
       GROUP BY mbid;
+    CREATE TABLE wikidata_items AS
+      SELECT DISTINCT qid, lower(mbid) AS mbid FROM wikidata_artist__artists;
+    -- Only one-to-one matches: an item naming several artists, or an artist
+    -- claimed by several items, cannot be attributed.
+    CREATE TABLE wikidata_matches AS
+      SELECT qid, mbid FROM wikidata_items
+      WHERE qid IN (SELECT qid FROM wikidata_items GROUP BY qid HAVING count(*) = 1)
+        AND mbid IN (SELECT mbid FROM wikidata_items GROUP BY mbid HAVING count(*) = 1);
+    CREATE TABLE wikidata_lists AS
+      SELECT a.mbid,
+             list(struct_pack(prop := c.property, label := t.label, iso := t.iso,
+                              preferred := c.preferred)
+                  ORDER BY c.property, c.preferred DESC, c.ordinal) AS wikidata
+      FROM wikidata_matches m
+      JOIN artists a ON lower(a.mbid) = m.mbid
+      JOIN wikidata_artist__claims c ON c.qid = m.qid
+      JOIN wikidata_term__terms t ON t.qid = c.target
+      WHERE a.mbid NOT IN ({special})
+      GROUP BY a.mbid;
     CREATE TABLE audio AS
       SELECT * FROM local_library__audio
       WHERE mbid IS NOT NULL AND track_count >= {MIN_AUDIO_TRACKS} AND NOT mbid_collision
@@ -216,8 +246,9 @@ _FINAL = """
 SELECT a.*, al.aliases, mt.mb_tags, rt.rg_tags, st.discogs_styles, st.discogs_genres,
        rg.release_groups, au.mbid IS NOT NULL AS has_audio, au.tempo_profile,
        au.mood_scores_json, au.rhythm_feel, au.sonic_traits, au.sonic_peers,
-       la.mbid IS NOT NULL AS local_priority
+       la.mbid IS NOT NULL AS local_priority, wd.wikidata
 FROM artists a
+LEFT JOIN wikidata_lists wd USING (mbid)
 LEFT JOIN alias_lists al USING (mbid)
 LEFT JOIN mb_tag_lists mt USING (mbid)
 LEFT JOIN rg_tag_lists rt USING (mbid)
@@ -230,6 +261,14 @@ LEFT JOIN local_artists la USING (mbid)
 
 def _counts(pairs: list[dict] | None) -> dict[str, int]:
     return {pair["k"]: int(pair["v"]) for pair in pairs or []}
+
+
+def _claims(rows: list[dict] | None) -> dict[str, tuple[WikidataClaim, ...]]:
+    claims: dict[str, list[WikidataClaim]] = {}
+    for row in rows or []:
+        claims.setdefault(row["prop"], []).append(
+            WikidataClaim(row["label"], row["iso"], bool(row["preferred"])))
+    return {prop: tuple(values) for prop, values in claims.items()}
 
 
 def _evidence(row: dict) -> ArtistEvidence:
@@ -255,7 +294,7 @@ def _evidence(row: dict) -> ArtistEvidence:
             ReleaseGroup(group["p"], tuple(group["s"] or ()), group["d"])
             for group in row["release_groups"] or ()),
         audio=audio, local_priority=bool(row["local_priority"]),
-        from_local_only=bool(row["from_local_only"]))
+        from_local_only=bool(row["from_local_only"]), wikidata=_claims(row["wikidata"]))
 
 
 def iter_evidence(root: Path, work_db: Path, batch_size: int = 5_000) -> Iterator[ArtistEvidence]:

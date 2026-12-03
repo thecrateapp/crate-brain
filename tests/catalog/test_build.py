@@ -121,6 +121,18 @@ def test_peak_era_without_its_own_source_is_rejected(canonical, out):
         build(canonical, out, 1, [])
 
 
+@pytest.mark.parametrize("field,value", [("labels", ["Decca"]), ("language", "English")])
+def test_new_facets_without_source_are_rejected(canonical, out, field, value):
+    path = canonical / "artists.parquet"
+    rows = pq.read_table(path).to_pylist()
+    profile = json.loads(rows[0]["profile_json"])
+    profile[field] = value
+    rows[0]["profile_json"] = json.dumps(profile)
+    pq.write_table(pa.Table.from_pylist(rows, schema=pq.read_schema(path)), path)
+    with pytest.raises(CatalogError, match=field):
+        build(canonical, out, 1, [])
+
+
 def test_facet_without_source_is_rejected(canonical, out):
     path = canonical / "artists.parquet"
     rows = pq.read_table(path).to_pylist()

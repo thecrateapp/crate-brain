@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from src.dataset.schema import ArtistProfile, Era
-from src.merge.evidence import ArtistEvidence, LocalAudio, ReleaseGroup
+from src.merge.evidence import ArtistEvidence, LocalAudio, ReleaseGroup, WikidataClaim
 from src.merge.facets import build_profile, country_name, era_of, origin_of, score_genres
 from src.merge.taxonomy import Taxonomy
 
@@ -149,6 +149,50 @@ def test_peak_era_carries_its_own_low_confidence():
     assert facets["era.peak"] == {"sources": ["musicbrainz_release_group"], "confidence": "low"}
 
 
+def wikidata(prop, *labels, iso=None, preferred_first=False):
+    return {prop: tuple(WikidataClaim(label, iso, preferred_first and n == 0)
+                        for n, label in enumerate(labels))}
+
+
+def test_wikidata_genres_weigh_less_than_musicbrainz():
+    sources = {"mb_artist": {"pop": 1}, "wikidata": {"rock music": 1}}
+    assert score_genres(sources, Taxonomy()) == [
+        ("pop", pytest.approx(1.0 / 1.6)), ("rock", pytest.approx(0.6 / 1.6))]
+
+
+def test_wikidata_alone_gives_genres():
+    profile, facets = build(wikidata=wikidata("P136", "rock music"))
+    assert profile.genres == ["rock"] and facets["genres"]["sources"] == ["wikidata"]
+
+
+def test_country_falls_back_to_wikidata():
+    claims = wikidata("P495", "United Kingdom", iso="GB")
+    profile, facets = build(wikidata=claims)
+    assert profile.origin.country == "United Kingdom"
+    assert facets["origin.country"] == {"sources": ["wikidata"], "confidence": "medium"}
+    profile, facets = build(country_code="ES", wikidata=claims)
+    assert profile.origin.country == "Spain" and facets["origin.country"]["confidence"] == "high"
+
+
+def test_language_takes_the_first_claim_and_reports_doubt():
+    one = build(wikidata=wikidata("P1412", "English"))
+    two = build(wikidata=wikidata("P1412", "Spanish", "English", preferred_first=True))
+    assert (one[0].language, one[1]["language"]["confidence"]) == ("English", "medium")
+    assert (two[0].language, two[1]["language"]["confidence"]) == ("Spanish", "low")
+
+
+def test_wikidata_labels_are_provisional_and_capped():
+    profile, facets = build(wikidata=wikidata("P264", "[no label]", "A", "B", "A", "C", "D", "E", "F"))
+    assert profile.labels == ["A", "B", "C", "D", "E"]
+    assert facets["labels"] == {"sources": ["wikidata"], "confidence": "low"}
+
+
+def test_wikidata_movement_joins_tag_scenes():
+    profile, facets = build(mb_tags={"madchester": 2}, wikidata=wikidata("P135", "Britpop"))
+    assert profile.scene == ["madchester", "britpop"]
+    assert facets["scene"]["sources"] == ["musicbrainz_artist", "wikidata"]
+
+
 def test_local_only_country_source():
     _, facets = build(country_code="ES", from_local_only=True)
     assert facets["origin.country"] == {"sources": ["local_library"], "confidence": "medium"}
@@ -164,7 +208,8 @@ def non_empty_facet_keys(profile: ArtistProfile) -> set[str]:
     values = {
         "origin.country": profile.origin.country, "origin.city": profile.origin.city,
         "era": profile.era.active_decades, "era.peak": profile.era.peak_era,
-        "genres": profile.genres, "scene": profile.scene,
+        "genres": profile.genres, "scene": profile.scene, "labels": profile.labels,
+        "language": profile.language,
         "mood": profile.mood, "rhythm": profile.rhythm.tempo_profile or profile.rhythm.feel,
         "sonic_traits": profile.sonic_traits, "sonic_peers": profile.sonic_peers}
     return {key for key, value in values.items() if value}
