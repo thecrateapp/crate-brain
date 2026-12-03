@@ -367,7 +367,11 @@ Pendiente de aprobación junto con su plan,
   propios tags y ediciones oficiales. Las ediciones se ordenan por fecha; una fecha
   parcial cuenta como el final de su periodo (`1971` va después de todas las ediciones
   fechadas de 1971 y antes de 1972; `1971-08`, después de los días de agosto) y las
-  que no tienen fecha van al final. La primera de ese orden da `track_count` y el sello.
+  que no tienen fecha van al final. Con la misma fecha van antes las que tienen lista de
+  pistas, después las que tienen sello y después las del número de pistas y el conjunto
+  de sellos más repetidos; el MBID solo desempata para que el orden sea determinista. La
+  primera de ese orden da `track_count` y el sello; si las empatadas con ella discrepan,
+  esa faceta baja un grado de confianza.
 - **Tracks:** solo los de la biblioteca, con `TrackProfile`, enlazados por recording y
   release MBID. Publicar los ~41 M de grabaciones queda fuera.
 - **Catálogo:** tablas `albums` y `tracks`; se conservan la versión nueva y las dos
