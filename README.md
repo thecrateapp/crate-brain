@@ -235,9 +235,9 @@ Catálogo construido con los volcados reales: 3.054.844 artistas, 2,21 GB.
 
 | Objetivo | Resultado |
 |---|---|
-| 700.000 artistas o más con género canónico | cumplido: 754.793 |
+| 700.000 artistas o más con género canónico | cumplido: 754.849 |
 | 100 % de los MBID locales resueltos | cumplido: 1.079 de 1.079 (uno solo existe en la biblioteca) |
-| p95 por MBID o nombre menor de 50 ms | cumplido: 1,1 ms y 1,2 ms (parcial: 1,8 ms) |
+| p95 por MBID o nombre menor de 50 ms | cumplido: 1,3 ms y 1,5 ms (parcial: 1,8 ms) |
 | Facetas no vacías con fuente | cumplido: el constructor rechaza lo contrario |
 | Memoria de cada proceso ETL menor de 4 GB | cumplido: fusión 2,4 GB; extractores menos de 0,5 GB |
 | Precisión | **sin medir**: el conjunto de referencia está sin verificar |
@@ -250,17 +250,20 @@ hora.
 |---|---:|
 | país | 1.517.945 |
 | época | 1.084.732 |
-| género | 754.793 |
+| género | 754.849 |
 | ciudad | 440.110 |
 | idioma | 148.401 |
 | época pico | 117.010 |
 | sellos (provisionales) | 52.635 |
-| rasgos sonoros | 34.619 |
+| rasgos sonoros | 34.667 |
 | escena | 5.375 |
-| mood | 2.811 |
-| ritmo y similares Bliss | 1.069 |
+| mood | 2.863 |
+| ritmo | 1.127 |
+| similares Bliss | 1.126 |
 
-De los 1.079 artistas locales, 1.038 tienen género, 513 sellos y 66 idioma. Wikidata
+La biblioteca ocupa 1.140 entradas: 1.128 con género y 1.127 con audio. Sin género
+quedan 12. De los 61 artistas sin MBID, 36 se unieron por nombre a su ficha de
+MusicBrainz (marcados `name_match`) y 25 tienen identificador `local:<id>`. Wikidata
 aporta 326.783 artistas cruzados uno a uno.
 
 Problemas observados en los datos reales:
@@ -269,7 +272,9 @@ Problemas observados en los datos reales:
   `release-group` no indican estado. The Rolling Stones sale con los noventa, marcado
   con confianza baja.
 - Mood y rasgos exigen el 5 % de los votos de tags; es estricto y está sin calibrar.
-- Los géneros propios de la biblioteca local no se usan como fuente.
+- Las uniones por nombre pueden equivocarse de homónimo y están sin verificar.
+- Un artista repetido en la biblioteca con dos grafías (`Oh Sees` y `Osees`) queda en
+  dos entradas; la búsqueda devuelve la de MusicBrainz.
 - Cada reconstrucción deja una versión de unos 2,2 GB en `data/processed/catalog/`;
   no se purgan solas.
 

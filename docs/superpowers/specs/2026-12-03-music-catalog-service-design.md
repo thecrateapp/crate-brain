@@ -102,6 +102,9 @@ solo lectura, con búsqueda de texto FTS5. DuckDB se queda en la fusión.
 6. Todos los artistas de MusicBrainz entran en el catálogo, tengan o no facetas, para
    poder resolver su nombre.
 7. Los artistas que solo existen en Discogs entran más adelante con ID `discogs:<id>`.
+   Un artista de la biblioteca sin MBID se une por nombre o alias (regla 4) si el
+   candidato es único, ningún otro artista local lo ocupa y los países no se
+   contradicen; si no, entra con ID `local:<id>`.
 8. Pertenecer a la biblioteca local es un atributo (`local_priority`), nunca un filtro.
 9. Si dos artistas de la biblioteca comparten MBID, sus datos acústicos no se asignan
    hasta resolverlo.
@@ -162,6 +165,9 @@ baja si hay varias) y `origin.country` recurre a P495 cuando MusicBrainz no lo d
 similares por escuchas, si se añaden, irán en un campo distinto de `sonic_peers`.
 
 Los datos acústicos locales solo se usan con 3 tracks o más y un MBID sin colisión.
+Los tags de artista y los géneros de álbum de la biblioteca votan género como fuente
+`local_library`, con peso 0,6. Toda faceta que reciba datos unidos por nombre añade
+`name_match` a sus fuentes y baja a confianza baja.
 
 - Un mood o rasgo sacado de tags necesita al menos el 5 % de los votos de tags del
   artista; como máximo 5 rasgos de tags. Las palabras que ya forman parte de un género
