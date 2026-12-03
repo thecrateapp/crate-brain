@@ -263,6 +263,7 @@ consultas sin cubrir.
 | 0 | control de versiones, `.gitignore`, pruebas | las pruebas corren en limpio |
 | 1 | escritura en bloque, fuentes de fase 1, cruce correcto con Discogs, catálogo y API | cumple cobertura, resolución y latencia |
 | 2 | releases, sellos, álbumes y tracks | `labels` sale de lanzamientos reales y la reconstrucción cumple el tiempo |
+| 2b | integración con Crate y actualización automática (sección 15) | Crate usa el catálogo sin pisar lo curado y un solo comando lo actualiza |
 | 3 | taxonomía de tags con modelo frontera | mejora la precisión de géneros y escenas en la evaluación |
 | 4 | Wikidata, ampliación de Last.fm, artistas solo en Discogs | mejora `language`, `scene` y cobertura |
 | 5 | AcousticBrainz, popularidad y similares por escuchas | licencias confirmadas |
@@ -313,5 +314,200 @@ pistas, así que ese volcado tendrá que leerse otra vez.
   reconstrucción no cumple su objetivo.
 - **Disco:** 157 GB libres. El tamaño del catálogo no está medido.
 - **Popularidad:** sin ella, el desempate de homónimos es aproximado.
-- **Tiempo de reconstrucción:** extrapolando la lectura de `artist` y `release-group`,
-  la de `release` rondaría 1 o 2 horas con escritura en bloque. No se ha medido.
+- **Tiempo de reconstrucción:** leer `release` entero costó 718 s el 2026-12-03, sin
+  escribir. La reconstrucción con la fase 2 no se ha medido.
+
+## 14. Detalle de la fase 2
+
+Pendiente de aprobación junto con su plan,
+[`../plans/2026-12-03-catalog-phase-2.md`](../plans/2026-12-03-catalog-phase-2.md).
+
+- **Sellos:** lanzamientos oficiales de MusicBrainz y releases de Discogs, por
+  `release-group` o master distinto, unidos por el enlace de sello a Discogs. Wikidata
+  queda como respaldo.
+- **Épocas:** un `release-group` sin ningún release oficial no cuenta.
+- **Álbumes:** todos los `release-group`, con `AlbumProfile`; géneros solo de sus
+  propios tags y ediciones oficiales.
+- **Tracks:** solo los de la biblioteca, con `TrackProfile`, enlazados por recording y
+  release MBID. Publicar los ~41 M de grabaciones queda fuera.
+- **Catálogo:** tablas `albums` y `tracks`; se conservan la versión nueva y las dos
+  anteriores.
+
+## 15. Fase 2b: integración con Crate y actualización automática
+
+Estado: propuesta pendiente de aprobación. Confirmado el 2026-12-03: Crate consulta el
+catálogo bajo demanda y habrá «Infer facets» de álbum con géneros, década y sello. Se
+ejecuta después de la fase 2 y antes de las fases 3 a 5. Requiere un plan por
+repositorio.
+
+### 15.1 Punto de partida en Crate (comprobado el 2026-12-03)
+
+- `library_artists` guarda MBID, país, área, fechas y tags; el enriquecimiento corre a
+  diario y al entrar contenido nuevo.
+- El MBID se toma del primero de cinco resultados de búsqueda por nombre con similitud
+  de 80 o más (`app/crate/musicbrainz_ext.py`), así que puede ser erróneo.
+- El PR #487, abierto sobre `main`, añade facetas de artista (`scene`, `era`, `origin`,
+  `label`) con confianza y procedencia, e inferencia con LLM solo para revisión. Las
+  consumen radio, mezclas y listas. Añade migraciones.
+- «Infer facets» existe solo para artistas (tarea `infer_artist_facets`). Los álbumes
+  tienen «Enrich» (`process_new_content`), sin inferencia de facetas.
+- Los trabajos periódicos se declaran en `app/crate/scheduler.py`. La exploración no
+  encontró un evento de «artista añadido» en el que apoyarse.
+
+Medido sobre la copia local de la biblioteca y el catálogo del 2026-12-03:
+
+| Artistas locales (1.140) con | Cuántos |
+|---|---|
+| géneros | 1.128 (1.080 con confianza alta o media) |
+| época | 1.101 |
+| país | 1.077 |
+| ciudad | 836 |
+| sellos | 526, todos de confianza baja |
+| escena | 27 |
+
+De 11.806 álbumes, 10.306 tienen `release-group` MBID, 10.294 de ellos están en el
+volcado y 8.403 tienen algún tag con votos positivos. Es el máximo de álbumes con
+género antes de aplicar la taxonomía.
+
+### 15.2 Objetivo y criterios de éxito
+
+| Criterio | Objetivo propuesto |
+|---|---|
+| Artista nuevo con MBID correcto | sus facetas aparecen en menos de 24 h |
+| Álbum con `release-group` MBID y datos en el catálogo | «Infer facets» propone géneros, década y sello sin llamar a ningún modelo |
+| Datos manuales o aprobados sobrescritos | ninguno |
+| Llamadas al catálogo dentro de una petición de usuario | ninguna |
+| Catálogo apagado o sin configurar | Crate funciona igual que sin él |
+| Actualización con volcados nuevos | un solo comando, sin intervención salvo fallo |
+
+### 15.3 Motores y datos servidos
+
+| Pieza | Motor | Uso |
+|---|---|---|
+| Construcción | Parquet y DuckDB | cada actualización, en la estación de trabajo |
+| Catálogo servido | SQLite de solo lectura con FTS5 | consultas de la API |
+| Datos aplicados a la biblioteca | Postgres de Crate | interfaz, radio, mezclas y listas |
+
+Se usa SQLite porque en servicio nadie escribe: es un fichero (2,21 GB hoy; con álbumes
+y tracks no está medido), no añade otro servidor de base de datos y se publica o se
+revierte cambiando un enlace. La búsqueda por nombre no tolera erratas. La API no tiene
+autenticación. El p95 medido en la estación de trabajo está entre 1,3 y 1,8 ms; en el
+servidor no se ha medido.
+
+| Ruta | Estado |
+|---|---|
+| `GET /v1/artists/{id}` | existe |
+| `GET /v1/artists?q=` | existe |
+| `GET /v1/albums/{rg_mbid}` | fase 2 |
+| `GET /v1/albums?artist=&q=` | fase 2 |
+| `POST /v1/artists/batch` | fase 2b: hasta 200 artistas con ID y nombre; indica si el nombre coincide con el nombre o un alias |
+| `POST /v1/albums/batch` | fase 2b: hasta 200 álbumes con ID, título y artista; indica si coinciden |
+
+La respuesta de un álbum incluye en `meta` la primera fecha y la confianza y las
+fuentes de géneros, década y sello.
+
+### 15.4 Despliegue
+
+- El catálogo se construye en la estación de trabajo, que tiene los volcados. El
+  servidor solo recibe `catalog.sqlite`.
+- `crate-brain` es un servicio más del compose de Crate, en su red interna, sin puerto
+  publicado y con el catálogo montado en solo lectura.
+- En este repositorio hacen falta una opción de dirección de escucha (hoy fija en
+  `127.0.0.1`) y una imagen solo con las dependencias del servicio.
+- La publicación copia a un temporal, verifica una suma y cambia el enlace. La API ya
+  recoge el catálogo nuevo sin reiniciar.
+
+### 15.5 Consulta desde Crate
+
+Cliente nuevo, desactivado si no hay URL configurada, con tiempos de espera. Todas las
+llamadas salen de tareas en segundo plano, idempotentes y cancelables, y lo recibido se
+guarda en Postgres.
+
+| Momento | Qué pide | Qué hace con la respuesta |
+|---|---|---|
+| Enriquecimiento | el artista y los álbumes nuevos | aplica lo de confianza alta o media según la precedencia |
+| «Infer facets» de artista | el artista | lo propone para revisión |
+| «Infer facets» de álbum (nuevo) | el álbum | lo propone para revisión |
+| Primera carga y cambio de `catalog_version` | la biblioteca, por lotes | refresca lo guardado |
+
+Si el servicio no responde, la tarea sigue sin datos del catálogo y la entidad queda
+pendiente. Un trabajo de mantenimiento diario reintenta lo pendiente y comprueba
+`catalog_version`.
+
+### 15.6 «Infer facets»
+
+**Artista.** Se consulta primero el catálogo. Una dimensión (`scene`, `era`, `origin`,
+`label`) queda cubierta si el catálogo da un valor de confianza alta o media. El LLM se
+usa solo para las demás y recibe los valores del catálogo como datos de partida; si las
+cuatro están cubiertas, no se llama. Los valores de confianza baja se muestran marcados
+y no cubren la dimensión. Todo sale en el mismo diálogo de revisión con su origen
+(fuentes o modelo) y nada se guarda sin aprobación. Sin catálogo, funciona como hoy.
+
+Con escena en 27 de 1.140 artistas, casi todos seguirán llamando al LLM. La ganancia
+inicial es que origen y época llegan con fuente, no hacer menos llamadas. Lo que el
+catálogo no cubra alimenta la decisión de la fase 6.
+
+**Álbum.** Función nueva en Crate, posterior a la fase 2:
+
+- Géneros: de los tags propios del `release-group`; no se heredan del artista.
+- Década: de la primera fecha del `release-group`.
+- Sello: los de la primera edición oficial.
+- No hay escena.
+- Sin `release-group` MBID se busca por MBID de artista y título; solo vale un
+  candidato único y nunca se aplica sin revisión.
+- Sin dato en el catálogo, la dimensión queda vacía.
+
+### 15.7 Almacenamiento, precedencia e identidad
+
+- Tabla propia con entidad (artista o álbum), faceta, valor, confianza, fuentes y
+  versión de catálogo. No se escribe con la función que reemplaza el conjunto de
+  facetas, porque borraría la curación, ni en `album_genres`, cuyo origen por defecto
+  son los tags.
+- Precedencia: manual, IA aprobada, catálogo con confianza alta o media, datos antiguos.
+  Lo de confianza baja se guarda, pero no se muestra fuera de la revisión ni alimenta
+  radio o mezclas.
+- Correspondencia de artista: `era` desde las décadas, `origin` desde ciudad y país,
+  `scene` y `label` directas, en minúsculas como en Crate. Género, mood, ritmo, rasgos
+  y similares se guardan; usarlos queda para una entrega posterior.
+- Si el nombre o el título no coincide con el MBID, no se aplica nada y la entidad queda
+  listada para revisión.
+- Antes de integrar, los ID `local:<id>` pasan a usar `entity_uid`, estable entre
+  copias de la base.
+
+### 15.8 Datos de la biblioteca hacia el catálogo
+
+Hoy se necesita una copia completa de la base de producción. En su lugar, un trabajo de
+Crate exportará en Parquet solo lo que usa `local_library`: artistas, audio agregado,
+géneros y tracks. Así `crate-brain` deja de necesitar Postgres y el volcado completo.
+
+### 15.9 Actualización automática
+
+- Un comando único: comprobar volcados nuevos, descargar y verificar, extraer en un
+  snapshot nuevo, fundir, construir, validar y publicar en local.
+- La validación exige los casos de control y que ninguna cobertura caiga más de un 2 %.
+  Si algo falla, sigue en servicio el catálogo anterior.
+- Cada etapa se reanuda. Un temporizador de usuario de `systemd` lo lanza una vez al
+  mes e impide la suspensión mientras corre (una suspensión detuvo tres horas la
+  extracción de Wikidata).
+- Disco: no caben dos juegos completos de volcados. Cada fuente se sustituye después de
+  verificar su descarga; se conservan dos snapshots. Este borrado se aprueba con el
+  plan.
+- La publicación en el servidor es un paso aparte y manual.
+
+### 15.10 Entregas
+
+1. `crate-brain`: rutas por lotes, `meta` de álbum, opción de escucha, imagen, comando
+   de actualización y temporizador.
+2. Crate, artistas: tabla, cliente, consulta en el enriquecimiento y en «Infer facets»,
+   sincronización y vista de administración de solo lectura.
+3. Crate, álbumes: consulta en el enriquecimiento y «Infer facets» de álbum.
+4. Crate y `crate-brain`: exportación de la biblioteca.
+
+### 15.11 Por confirmar
+
+- Servidor de Crate como destino del servicio.
+- Esperar a que se fusione el PR #487 antes de la entrega 2, para no chocar en
+  migraciones ni duplicar el modelo de facetas.
+- Ocultar las facetas de confianza baja.
+- Publicación en el servidor manual y no automática.
+- Si «Infer facets» de álbum tendrá respaldo con LLM. De entrada, no.

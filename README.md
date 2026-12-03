@@ -295,6 +295,7 @@ permiso de escritura convierte un 404 en 500.
 0. Control de versiones y pruebas.
 1. Escritura en bloque, cruce correcto con Discogs, catálogo y API de artistas y tags.
 2. Releases, sellos, álbumes y tracks.
+   - 2b. Integración con Crate y actualización automática.
 3. Taxonomía de tags con un modelo frontera.
 4. Ampliación de Last.fm y artistas que solo están en Discogs (Wikidata, ya hecho).
 5. AcousticBrainz, popularidad y similares por escuchas.
