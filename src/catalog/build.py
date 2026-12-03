@@ -24,6 +24,9 @@ from src.merge.facets import EARLIEST_RECORDING, _year
 BATCH = 20_000
 CURRENT = "catalog.sqlite"
 KEEP_PREVIOUS = 2
+# Floors of a real build, from the command line; ``build`` itself asks for no albums.
+MIN_ARTISTS = 3_000_000
+MIN_ALBUMS = 4_000_000
 # The unsuffixed name is the first publication of its version; later ones count from 2.
 SUFFIX = r"(?:-([2-9]|[1-9]\d+))?\.sqlite"
 # Only dated versions can be ordered, so only they are ever deleted.
@@ -184,7 +187,7 @@ def _count(db: sqlite3.Connection, table: str) -> int:
 
 
 def _validate(db: sqlite3.Connection, manifest: dict, min_artists: int,
-              controls: list[Control]) -> None:
+              controls: list[Control], min_albums: int) -> None:
     _check_integrity(db)
     count = _count(db, "artists")
     if count < min_artists:
@@ -195,6 +198,9 @@ def _validate(db: sqlite3.Connection, manifest: dict, min_artists: int,
         if declared is not None and loaded != declared:
             raise CatalogError(
                 f"{loaded:,} {table} loaded, but the manifest declares {declared:,}")
+    albums = _count(db, "albums")
+    if albums < min_albums:
+        raise CatalogError(f"only {albums:,} albums, expected at least {min_albums:,}")
     for control in controls:
         row = db.execute("SELECT profile_json FROM artists WHERE mbid=?", [control.mbid]).fetchone()
         profile = json.loads(row[0]) if row else None
@@ -236,10 +242,11 @@ def _prune(out_dir: Path, published: Path, served: Path, keep_previous: int) -> 
 
 
 def build(canonical: Path, out_dir: Path, min_artists: int, controls: list[Control],
-          keep_previous: int = KEEP_PREVIOUS) -> Path:
+          keep_previous: int = KEEP_PREVIOUS, min_albums: int = 0) -> Path:
     """Publish ``canonical`` as the current catalog.
 
-    Once it is published, only the ``keep_previous`` newest earlier versions stay,
+    A candidate with fewer than ``min_artists`` artists or ``min_albums`` albums is
+    neither published nor followed by any deletion. Once it is published, only the ``keep_previous`` newest earlier versions stay,
     plus the one that was being served if it is not among them.
     """
     if keep_previous < 0:
@@ -262,7 +269,7 @@ def build(canonical: Path, out_dir: Path, min_artists: int, controls: list[Contr
             db.executemany("INSERT INTO meta VALUES (?,?)",
                            [(key, str(value)) for key, value in meta.items()])
             db.commit()
-            _validate(db, manifest, min_artists, controls)
+            _validate(db, manifest, min_artists, controls, min_albums)
         finally:
             db.close()
         with temporary.open("rb") as handle:
@@ -280,13 +287,27 @@ def build(canonical: Path, out_dir: Path, min_artists: int, controls: list[Contr
     return target
 
 
+def _non_negative(text: str) -> int:
+    value = int(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError(f"must not be negative: {value}")
+    return value
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--canonical", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, default=Path("data/processed/catalog"))
-    parser.add_argument("--min-artists", type=int, default=3_000_000)
+    parser.add_argument("--min-artists", type=int, default=MIN_ARTISTS)
+    parser.add_argument("--min-albums", type=_non_negative, default=MIN_ALBUMS,
+                        help="fail, before publishing, with fewer albums (default: %(default)s; "
+                             "0 publishes a canonical without albums)")
+    parser.add_argument("--keep-previous", type=_non_negative, default=KEEP_PREVIOUS,
+                        help="earlier versions kept after publishing; older ones are deleted "
+                             "(default: %(default)s)")
     args = parser.parse_args()
-    published = build(args.canonical, args.out_dir, args.min_artists, list(DEFAULT_CONTROLS))
+    published = build(args.canonical, args.out_dir, args.min_artists, list(DEFAULT_CONTROLS),
+                      keep_previous=args.keep_previous, min_albums=args.min_albums)
     print(f"Published {published} ({published.stat().st_size / 1e9:.2f} GB)")
 
 

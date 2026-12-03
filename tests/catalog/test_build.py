@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 from datetime import date
 
 import pyarrow as pa
@@ -316,6 +317,69 @@ def test_facet_without_source_is_rejected(canonical, out):
     pq.write_table(pa.Table.from_pylist(rows, schema=pq.read_schema(path)), path)
     with pytest.raises(CatalogError):
         build(canonical, out, 1, [])
+
+
+@pytest.fixture
+def cli(monkeypatch, out):
+    """Run the command line on a synthetic canonical, whose artists meet no real control."""
+    monkeypatch.setattr(catalog_build, "DEFAULT_CONTROLS", ())
+
+    def run(canonical, *options):
+        monkeypatch.setattr(sys, "argv", ["build", "--canonical", str(canonical),
+                                          "--out-dir", str(out), "--min-artists", "1", *options])
+        catalog_build.main()
+
+    return run
+
+
+def test_cli_keeps_two_previous_versions_by_default(canonical, cli, out):
+    seed(out, "2026-11-01", "2026-11-02", "2026-11-03")
+    cli(canonical, "--min-albums", "0")
+    assert catalogs(out) == dated("2026-11-02", "2026-11-03", "2026-12-03")
+
+
+@pytest.mark.parametrize("keep,kept", [
+    ("3", ["2026-11-01", "2026-11-02", "2026-11-03", "2026-12-03"]),
+    ("0", ["2026-12-03"]),
+])
+def test_cli_passes_keep_previous_to_the_build(canonical, cli, out, keep, kept):
+    seed(out, "2026-11-01", "2026-11-02", "2026-11-03")
+    cli(canonical, "--min-albums", "0", "--keep-previous", keep)
+    assert catalogs(out) == dated(*kept)
+
+
+def test_cli_requires_four_million_albums_by_default(releases_canonical, cli, out):
+    seed(out, "2026-11-01", "2026-11-02", "2026-11-03")
+    with pytest.raises(CatalogError, match="only 2 albums, expected at least 4,000,000"):
+        cli(releases_canonical)
+    # Nothing published and nothing pruned.
+    assert sorted(path.name for path in out.iterdir()) == dated(
+        "2026-11-01", "2026-11-02", "2026-11-03")
+
+
+def test_cli_rejects_fewer_albums_than_asked(releases_canonical, cli, out):
+    # The synthetic canonical with titles has two albums.
+    seed(out, "2026-11-01")
+    with pytest.raises(CatalogError, match="only 2 albums, expected at least 3"):
+        cli(releases_canonical, "--min-albums", "3", "--keep-previous", "0")
+    assert sorted(path.name for path in out.iterdir()) == dated("2026-11-01")
+    cli(releases_canonical, "--min-albums", "2", "--keep-previous", "0")
+    assert catalogs(out) == dated("2026-12-03")
+
+
+def test_cli_can_publish_a_canonical_without_albums_on_purpose(canonical_without_releases, cli,
+                                                               out):
+    cli(canonical_without_releases, "--min-albums", "0")
+    assert served(out) == "catalog-2026-12-03.sqlite"
+
+
+@pytest.mark.parametrize("option", ["--keep-previous", "--min-albums"])
+def test_cli_refuses_negative_numbers(canonical, cli, out, capsys, option):
+    with pytest.raises(SystemExit) as stopped:
+        cli(canonical, option, "-1")
+    assert stopped.value.code == 2
+    assert f"argument {option}: must not be negative: -1" in capsys.readouterr().err
+    assert not out.exists()
 
 
 def release_tables_with_titles():
