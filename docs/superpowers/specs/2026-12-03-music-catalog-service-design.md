@@ -151,7 +151,7 @@ calibran contra el conjunto de evaluación.
 | `era.active_decades` | décadas con lanzamientos originales (álbum, single o EP; sin recopilatorios, directos ni remezclas) según `release-group`, hasta el año de muerte o disolución; en grupos se añade la década de formación. En personas, `life-span` es nacimiento y muerte y no cuenta como actividad |
 | `era.peak_era` | década con más álbumes de estudio, con un mínimo de 3; si no, `null` |
 | `genres` | voto ponderado: tags de artista 1,0; `release-group` 0,8; Discogs `masters` 0,8; Wikidata 0,6; Last.fm 0,4. Puntuación: `Σ(peso × proporción) / Σ pesos de las fuentes que aportan algún género`. Máximo 5 géneros con 0,15 o más; si ninguno llega, se conserva el primero con confianza baja |
-| `scene` | tags clasificados como escena y etiquetas P135 que la taxonomía reconoce como escena, con el nombre de la taxonomía |
+| `scene` | tags clasificados como escena y etiquetas P135 que la taxonomía reconoce como escena, con el nombre de la taxonomía. Desde la fase 2, además, reglas de lugar, época y sonido de un diccionario revisado (sección 14) |
 | `labels` | hasta 5, por número de `release-group` distintos en lanzamientos oficiales; se excluye `[no label]` |
 | `language` | Wikidata; si no hay dato, `null`. El idioma del texto de una release no se usa |
 | `mood` | audio local con media de 0,5 o más (`acoustic` y `electronic` no son moods); después AcousticBrainz; después tags. Máximo 4 |
@@ -335,12 +335,18 @@ Pendiente de aprobación junto con su plan,
   `release-group` o master distinto, unidos por el enlace de sello a Discogs. Wikidata
   queda como respaldo.
 - **Épocas:** un `release-group` sin ningún release oficial no cuenta.
+- **Escenas** (decidido el 2026-12-03): una escena es un lugar, una época y un sonido,
+  como Madchester o el punk del East Bay. Las subculturas y las ideologías no cuentan.
+  Un diccionario versionado define nombre, alias, lugares, géneros y años. Un artista
+  la recibe por tag, o por regla si coinciden las tres cosas, con la fuente
+  `scene_rule`: confianza media en grupos y baja en personas, cuya ciudad es la de
+  nacimiento. Solo se publican las definiciones revisadas.
 - **Álbumes:** todos los `release-group`, con `AlbumProfile`; géneros solo de sus
   propios tags y ediciones oficiales.
 - **Tracks:** solo los de la biblioteca, con `TrackProfile`, enlazados por recording y
   release MBID. Publicar los ~41 M de grabaciones queda fuera.
 - **Catálogo:** tablas `albums` y `tracks`; se conservan la versión nueva y las dos
-  anteriores.
+  anteriores, y la que estaba en servicio nunca se borra al publicar.
 
 ## 15. Fase 2b: integración con Crate y actualización automática
 

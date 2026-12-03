@@ -43,7 +43,8 @@
 | D4 | Al unir MusicBrainz y Discogs, el recuento de un sello es el máximo, no la suma | evita contar dos veces el mismo lanzamiento | sumar |
 | D5 | Décadas y época pico ignoran los `release-group` sin ningún release oficial | corrige los piratas | contar todos |
 | D6 | Los sellos de Wikidata quedan solo para artistas sin sellos por lanzamientos | los lanzamientos son mejor evidencia | mezclarlos |
-| D7 | Al publicar se conservan la versión nueva y las dos anteriores del catálogo; **las demás se borran** | cada versión ocupa varios GB | no borrar ninguna |
+| D7 | Al publicar se conservan la versión nueva y las dos anteriores del catálogo; **las demás se borran**. La que estaba en servicio nunca se borra en esa publicación | cada versión ocupa varios GB | no borrar ninguna |
+| D8 | Escena es lugar, época y sonido (decidido el 2026-12-03); solo se publican las definiciones revisadas | un borrador sin revisar sería inventar facetas | publicar el borrador con confianza baja |
 
 ## Review Focus
 
@@ -211,6 +212,57 @@ def test_release_labels_replace_wikidata():
 - [ ] **Step 5:** ejecutar la agregación sobre el snapshot real con 2 GB; anotar memoria y tiempo.
 - [ ] **Step 6:** commit `feat: derive labels and eras from releases`.
 
+### Task 12: Escenas (se ejecuta después de la 6 y antes de la 7)
+
+Una escena es un lugar, una época y un sonido. Quedan fuera las subculturas y las ideologías (straight edge, mod, rave, skinhead, vegan).
+
+**Files:** Create `src/merge/scenes.toml`, `src/merge/scenes.py`, `src/eval/scene_report.py`, `tests/merge/test_scenes.py`; Modify `src/merge/taxonomy.py`, `src/merge/facets.py`, `README.md`.
+
+**Interfaces:**
+- `scenes.toml`: una entrada `[[scene]]` por escena con `name`, `aliases`, `places` (lista de `{country, city}`; `city` opcional; nombres como los publica el catálogo), `genres` (nombres de la taxonomía), `first_year`, `last_year` (opcional) y `reviewed`.
+- `scenes.load(path: Path = DEFAULT_PATH) -> tuple[SceneDefinition, ...]`
+- `scenes.matching(definitions, *, city: str | None, country: str | None, genres: Sequence[str], decades: Sequence[str]) -> list[str]`
+- Fuente nueva de faceta: `scene_rule`.
+
+Reglas:
+- Solo cuentan las definiciones con `reviewed = true`, tanto para reconocer tags y P135 (por `name` o `aliases`) como para las reglas. Los nueve nombres que ya están en `taxonomy.py` se siguen reconociendo.
+- La regla exige las tres cosas: país igual y, si el lugar tiene ciudad, ciudad igual; al menos un género del artista entre los de la escena; y alguna década activa que solape `first_year`–`last_year`.
+- Confianza: en grupos, `medium`. En personas u otros tipos, la ciudad es la de nacimiento: `low`, y si el artista ya tiene escena por tag o P135 no se le añaden las de regla. Con `name_match`, `low`.
+- Máximo 5 escenas por artista; primero las de tag o P135.
+
+- [ ] **Step 1: pruebas**
+
+```python
+def test_group_in_place_genre_and_years_gets_scene():
+    profile, facets = build(artist_type="Group", city="Gothenburg", country_code="SE", tags=("melodic death metal",), first_album="1995")
+    assert profile.scene == ["gothenburg melodic death metal"]
+    assert facets["scene"] == {"sources": ["scene_rule"], "confidence": "medium"}
+
+def test_same_city_in_another_country_gets_nothing():
+    assert matching(DEFS, city="Manchester", country="United States", genres=["indie rock"], decades=["1980s"]) == []
+
+def test_band_active_only_after_the_scene_gets_nothing():
+    assert matching(DEFS, city="Seattle", country="United States", genres=["grunge"], decades=["2010s"]) == []
+
+def test_unreviewed_definition_is_ignored():
+    assert matching(UNREVIEWED, city="Seattle", country="United States", genres=["grunge"], decades=["1990s"]) == []
+
+def test_person_scene_from_rule_is_low():
+    _, facets = build(artist_type="Person", city="Seattle", country_code="US", tags=("grunge",), first_album="1992")
+    assert facets["scene"]["confidence"] == "low"
+
+def test_definitions_file_is_consistent():
+    names = [d.name for d in load()]
+    assert len(names) == len(set(names)) and 100 <= len(names) <= 150
+    assert all(d.places and d.genres and (d.last_year is None or d.first_year <= d.last_year) for d in load())
+```
+
+- [ ] **Step 2:** ejecutar → fallan.
+- [ ] **Step 3:** implementar con `tomllib`.
+- [ ] **Step 4:** redactar el borrador de 100 a 150 escenas, sin APIs de pago, todas con `reviewed = false`; ante la duda sobre un lugar, un año o un género, no incluir la escena.
+- [ ] **Step 5:** `python -m src.eval.scene_report --catalog … --out …`: por cada definición, revisada o no, cuántos artistas del catálogo cumplen la regla y cuántos son de la biblioteca, con 10 ejemplos por `rg_count`, para revisar el borrador.
+- [ ] **Step 6:** `.venv/bin/pytest -q` → pasan. Commit `feat: scenes from reviewed place, era and sound definitions`.
+
 ### Task 7: Álbumes canónicos
 
 **Files:** Create `src/merge/albums.py`, `tests/merge/test_albums.py`; Modify `src/merge/build_canonical.py`.
@@ -319,5 +371,5 @@ def test_catalog_without_releases_still_publishes(canonical_without_releases, ou
 
 - [ ] **Step 1:** exigir 60 GB libres; reexportar `local_library` y construir canónico y catálogo desde el snapshot de la tarea 5.
 - [ ] **Step 2:** evaluar con la API e informar de cada objetivo como cumplido o no: sellos procedentes de lanzamientos, memoria menor de 4 GB, reconstrucción menor de 12 h y p95 menor de 50 ms.
-- [ ] **Step 3:** informar, sin objetivo fijado, de artistas con sellos (hoy 52.635, desde Wikidata), álbumes, álbumes con género, grabaciones locales resueltas, tamaño del catálogo y `peak_era` de The Rolling Stones (hoy `1990s`).
+- [ ] **Step 3:** informar, sin objetivo fijado, de artistas con escena (hoy 5.375, de ellos unos 800 por tags) con las definiciones revisadas y, aparte, lo que daría el borrador completo, artistas con sellos (hoy 52.635, desde Wikidata), álbumes, álbumes con género, grabaciones locales resueltas, tamaño del catálogo y `peak_era` de The Rolling Stones (hoy `1990s`).
 - [ ] **Step 4:** regenerar el borrador de referencia solo si no tiene filas verificadas; commit de resultados. Revisión independiente de la rama.
