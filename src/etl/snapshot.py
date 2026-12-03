@@ -10,6 +10,7 @@ import json
 import os
 import resource
 from pathlib import Path
+from typing import Any, Callable, Iterable
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -35,6 +36,25 @@ def part_paths(root: Path, source: str, table: str) -> list[Path]:
     if manifest is None:
         return []
     return [Path(root) / source / name for name in manifest["parts"].get(table, [])]
+
+
+def run_extraction(writer: "SnapshotWriter",
+                   records: Callable[[int, Callable[[int], None]], Iterable[tuple[int, Any]]],
+                   convert: Callable[[Any], dict[str, list[dict]] | None]) -> dict:
+    """Feed ``records(resume_after, on_error)`` into ``writer`` and finish it.
+
+    ``convert`` returns the table rows of one record, or ``None`` if it is bad.
+    """
+    if writer.completed:
+        print(f"{writer.source}: already complete", flush=True)
+        return read_manifest(writer.directory.parent, writer.source)
+    for position, record in records(writer.resume_after, writer.error):
+        rows = convert(record)
+        if rows is None:
+            writer.error(position)
+            rows = {}
+        writer.add(position, rows)
+    return writer.finish(writer.position)
 
 
 def _replace_durably(temporary: Path, target: Path) -> None:
@@ -71,15 +91,18 @@ class SnapshotWriter:
         self.error_positions: list[int] = list(manifest.get("error_positions", []))
         self._buffer: dict[str, list[dict]] = {table: [] for table in schemas}
         self._last_flush = self.resume_after
+        self.position: int = self.resume_after
 
     def add(self, position: int, rows: dict[str, list[dict]]) -> None:
         """Record the rows of one input record; ``position`` is that record."""
+        self.position = max(self.position, position)
         for table, values in rows.items():
             self._buffer[table].extend(values)
         if position - self._last_flush >= self.batch_records:
             self._flush(position, completed=False)
 
     def error(self, position: int) -> None:
+        self.position = max(self.position, position)
         self.errors += 1
         if len(self.error_positions) < MAX_ERROR_POSITIONS:
             self.error_positions.append(position)

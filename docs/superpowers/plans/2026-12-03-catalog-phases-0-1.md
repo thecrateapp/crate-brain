@@ -6,7 +6,7 @@
 
 **Architecture:** extractores en streaming escriben Parquet por fuente con checkpoint por manifiesto. Una fusión en DuckDB reúne la evidencia por MBID, reglas puras en Python construyen cada perfil y un constructor publica `catalog.sqlite` de forma atómica. La API solo lee ese fichero.
 
-**Tech Stack:** Python 3.14, pyarrow, DuckDB, lxml, pydantic, SQLite FTS5, FastAPI, uvicorn, pytest.
+**Tech Stack:** Python 3.14, msgspec, pyarrow, DuckDB, lxml, pydantic, SQLite FTS5, FastAPI, uvicorn, pytest.
 
 **Spec:** [`docs/superpowers/specs/2026-12-03-music-catalog-service-design.md`](../specs/2026-12-03-music-catalog-service-design.md)
 
@@ -167,6 +167,8 @@ def test_completed_source_reports_completed(tmp_path):
     - `aliases`: `mbid, alias`
     - `tags`: `mbid, tag, votes` (int64), `is_genre` (bool)
     - `links`: `mbid, kind` (`discogs` | `wikidata`), `external_id`
+
+Los volcados de MusicBrainz se decodifican con estructuras tipadas de `msgspec` y `xz` usa todos los núcleos (`--xz-threads 0`); aplica también a la tarea 4.
 
 `tags` une los arrays `tags` y `genres` sin duplicar por nombre; `is_genre` si el nombre está en `genres`. `area_iso` es el primer valor de `area["iso-3166-1-codes"]`. De `relations` solo `discogs.com/artist/<dígitos>` y `wikidata.org/wiki/Q<dígitos>`.
 
@@ -690,7 +692,7 @@ def test_p95():
 No crea código. Las cifras esperadas salen de las lecturas del 2026-12-03.
 
 - [ ] **Step 1:** comprobar importaciones activas y disco: `ps -eo pid,etime,args | grep 'src/etl' | grep -v grep; df -h .`. Exigir 30 GB libres.
-- [ ] **Step 2:** con `S=data/processed/snapshots/2026-12-03` y el prefijo `nice -n 19 ionice -c3 .venv/bin/python -u -m`, ejecutar los cinco extractores (`--snapshot-dir $S`; `--xz-threads 2` en los de MusicBrainz). Esperado: cada manifiesto con `completed: true` y memoria máxima menor de 4 GB; 3.054.843 artistas, 4.673.291 release-groups y 10.327.729 artistas de Discogs, salvo registros contados como error.
+- [ ] **Step 2:** con `S=data/processed/snapshots/2026-12-03` y el prefijo `nice -n 19 ionice -c3 .venv/bin/python -u -m`, ejecutar los cinco extractores (`--snapshot-dir $S`). Esperado: cada manifiesto con `completed: true` y memoria máxima menor de 4 GB; 3.054.843 artistas, 4.673.291 release-groups y 10.327.729 artistas de Discogs, salvo registros contados como error.
 - [ ] **Step 3:** `src.merge.build_canonical --snapshot-dir $S` y `src.catalog.build --canonical $S/canonical --min-artists 3000000`. Esperado: control de The Rolling Stones superado.
 - [ ] **Step 4:** levantar la API y ejecutar `src.eval.run_eval`. Anotar cobertura, resolución local, p50, p95, tamaño del catálogo y duración total.
 - [ ] **Step 5:** generar el borrador del conjunto de referencia (`--draft 100`) para verificación manual. La precisión queda **sin medir** hasta que una persona lo revise.

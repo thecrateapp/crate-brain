@@ -283,6 +283,11 @@ pistas, así que ese volcado tendrá que leerse otra vez.
 - **Wikidata** no se ha verificado y su importador actual (descompresión `bz2` de
   Python sobre unos 100 GB) previsiblemente será muy lento. No hay `lbzip2` ni
   `pbzip2` instalados.
+- **Rust, pospuesto pero no descartado.** El 2026-12-03 un prototipo en Rust
+  (`serde_json`, un hilo) parseó a 604–621 MB/s por núcleo y Python con `msgspec`
+  tipado a 609–723 MB/s, frente a 88–93 MB/s con `json`. Se sigue en Python con
+  `msgspec`. Reconsiderar Rust para Wikidata, para las releases de Discogs o si la
+  reconstrucción no cumple su objetivo.
 - **Disco:** 157 GB libres. El tamaño del catálogo no está medido.
 - **Popularidad:** sin ella, el desempate de homónimos es aproximado.
 - **Tiempo de reconstrucción:** extrapolando la lectura de `artist` y `release-group`,
