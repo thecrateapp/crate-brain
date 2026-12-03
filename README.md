@@ -232,8 +232,10 @@ title_norm, first_date, official, profile_json, facets_json, content_hash`), un
   artista comodín (`Various Artists`, `[unknown]`…), ni los que no tienen título.
 - `genres` sale solo de los tags del propio grupo, con la regla de umbral de los
   artistas (no se heredan del artista); `raw_genres`, hasta 20 tags con votos positivos.
-- `editions`: releases oficiales por fecha (una fecha solo con año va antes que las
-  completas de ese año; sin fecha, al final), como máximo 20. Cada edición lleva sus
+- `editions`: releases oficiales por fecha, como máximo 20. Una fecha parcial cuenta
+  como el final de su periodo: `1971` va después de todas las ediciones fechadas de 1971
+  y antes de 1972, y `1971-08` después de los días de agosto; sin fecha, al final. La
+  fecha se muestra tal como se publicó. Cada edición lleva sus
   sellos sin `[no label]` ni `Not On Label`, el código de país de MusicBrainz y el
   master de Discogs del grupo, solo si enlaza exactamente uno.
 - `track_count` es el de la primera edición oficial; una edición sin lista de pistas
@@ -244,8 +246,8 @@ title_norm, first_date, official, profile_json, facets_json, content_hash`), un
   baja sin release oficial), `labels` (los de la primera edición), `editions`,
   `track_count` y `discogs_master_id`.
 
-Sobre `phase2b/2026-12-03` (solo álbumes, DuckDB a 2 GB y 8 hilos, 2026-12-03): 571 s,
-memoria máxima 2,34 GB, 4.368.882 álbumes de 4.673.291 grupos (301.563 omitidos por
+Sobre `phase2b/2026-12-03` (solo álbumes, DuckDB a 2 GB y 8 hilos, 2026-12-03): entre
+453 y 571 s, memoria máxima entre 1,88 y 2,34 GB en dos ejecuciones, 4.368.882 álbumes de 4.673.291 grupos (301.563 omitidos por
 `Various Artists` o `[unknown]`). Con géneros, 1.512.722; confianza alta 1.420.644,
 media 2.679.227 y baja 269.011; sin release oficial, 361.089. Parquet de 1,5 GB.
 
@@ -314,11 +316,10 @@ pasos 8 y 10 pertenece a la vía aparcada.
 - La búsqueda parcial solo considera las primeras 50 coincidencias por popularidad
   (número de `release-group`).
 - La precisión no está medida: `eval/gold_artists.jsonl` está sin verificar.
-- En álbumes, una edición fechada solo con el año va antes que las de fecha completa de
-  ese año, así que la «primera edición» (su `track_count` y sus sellos) puede ser una
-  regional y no la original: en 63.641 álbumes reales la primera edición tiene solo el
-  año y la siguiente, fecha completa del mismo año (`Who's Next` toma la canadiense de
-  MCA Records; `Abbey Road`, la española de Odeon).
+- En álbumes, la «primera edición» (su `track_count` y sus sellos) es la oficial con la
+  fecha más temprana, contando una fecha parcial como el final de su periodo. Si varias
+  salen el mismo día, manda el MBID del release, no la edición original; y si la
+  original solo tiene el año, una reedición fechada de ese año va antes que ella.
 
 ## Limitaciones del pipeline anterior
 

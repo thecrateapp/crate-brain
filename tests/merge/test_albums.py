@@ -31,7 +31,9 @@ def album_tables() -> dict[str, dict[str, list[dict]]]:
     that outweigh jazz below the genre threshold; "many" has
     25 official releases; "boot" only a bootleg; "compilation" is credited first to
     Various Artists; "untagged" belongs to A, which has artist tags; "duet" credits
-    B before A; "nameless" has no title; "dropped" credits no artist at all.
+    B before A; "nameless" has no title; "dropped" credits no artist at all;
+    "partial" mixes year, month and day dates; "late" has 20 dated editions in 1990
+    plus one dated only "1990".
     """
     tables = release_tables()
     groups = tables["mb_release_group"]
@@ -43,9 +45,10 @@ def album_tables() -> dict[str, dict[str, list[dict]]]:
         _group("many", "Many Editions", "1980"), _group("boot", "Bootleg", "1999"),
         _group("compilation", "Various Gold", "1990"), _group("untagged", "Untagged", "1985"),
         _group("duet", "Duet", "2000"), _group("nameless", None, "2001"),
-        _group("dropped", "Dropped", "2002")]
+        _group("dropped", "Dropped", "2002"), _group("partial", "Partial Dates", "1972"),
+        _group("late", "Late Year", "1990")]
     groups["credits"] += [{"rg_mbid": rg, "artist_mbid": artist} for rg, artist in (
-        ("many", "A"), ("boot", "A"), ("compilation", SPECIAL_MBIDS[0]), ("compilation", "A"),
+        ("partial", "A"), ("late", "A"), ("many", "A"), ("boot", "A"), ("compilation", SPECIAL_MBIDS[0]), ("compilation", "A"),
         ("untagged", "A"), ("duet", "B"), ("duet", "A"), ("nameless", "A"))]
     for tag in groups["tags"]:
         if tag["rg_mbid"] == "rg1":
@@ -69,7 +72,12 @@ def album_tables() -> dict[str, dict[str, list[dict]]]:
         _release("compr", "compilation", day="1990"),
         _release("untr", "untagged", day="1985"),
         _release("duetr", "duet", day="2000"),
-        *(_release(f"m{n:02d}", "many", day=f"19{80 + n}") for n in range(25))]
+        *(_release(f"m{n:02d}", "many", day=f"19{80 + n}") for n in range(25)),
+        *(_release(release, "partial", day=day) for release, day in (
+            ("p1", "1972-03"), ("p2", "1972"), ("p3", "1972-03-05"), ("p4", "1973-01-01"),
+            ("p5", None), ("p0", "1972-03"))),
+        _release("late0", "late", day="1990"),
+        *(_release(f"late{n:02d}", "late", day=f"1990-01-{n:02d}") for n in range(1, 21))]
     releases["labels"] += [
         {"release_mbid": "r1c", "label_mbid": "L-TR", "label_name": "Track Record"},
         {"release_mbid": "r1c", "label_mbid": None, "label_name": "Not On Label"},
@@ -95,11 +103,23 @@ def album_for(albums):
 
 
 def test_editions_sorted_with_undated_last(album_for):
-    assert [e.release_date for e in album_for("rg1").editions] == ["1971", "1971-08-20", None]
+    assert [e.release_date for e in album_for("rg1").editions] == ["1971-08-20", "1971", None]
+
+
+def test_partial_dates_sort_at_the_end_of_their_period(album_for):
+    editions = album_for("partial").editions
+    assert [(e.release_mbid, e.release_date) for e in editions] == [
+        ("p3", "1972-03-05"), ("p0", "1972-03"), ("p1", "1972-03"), ("p2", "1972"),
+        ("p4", "1973-01-01"), ("p5", None)]
 
 
 def test_editions_capped_at_twenty(album_for):
     assert len(album_for("many").editions) == 20
+
+
+def test_cap_applies_after_the_order(album_for):
+    dates = [e.release_date for e in album_for("late").editions]
+    assert len(dates) == 20 and "1990" not in dates
 
 
 def test_group_without_official_release_is_low(album_for):
@@ -156,10 +176,11 @@ def test_raw_genres_capped_at_twenty(tmp_path):
 
 
 def test_edition_fields_and_labels(album_for):
-    first = album_for("rg1").editions[0]
-    assert (first.release_mbid, first.country, first.discogs_master_id) == ("r1c", "US", "10")
-    assert first.labels == ["Track Record", "Decca"]
-    assert album_for("rg1").editions[1].labels == ["United Artists"]
+    first, second = album_for("rg1").editions[:2]
+    assert (first.release_mbid, first.country, first.discogs_master_id) == ("r1", "GB", "10")
+    assert first.labels == ["United Artists"]
+    assert (second.release_mbid, second.country) == ("r1c", "US")
+    assert second.labels == ["Track Record", "Decca"]
 
 
 def test_master_id_only_when_a_single_master_is_linked(album_for):
@@ -167,14 +188,14 @@ def test_master_id_only_when_a_single_master_is_linked(album_for):
 
 
 def test_track_count_is_that_of_the_first_official_edition(album_for):
-    assert album_for("rg1").track_count == 8
+    assert album_for("rg1").track_count == 9
     assert album_for("boot").track_count is None
 
 
 def test_release_without_tracklist_gives_no_track_count(tmp_path):
     tables = album_tables()
     tables["mb_release"]["releases"] = [
-        {**release, "track_count": 0} if release["release_mbid"] == "r1c" else release
+        {**release, "track_count": 0} if release["release_mbid"] == "r1" else release
         for release in tables["mb_release"]["releases"]]
     root = build_root(tmp_path / "empty", tables)
     found = {ev.rg_mbid: ev for ev in iter_albums(root, tmp_path / "w.duckdb")}

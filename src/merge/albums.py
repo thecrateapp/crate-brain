@@ -4,7 +4,8 @@ The album's artist is the first artist credited on the release group; groups
 credited first to a placeholder (``Various Artists``, ``[unknown]``...), and those
 without a title or a credited artist known to ``mb_artist``, give no album. Genres
 come only from the group's own tags (D2), never from its artist. Editions are the
-official releases, oldest first and undated last.
+official releases, oldest first: a partial date counts as the end of its period
+(``1971`` after ``1971-08-20``), undated releases go last.
 
 As in :mod:`src.merge.evidence`, every list is built in DuckDB one slice of release
 groups at a time under a memory limit; Python only receives finished albums.
@@ -31,6 +32,13 @@ MAX_EDITIONS = 20
 MAX_RAW_GENRES = 20
 RELEASE_SOURCE = "musicbrainz_release"
 GROUP_SOURCE = SOURCE_NAMES["mb_release_group"]
+# ISO dates sort as text once a partial one is padded past any real month or day.
+EDITION_SORT_KEY = r"""
+CREATE OR REPLACE TEMP MACRO edition_sort_key(day) AS CASE
+  WHEN regexp_full_match(day, '\d{4}') THEN day || '-99-99'
+  WHEN regexp_full_match(day, '\d{4}-\d{2}') THEN day || '-99'
+  ELSE day END;
+"""
 
 
 @dataclass(frozen=True)
@@ -59,7 +67,8 @@ class AlbumEvidence:
     discogs_master_id: int | None
     # Whether any of its releases is official; None without a release source.
     official: bool | None
-    # Official releases by date, undated last, at most MAX_EDITIONS.
+    # Official releases by date (partial dates at the end of their period, undated
+    # last), at most MAX_EDITIONS.
     editions: tuple[Edition, ...]
 
 
@@ -81,6 +90,7 @@ def _aggregate(db: duckdb.DuckDBPyConnection, root: Path, has_releases: bool) ->
     """Create ``album_rows``, one finished row per publishable release group."""
     _placeholders(db)
     releases.define_macros(db)
+    db.execute(EDITION_SORT_KEY)
     credits = _ordered_view(db, root, extract_mb_release_groups.SOURCE, "credits")
     labels = _ordered_view(db, root, extract_mb_releases.SOURCE, "labels")
     official = "e.rg_mbid IS NOT NULL" if has_releases else "NULL::BOOLEAN"
@@ -104,11 +114,13 @@ def _aggregate(db: duckdb.DuckDBPyConnection, root: Path, has_releases: bool) ->
         WHERE votes > 0 AND tag IS NOT NULL AND hash(rg_mbid) % {slice}
         GROUP BY rg_mbid, tag)
       GROUP BY rg_mbid''')}
-    -- ISO dates sort as text: "1971" before "1971-08-20"; undated releases go last.
+    -- A partial date stands for the end of its period: "1971-08" after the days of August
+    -- 1971, "1971" after every dated edition of 1971 and before 1972. Undated go last.
     {partitioned("editions", f'''
       SELECT rg_mbid, release_mbid, date, country, track_count,
              row_number() OVER (PARTITION BY rg_mbid
-                                ORDER BY date ASC NULLS LAST, release_mbid) AS n
+                                ORDER BY edition_sort_key(date) ASC NULLS LAST,
+                                         release_mbid) AS n
       FROM (SELECT DISTINCT ON (release_mbid) * FROM mb_release__releases
             WHERE status = 'Official' AND rg_mbid IS NOT NULL AND release_mbid IS NOT NULL
               AND hash(rg_mbid) % {{slice}})

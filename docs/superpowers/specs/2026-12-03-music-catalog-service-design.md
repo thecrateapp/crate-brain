@@ -364,7 +364,10 @@ Pendiente de aprobación junto con su plan,
   revisa con `src.eval.scene_report`, que cuenta solo grupos con el tipo y el debut de
   un snapshot.
 - **Álbumes:** todos los `release-group`, con `AlbumProfile`; géneros solo de sus
-  propios tags y ediciones oficiales.
+  propios tags y ediciones oficiales. Las ediciones se ordenan por fecha; una fecha
+  parcial cuenta como el final de su periodo (`1971` va después de todas las ediciones
+  fechadas de 1971 y antes de 1972; `1971-08`, después de los días de agosto) y las
+  que no tienen fecha van al final. La primera de ese orden da `track_count` y el sello.
 - **Tracks:** solo los de la biblioteca, con `TrackProfile`, enlazados por recording y
   release MBID. Publicar los ~41 M de grabaciones queda fuera.
 - **Catálogo:** tablas `albums` y `tracks`; se conservan la versión nueva y las dos
