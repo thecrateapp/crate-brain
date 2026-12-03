@@ -4,8 +4,9 @@ Instrucciones para los agentes que trabajen en `crate-brain`.
 
 ## Qué estamos construyendo
 
-Un catálogo musical precalculado y una API que devuelven facetas de artistas en
-milisegundos, sin GPU y con la mayor cobertura posible. Lee antes de cambiar nada:
+Un catálogo musical precalculado y una API que devuelven facetas de artistas, álbumes y
+tracks de la biblioteca en milisegundos, sin GPU y con la mayor cobertura posible. Lee
+antes de cambiar nada:
 
 1. [`README.md`](README.md): estado real, comandos y limitaciones.
 2. [`docs/superpowers/specs/2026-12-03-music-catalog-service-design.md`](docs/superpowers/specs/2026-12-03-music-catalog-service-design.md): diseño.
@@ -18,7 +19,7 @@ lances entrenamientos salvo que se pida.
 ### Procesos y datos
 
 - Antes de ejecutar un ETL, mira qué está corriendo:
-  `ps -eo pid,etime,args | grep 'src/etl' | grep -v grep`.
+  `ps -eo pid,etime,args | grep -E 'src[./](etl|merge|catalog)' | grep -v grep`.
 - No detengas, reinicies ni relances una importación sin permiso expreso. Cada permiso
   vale para esa acción.
 - Antes de decir que algo se puede reanudar, comprueba el checkpoint guardado (tabla o
@@ -59,8 +60,11 @@ lances entrenamientos salvo que se pida.
 - Cada faceta no vacía conserva fuente y confianza.
 - `sonic_peers` sale solo de vectores Bliss. Otras similitudes van en otro campo.
 - En solistas, `life-span` de MusicBrainz es nacimiento y muerte, no carrera.
-- El perfil cumple exactamente `ArtistProfile` (`src/dataset/schema.py`). Cambiar ese
-  contrato requiere aprobación.
+- Los perfiles cumplen exactamente `ArtistProfile`, `AlbumProfile` y `TrackProfile`
+  (`src/dataset/schema.py`). Cambiar esos contratos requiere aprobación.
+- Solo se publican las escenas de `src/merge/scenes.toml` con `reviewed = true`; no
+  marques ninguna sin revisión del usuario. Las descartadas se quedan con
+  `reviewed = false`.
 
 ### Servicios externos, secretos y publicación
 
@@ -99,9 +103,10 @@ lances entrenamientos salvo que se pida.
 | Ruta | Contenido |
 |---|---|
 | `src/etl/` | extractores, snapshots y agregación acústica |
-| `src/merge/` | taxonomía, evidencia, reglas de faceta y tablas canónicas |
+| `src/merge/` | taxonomía, escenas, evidencia, reglas de faceta y tablas canónicas |
 | `src/catalog/`, `src/service/` | catálogo SQLite y API local |
-| `src/eval/`, `eval/` | evaluación y conjunto de referencia |
+| `src/eval/`, `eval/` | evaluación, informe de escenas y conjunto de referencia |
+| `src/common/` | utilidades compartidas |
 | `src/dataset/` | contrato Pydantic; generadores ChatML aparcados |
 | `src/distillation/` | piloto con Gemini |
 | `data/`, `data/processed/` | volcados y derivados |
