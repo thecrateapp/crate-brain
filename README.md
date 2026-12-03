@@ -136,8 +136,10 @@ S=data/processed/snapshots/AAAA-MM-DD
 .venv/bin/python -m src.etl.extract_mb_artists --snapshot-dir $S
 .venv/bin/python -m src.etl.extract_mb_release_groups --snapshot-dir $S
 .venv/bin/python -m src.etl.extract_mb_releases --snapshot-dir $S      # la fusión aún no lo lee
+.venv/bin/python -m src.etl.extract_mb_labels --snapshot-dir $S        # la fusión aún no lo lee
 .venv/bin/python -m src.etl.extract_discogs_artists --snapshot-dir $S
 .venv/bin/python -m src.etl.extract_discogs_masters --snapshot-dir $S
+.venv/bin/python -m src.etl.extract_discogs_releases --snapshot-dir $S # la fusión aún no lo lee
 .venv/bin/python -m src.etl.extract_wikidata --snapshot-dir $S        # ~1 h, usa todos los núcleos
 .venv/bin/python -m src.etl.extract_local_library --snapshot-dir $S   # necesita Postgres
 .venv/bin/python -m src.merge.build_canonical --snapshot-dir $S

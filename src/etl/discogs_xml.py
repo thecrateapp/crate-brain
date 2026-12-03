@@ -7,6 +7,21 @@ from typing import Iterator
 
 from lxml import etree
 
+MAX_ID = 2**63 - 1
+
+
+def parse_id(text: str | None) -> int | None:
+    """Return a Discogs identifier that fits an int64 column, else ``None``.
+
+    Discogs writes 0 where there is none, such as the master of a release.
+    """
+    digits = (text or "").strip()
+    # isdigit() alone accepts characters int() rejects; the length bound keeps int() safe.
+    if not (digits.isascii() and digits.isdigit()) or len(digits) > len(str(MAX_ID)):
+        return None
+    value = int(digits)
+    return value if 0 < value <= MAX_ID else None
+
 
 def iter_xml_records(path: Path, tag: str, root_tag: str,
                      start_after: int = 0) -> Iterator[tuple[int, etree._Element]]:
