@@ -151,7 +151,7 @@ calibran contra el conjunto de evaluación.
 | `era.active_decades` | décadas con lanzamientos originales (álbum, single o EP; sin recopilatorios, directos ni remezclas) según `release-group`, hasta el año de muerte o disolución; en grupos se añade la década de formación. En personas, `life-span` es nacimiento y muerte y no cuenta como actividad |
 | `era.peak_era` | década con más álbumes de estudio, con un mínimo de 3; si no, `null` |
 | `genres` | voto ponderado: tags de artista 1,0; `release-group` 0,8; Discogs `masters` 0,8; Wikidata 0,6; Last.fm 0,4. Puntuación: `Σ(peso × proporción) / Σ pesos de las fuentes que aportan algún género`. Máximo 5 géneros con 0,15 o más; si ninguno llega, se conserva el primero con confianza baja |
-| `scene` | tags clasificados como escena y P135 |
+| `scene` | tags clasificados como escena y etiquetas P135 que la taxonomía reconoce como escena, con el nombre de la taxonomía |
 | `labels` | hasta 5, por número de `release-group` distintos en lanzamientos oficiales; se excluye `[no label]` |
 | `language` | Wikidata; si no hay dato, `null`. El idioma del texto de una release no se usa |
 | `mood` | audio local con media de 0,5 o más (`acoustic` y `electronic` no son moods); después AcousticBrainz; después tags. Máximo 4 |
@@ -160,9 +160,15 @@ calibran contra el conjunto de evaluación.
 | `sonic_peers` | solo vecinos Bliss de la biblioteca local, máximo 5; fuera de ella, `[]` |
 
 Wikidata se adelantó el 2026-12-03. Hasta la fase 2, `labels` es provisional: P264,
-hasta 5, con confianza baja. `language` toma la primera afirmación de P1412 (confianza
-baja si hay varias) y `origin.country` recurre a P495 cuando MusicBrainz no lo da. Los
-similares por escuchas, si se añaden, irán en un campo distinto de `sonic_peers`.
+hasta 5, con confianza baja. P135 mezcla escenas con corrientes artísticas e ideas, así
+que una etiqueta solo cuenta como `scene` si la taxonomía reconoce en ella una escena, y
+se usa el nombre de la taxonomía (`baroque music`, `romanticism` o `atheism` no dan
+nada). Una etiqueta P136 solo vota género si entera, normalizada y sin un `music` final
+opcional, es un término o alias conocido (`alternative rock music` sí; `abstract art`
+no). `language` toma la primera afirmación de P1412, siempre con confianza baja: son los
+idiomas que una persona habla, escribe o signa, no necesariamente los que canta.
+`origin.country` recurre a P495 cuando MusicBrainz no lo da. Los similares por escuchas,
+si se añaden, irán en un campo distinto de `sonic_peers`.
 
 Los datos acústicos locales solo se usan con 3 tracks o más y un MBID sin colisión.
 Los tags de artista y los géneros de álbum de la biblioteca votan género como fuente
@@ -175,8 +181,10 @@ Los tags de artista y los géneros de álbum de la biblioteca votan género como
   media.
 - `era.peak_era` lleva su propia entrada de procedencia (`era.peak`) con confianza
   baja: los `release-group` no indican si un lanzamiento es oficial.
-- Los artistas comodín de MusicBrainz (nombre entre corchetes y marcados como
-  *special purpose artist*) no acumulan evidencia.
+- Los artistas comodín de MusicBrainz (`Various Artists`, `[unknown]` y los de nombre
+  entre corchetes marcados como *special purpose artist*) no acumulan evidencia, tampoco
+  géneros ni audio de la biblioteca. Un artista local nunca se une a ellos por nombre y
+  no aparecen en `sonic_peers`.
 
 ### Taxonomía de tags
 
@@ -240,7 +248,8 @@ consultas sin cubrir.
 ## 8. Errores y publicación
 
 - Un registro mal formado se cuenta y se guarda su posición; si supera el 0,1 % de la
-  fuente, el extractor falla.
+  fuente, el extractor falla. Wikidata solo decodifica una parte de las líneas, así que
+  su 0,1 % se mide sobre las decodificadas, en cada pasada y también tras reanudar.
 - Un archivo truncado o con error de compresión hace fallar la fuente completa.
 - La fusión solo lee fuentes cuyo manifiesto indique que terminaron. Las ausentes
   quedan anotadas en la versión del catálogo.

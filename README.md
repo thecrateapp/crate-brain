@@ -197,11 +197,14 @@ pasos 8 y 10 pertenece a la vía aparcada.
 - `labels` es provisional: sale de Wikidata, con confianza baja, y mezcla sellos con
   grupos discográficos. La fase 2 los calculará desde los lanzamientos.
 - `language` solo existe donde Wikidata anota idiomas de una persona; las bandas casi
-  nunca lo tienen.
-- `scene` incluye movimientos de Wikidata que a veces son corrientes artísticas o
-  etiquetas muy generales (`classical music`, `romanticism`).
+  nunca lo tienen. Lleva siempre confianza baja: no son necesariamente los cantados.
+- `scene` sale casi solo de los tags: de los movimientos de Wikidata solo cuentan los
+  que la taxonomía reconoce como escena, y su lista de escenas es muy corta.
+- Los géneros de Wikidata exigen que la etiqueta entera sea un término conocido, así que
+  se pierden variantes compuestas (`traditional folk music`, `French hip-hop`).
 - `sonic_peers`, `rhythm` y el mood de audio solo existen para artistas de la
-  biblioteca con 3 tracks o más y MBID sin colisión.
+  biblioteca con 3 tracks o más y MBID sin colisión. Los artistas comodín se quitan de
+  `sonic_peers` al fusionar, sin reponer el hueco.
 - La ciudad sale de `begin-area`, que el volcado no tipa: puede ser una región.
 - Un solista o compositor fallecido sin lanzamientos en vida registrados queda sin
   décadas activas.
@@ -232,6 +235,10 @@ pasos 8 y 10 pertenece a la vía aparcada.
 ## Resultados (2026-12-03)
 
 Catálogo construido con los volcados reales: 3.054.844 artistas, 2,21 GB.
+
+Las cifras son anteriores a las reglas actuales sobre comodines, escenas, géneros de
+Wikidata e idioma: el catálogo no se ha reconstruido. Estimación sobre los Parquet del
+mismo snapshot: unos 800 artistas con escena en lugar de 5.375.
 
 | Objetivo | Resultado |
 |---|---|
