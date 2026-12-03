@@ -168,6 +168,11 @@ Del mismo modo, un `mb_release_group` extraído antes de que guardara `title` y 
 `links` (masters de Discogs) se da por completo y no los gana: también hay que extraerlo
 en un directorio de snapshot nuevo.
 
+Un `discogs_release` extraído antes de que guardara la columna `unofficial` (los
+releases marcados `Unofficial Release`) detiene la fusión con un error que pide volver a
+extraerlo en un directorio de snapshot nuevo; contarlo tal cual metería sellos pirata.
+Un snapshot sin `discogs_release` se sigue fundiendo.
+
 | Ruta | Devuelve |
 |---|---|
 | `GET /v1/artists/{mbid}` | perfil y procedencia |
@@ -218,7 +223,8 @@ pasos 8 y 10 pertenece a la vía aparcada.
 - `labels` sale de los lanzamientos (código de la fase 2; el catálogo publicado aún es
   anterior): `release-group` con release oficial en MusicBrainz y masters de Discogs. Un
   sello de Discogs sin enlace en `mb_label` se identifica por su nombre sin el sufijo
-  ` (n)`, así que dos sellos homónimos de Discogs cuentan como uno. Wikidata (P264, con
+  ` (n)`, así que dos sellos homónimos de Discogs cuentan como uno; si lo enlazan varios
+  sellos de MusicBrainz, toma el que usa el propio artista en MusicBrainz. Wikidata (P264, con
   confianza baja) solo queda para artistas sin sellos por lanzamientos, y en él se
   mezclan sellos con grupos discográficos. Un snapshot sin `mb_release`, `mb_label` ni
   `discogs_release` se sigue fundiendo: sin sellos por lanzamientos y con todos los
@@ -308,16 +314,19 @@ Problemas observados en los datos reales:
   `phase2/2026-12-03` eso cambia las décadas de 57.901 artistas y la época pico de 6.091,
   y The Rolling Stones pasa de los noventa a los sesenta. Falta reconstruir el catálogo.
 - Los sellos por lanzamientos (medidos sobre el mismo snapshot, sin publicar) dan sellos
-  a 1.018.496 artistas; Wikidata solo queda para 4.178. Los releases de Discogs no se
-  marcan como oficiales o no, así que los sellos pirata cuentan (`Vinyl Gang Product`
-  encabeza The Rolling Stones con 367 masters). Un sello de Discogs enlazado desde
-  varios sellos de MusicBrainz (129 casos, Decca entre ellos) se queda con su nombre y
-  aparece junto al de MusicBrainz (`Decca` y `Decca Records`). Un artista cuyo enlace de
-  Discogs comparte otro MBID no recibe nada de Discogs (Aphex Twin).
-- La fusión usa 8 hilos de DuckDB y construye cada lista por particiones de artistas. Con
-  un límite de 2 GB y los 22 hilos de la máquina, la agregación de sellos llegó a 4,4 GB
-  de memoria residente o se quedó sin memoria; con 8 hilos, la agregación y la lectura
-  de toda la evidencia (3.054.843 artistas) suben a 2,55 GB y tardan 191 s.
+  a 1.018.496 artistas; Wikidata solo queda para 4.178. Los releases de Discogs marcados
+  `Unofficial Release` ya no dan sellos, pero el `discogs_release` de
+  `phase2/2026-12-03` se extrajo sin esa columna y **la fusión se detiene** hasta volver
+  a extraerlo. Con todos sus releases tratados como oficiales, los sellos pirata
+  encabezaban artistas grandes (`Vinyl Gang Product` en The Rolling Stones, `Empress
+  Valley Supreme Disc` en Led Zeppelin); falta medirlo tras la nueva extracción. Un
+  artista cuyo enlace de Discogs comparte otro MBID no recibe nada de Discogs (Aphex
+  Twin).
+- La fusión usa 8 hilos de DuckDB, un límite de memoria de 2 GB y construye cada lista
+  por particiones de artistas. Con 2 GB y los 22 hilos de la máquina, la agregación de
+  sellos llegó a 4,4 GB de memoria residente o se quedó sin memoria; con 8 hilos, la
+  agregación y la lectura de toda la evidencia (3.054.843 artistas) suben a 2,7 GB y
+  tardan unos 185 s.
 - Mood y rasgos exigen el 5 % de los votos de tags; es estricto y está sin calibrar.
 - Las uniones por nombre pueden equivocarse de homónimo y están sin verificar.
 - Un artista repetido en la biblioteca con dos grafías (`Oh Sees` y `Osees`) queda en

@@ -152,7 +152,7 @@ calibran contra el conjunto de evaluación.
 | `era.peak_era` | década con más álbumes de estudio, con un mínimo de 3; si no, `null` |
 | `genres` | voto ponderado: tags de artista 1,0; `release-group` 0,8; Discogs `masters` 0,8; Wikidata 0,6; Last.fm 0,4. Puntuación: `Σ(peso × proporción) / Σ pesos de las fuentes que aportan algún género`. Máximo 5 géneros con 0,15 o más; si ninguno llega, se conserva el primero con confianza baja |
 | `scene` | tags clasificados como escena y etiquetas P135 que la taxonomía reconoce como escena, con el nombre de la taxonomía. Desde la fase 2, además, reglas de lugar, época y sonido de un diccionario revisado (sección 14) |
-| `labels` | hasta 5. MusicBrainz cuenta `release-group` distintos con algún release oficial de ese sello; Discogs, masters distintos (o el release si no tiene master) de los artistas del cruce. El recuento de un sello es el máximo de las dos fuentes, y empata por nombre. Confianza alta si todos los sellos mostrados están en las dos fuentes; media si no. Se excluyen `[no label]` y `Not On Label`. Sin sellos por lanzamientos, Wikidata con confianza baja |
+| `labels` | hasta 5, solo de lanzamientos oficiales en las dos fuentes. MusicBrainz cuenta `release-group` distintos con algún release oficial de ese sello; Discogs, masters distintos (o el release si no tiene master) de los artistas del cruce, sin los releases marcados `Unofficial Release`. El recuento de un sello es el máximo de las dos fuentes, y empata por nombre. Confianza alta si todos los sellos mostrados están en las dos fuentes; media si no. Se excluyen `[no label]` y `Not On Label`. Sin sellos por lanzamientos, Wikidata con confianza baja |
 | `language` | Wikidata; si no hay dato, `null`. El idioma del texto de una release no se usa |
 | `mood` | audio local con media de 0,5 o más (`acoustic` y `electronic` no son moods); después AcousticBrainz; después tags. Máximo 4 |
 | `rhythm` | audio local; después AcousticBrainz; si no, `null` y `[]` |
@@ -162,12 +162,16 @@ calibran contra el conjunto de evaluación.
 Wikidata se adelantó el 2026-12-03. Desde la fase 2, P264 solo da `labels` a artistas
 sin sellos por lanzamientos: hasta 5, con confianza baja y sin los valores genéricos
 `[no label]`, `Not On Label`, `independent record label` e `independent music`. La
-clave de un sello es su MBID; un sello de Discogs enlazado desde un único sello de
-MusicBrainz toma ese MBID y cualquier otro, su nombre normalizado sin el sufijo ` (n)`.
-Dos claves con el mismo nombre visible se muestran una vez, con el mejor recuento. Los
-estilos de releases de Discogs votan como `discogs` solo si el artista no tiene estilos
-de masters. Un snapshot sin fuentes de releases se funde igual: sin sellos por
-lanzamientos y sin estado oficial en los `release-group`. P135 mezcla escenas con corrientes artísticas e ideas, así
+clave de un sello es su MBID. Un sello de Discogs enlazado desde un único sello de
+MusicBrainz toma ese MBID; si lo enlazan varios, toma, para cada artista, el que más
+usan los lanzamientos de MusicBrainz de ese artista; sin ninguno, y para cualquier otro
+sello, su nombre normalizado sin el sufijo ` (n)`. Las claves de un artista con el mismo
+nombre visible son un solo sello: cada fuente conserva su recuento mayor y manda el
+nombre de la clave con MBID. Los estilos de releases de Discogs (también los no
+oficiales) votan como `discogs` solo si el artista no tiene estilos de masters. Un
+snapshot sin fuentes de releases se funde igual: sin sellos por lanzamientos y sin
+estado oficial en los `release-group`. Un `discogs_release` extraído sin la columna
+`unofficial` detiene la fusión: hay que volver a extraerlo. P135 mezcla escenas con corrientes artísticas e ideas, así
 que una etiqueta solo cuenta como `scene` si la taxonomía reconoce en ella una escena, y
 se usa el nombre de la taxonomía (`baroque music`, `romanticism` o `atheism` no dan
 nada). Una etiqueta P136 solo vota género si entera, normalizada y sin un `music` final

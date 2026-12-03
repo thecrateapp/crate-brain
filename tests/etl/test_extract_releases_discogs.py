@@ -58,7 +58,8 @@ def url(resource):
 def test_release_fields(extract):
     table = extract(RELEASE)
     assert table("releases") == [
-        {"release_id": 1, "master_id": 1660109, "year": 1999, "country": "Sweden"}]
+        {"release_id": 1, "master_id": 1660109, "year": 1999, "country": "Sweden",
+         "unofficial": False}]
 
 
 def test_extra_artists_are_not_credits(extract):
@@ -87,8 +88,30 @@ def test_styles_and_genres(extract):
 def test_release_without_optional_elements(extract):
     table = extract(BARE)
     assert table("releases") == [
-        {"release_id": 7, "master_id": None, "year": None, "country": None}]
+        {"release_id": 7, "master_id": None, "year": None, "country": None,
+         "unofficial": False}]
     assert (table("artists"), table("labels"), table("styles")) == ([], [], [])
+
+
+def formats(*descriptions_per_format):
+    return "<formats>" + "".join(
+        '<format name="CD" qty="1" text=""><descriptions>'
+        + "".join(f"<description>{d}</description>" for d in descriptions)
+        + "</descriptions></format>"
+        for descriptions in descriptions_per_format) + "</formats>"
+
+
+@pytest.mark.parametrize("body,unofficial", [
+    (formats(["Album", "Unofficial Release"]), True),
+    (formats(["Album"], [" Unofficial Release "]), True),
+    (formats(["Unofficial remix", "Promo"]), False),
+    (formats([]), False),
+    # Free text elsewhere in the release is not a format description.
+    ("<videos><video><description>Unofficial Release</description></video></videos>"
+     "<notes>Unofficial Release</notes>", False)])
+def test_unofficial_release_comes_from_format_descriptions(extract, body, unofficial):
+    table = extract(f'<release id="1">{body}</release>')
+    assert table("releases")[0]["unofficial"] is unofficial
 
 
 def test_records_survive_element_release(extract):
@@ -191,7 +214,8 @@ def test_empty_tables_keep_their_schema(tmp_path, make_xml_gz):
         "release_id", "discogs_label_id", "name", "catalog_number"]
     assert parts["styles"].schema.names == ["release_id", "value", "kind"]
     assert [parts["releases"].schema.field(name).type for name in
-            ("release_id", "master_id", "year")] == [pa.int64(), pa.int64(), pa.int32()]
+            ("release_id", "master_id", "year", "unofficial")] == [
+        pa.int64(), pa.int64(), pa.int32(), pa.bool_()]
 
 
 @pytest.mark.parametrize("value", [str(2**63), HUGE, TOO_LONG, "0", "²"])

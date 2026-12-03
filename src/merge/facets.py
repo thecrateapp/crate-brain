@@ -122,7 +122,8 @@ def _release_years(ev: ArtistEvidence, today: date) -> list[tuple[int, bool]]:
     years = []
     for group in ev.release_groups:
         year = _year(group.first_release_date)
-        # D5: a release group without any official release (bootlegs only) does not count.
+        # D5: a release group without any official release (only bootleg, promotional,
+        # withdrawn or status-less ones) does not count.
         if (group.official is False or year is None or not EARLIEST_RECORDING <= year <= last
                 or group.primary_type not in ORIGINAL_TYPES
                 or DERIVED_TYPES.intersection(group.secondary_types)):
@@ -277,8 +278,8 @@ def build_profile(ev: ArtistEvidence, taxonomy: Taxonomy,
         source = "mb_release_group" if _release_years(ev, today) else "mb_artist"
         facets["era"] = _entry([SOURCE_NAMES[source]], "high")
     if era.peak_era:
-        # Bootleg-only release groups no longer count, but the threshold is uncalibrated
-        # and mistyped reissues can still move the peak.
+        # Release groups without an official release no longer count, but the threshold
+        # is uncalibrated and mistyped reissues can still move the peak.
         facets["era.peak"] = _entry([SOURCE_NAMES["mb_release_group"]], "low")
 
     genres, genre_entry = _genres(ev, taxonomy)

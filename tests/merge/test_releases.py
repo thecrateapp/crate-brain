@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import duckdb
+import pyarrow.parquet as pq
 import pytest
 
+from src.etl.snapshot import SourceError, part_paths
 from src.merge import releases
 from src.merge.evidence import SPECIAL_MBIDS, _aggregate, _register, iter_evidence, missing_sources
 from src.merge.facets import era_of
@@ -79,6 +81,70 @@ def test_label_named_only_in_mb_label_takes_that_name(tmp_path):
     root = build_root(tmp_path / "nameless", tables)
     found = {e.mbid: e for e in iter_evidence(root, tmp_path / "w.duckdb")}
     assert ("Nameless Records", 1, 0) in found["A"].release_labels
+
+
+def add_discogs(tables, release_id, master_id, artist, label_id, name, unofficial=False,
+                styles=()):
+    discogs = tables["discogs_release"]
+    discogs["releases"].append(
+        {"release_id": release_id, "master_id": master_id, "unofficial": unofficial})
+    discogs["artists"].append({"release_id": release_id, "discogs_id": artist})
+    discogs["labels"].append({"release_id": release_id, "discogs_label_id": label_id, "name": name})
+    discogs["styles"] += [{"release_id": release_id, "value": style, "kind": "style"}
+                          for style in styles]
+
+
+def evidence_of(tmp_path, tables):
+    root = build_root(tmp_path / "variant", tables)
+    return {e.mbid: e for e in iter_evidence(root, tmp_path / "w.duckdb")}
+
+
+def test_unofficial_discogs_releases_give_no_labels_but_keep_their_styles(tmp_path):
+    tables = release_tables()
+    add_discogs(tables, 3000, 70, 1, 700, "Pirate Press", unofficial=True)
+    add_discogs(tables, 3001, None, 5, 700, "Pirate Press", unofficial=True, styles=("Noise",))
+    found = evidence_of(tmp_path, tables)
+    assert "Pirate Press" not in [name for name, *_ in found["A"].release_labels]
+    assert found["SELF"].release_labels == ()
+    assert found["SELF"].discogs_styles == {"Lo-Fi": 2, "Noise": 1}
+
+
+def test_discogs_releases_without_the_unofficial_column_stop_the_merge(tmp_path):
+    root = build_root(tmp_path / "old", release_tables())
+    for path in part_paths(root, "discogs_release", "releases"):
+        table = pq.read_table(path)
+        pq.write_table(table.drop_columns(["unofficial"]), path)
+    with pytest.raises(SourceError, match="re-extract discogs_release"):
+        list(iter_evidence(root, tmp_path / "w.duckdb"))
+
+
+def test_one_name_from_two_keys_takes_each_source_maximum(tmp_path):
+    tables = release_tables()
+    # An unlinked Discogs label under the name of A's MusicBrainz label.
+    for n in range(4):
+        add_discogs(tables, 3100 + n, 80 + n, 1, 800, "United Artists")
+    assert evidence_of(tmp_path, tables)["A"].release_labels[0] == ("United Artists", 3, 4)
+
+
+def ambiguous_tables():
+    """Discogs label 100 is linked from two MusicBrainz labels; A uses both, UA most."""
+    tables = release_tables()
+    tables["mb_label"]["labels"].append({"mbid": "L-UAR", "name": "United Artists Records"})
+    tables["mb_label"]["links"].append({"mbid": "L-UAR", "discogs_label_id": 100})
+    tables["mb_release"]["labels"].append(
+        {"release_mbid": "r3", "label_mbid": "L-UAR", "label_name": "United Artists Records"})
+    add_discogs(tables, 3200, 90, 5, 100, "United Artists")
+    return tables
+
+
+def test_ambiguous_discogs_link_follows_the_artists_own_musicbrainz_label(tmp_path):
+    labels = evidence_of(tmp_path, ambiguous_tables())["A"].release_labels
+    assert ("United Artists", 3, 2) in labels and ("United Artists Records", 1, 0) in labels
+
+
+def test_ambiguous_discogs_link_without_musicbrainz_use_keeps_its_name(tmp_path):
+    assert evidence_of(tmp_path, ambiguous_tables())["SELF"].release_labels == (
+        ("United Artists", 0, 1),)
 
 
 def test_snapshot_without_release_sources_still_merges(tmp_path):

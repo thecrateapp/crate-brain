@@ -17,6 +17,7 @@ from typing import Iterator
 
 import duckdb
 import pyarrow as pa
+import pyarrow.parquet as pq
 
 from src.common.names import normalize_name
 from src.etl import (extract_discogs_artists, extract_discogs_masters, extract_discogs_releases,
@@ -37,9 +38,11 @@ SOURCES[extract_wikidata.TERM_SOURCE] = extract_wikidata.TERM_SCHEMAS
 # other bracketed "special purpose" entries are recognised from the dump.
 SPECIAL_MBIDS = ("89ad4ac3-39f7-470e-963a-56509c546377", "125ec42a-7229-4250-afc5-e057484327fe")
 SPECIAL_DISCOGS = (194, 355)
+# Without these a source would silently mean something else (bootlegs counted as labels).
+REQUIRED_COLUMNS = {(extract_discogs_releases.SOURCE, "releases"): ("unofficial",)}
 MIN_AUDIO_TRACKS = 3
-MEMORY_LIMIT = "3GB"
-# Memory outside DuckDB's limit grows with threads: on the 2026-12-03 snapshot, with a
+MEMORY_LIMIT = "2GB"
+# Memory outside DuckDB's limit grows with threads: on the 2026-12-03 snapshot, with this
 # 2 GB limit, 22 threads peaked at 4.4 GB of RSS (or ran out of memory), 8 at 2.5 GB.
 THREADS = 8
 
@@ -111,10 +114,23 @@ def missing_sources(root: Path) -> list[str]:
     return [source for source in SOURCES if not _completed(root, source)]
 
 
+def check_columns(root: Path) -> None:
+    """Fail on a present source extracted before a column the merge cannot do without."""
+    for (source, table), columns in REQUIRED_COLUMNS.items():
+        paths = part_paths(root, source, table) if _completed(root, source) else []
+        missing = [column for column in columns
+                   if paths and column not in pq.read_schema(paths[0]).names]
+        if missing:
+            raise SourceError(
+                f"{source}.{table} under {root} lacks {', '.join(missing)}: it was extracted by "
+                f"an older extractor; re-extract {source} into a new snapshot directory")
+
+
 def _register(db: duckdb.DuckDBPyConnection, root: Path) -> None:
     """Expose every source table as ``<source>__<table>``; absent sources are empty."""
     if not _completed(root, REQUIRED):
         raise SourceError(f"{REQUIRED} is missing or incomplete under {root}")
+    check_columns(root)
     for source, schemas in SOURCES.items():
         for table, schema in schemas.items():
             name = f"{source}__{table}"

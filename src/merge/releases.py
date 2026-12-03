@@ -63,14 +63,17 @@ def aggregate(db: duckdb.DuckDBPyConnection) -> None:
       SELECT DISTINCT rg_mbid FROM mb_release__releases
       WHERE status = 'Official' AND rg_mbid IS NOT NULL;
 
-    -- A Discogs label claimed by several MusicBrainz labels keeps its own name.
+    CREATE TABLE discogs_label_candidates AS
+      SELECT DISTINCT discogs_label_id, mbid AS label_mbid FROM mb_label__links;
     CREATE TABLE discogs_label_links AS
-      SELECT discogs_label_id, min(mbid) AS label_mbid FROM mb_label__links
-      GROUP BY discogs_label_id HAVING count(DISTINCT mbid) = 1;
+      SELECT discogs_label_id, min(label_mbid) AS label_mbid FROM discogs_label_candidates
+      GROUP BY discogs_label_id HAVING count(*) = 1;
 
     -- The Discogs releases of each artist of the crosswalk, and what they count as.
+    -- Release styles use them all; labels only the official ones.
     CREATE TABLE discogs_units AS
-      SELECT x.mbid, a.release_id, coalesce('m' || r.master_id, 'r' || r.release_id) AS unit
+      SELECT x.mbid, a.release_id, coalesce('m' || r.master_id, 'r' || r.release_id) AS unit,
+             r.unofficial IS TRUE AS unofficial
       FROM crosswalk x
       JOIN discogs_release__artists a USING (discogs_id)
       JOIN discogs_release__releases r USING (release_id);
@@ -85,13 +88,32 @@ def aggregate(db: duckdb.DuckDBPyConnection) -> None:
       WHERE r.status = 'Official' AND NOT is_no_label(l.label_name)
         AND l.label_mbid IS DISTINCT FROM '{NO_LABEL_MBID}'
         AND c.artist_mbid NOT IN (SELECT mbid FROM placeholders);
+
+    -- A Discogs label linked from several MusicBrainz labels takes, for each artist, the
+    -- candidate that artist's own MusicBrainz releases use most; otherwise its name.
+    CREATE TABLE discogs_label_choices AS
+      SELECT mbid, discogs_label_id, first(label_mbid ORDER BY n DESC, label_mbid) AS label_mbid
+      FROM (
+        SELECT d.mbid, d.discogs_label_id, c.label_mbid, count(DISTINCT m.unit) AS n
+        FROM (SELECT DISTINCT u.mbid, l.discogs_label_id
+              FROM discogs_units u JOIN discogs_release__labels l USING (release_id)
+              WHERE NOT u.unofficial AND l.discogs_label_id NOT IN (
+                SELECT discogs_label_id FROM discogs_label_links)) d
+        JOIN discogs_label_candidates c USING (discogs_label_id)
+        JOIN label_rows m ON m.mbid = d.mbid AND m.label_key = c.label_mbid
+        GROUP BY 1, 2, 3)
+      GROUP BY mbid, discogs_label_id;
+
     INSERT INTO label_rows
-      SELECT DISTINCT u.mbid, coalesce(k.label_mbid, 'name:' || label_key_name(l.name)),
+      SELECT DISTINCT u.mbid,
+             coalesce(k.label_mbid, c.label_mbid, 'name:' || label_key_name(l.name)),
              'discogs', u.unit, label_display_name(l.name)
       FROM discogs_units u
       JOIN discogs_release__labels l USING (release_id)
       LEFT JOIN discogs_label_links k USING (discogs_label_id)
-      WHERE NOT is_no_label(l.name);
+      LEFT JOIN discogs_label_choices c
+        ON c.mbid = u.mbid AND c.discogs_label_id = l.discogs_label_id
+      WHERE NOT u.unofficial AND NOT is_no_label(l.name);
     DELETE FROM label_rows WHERE label_key IS NULL;
 
     -- MusicBrainz's own name for a label with an MBID, else its most common spelling.
@@ -113,16 +135,18 @@ def aggregate(db: duckdb.DuckDBPyConnection) -> None:
         GROUP BY mbid, label_key) c
       JOIN label_names n USING (label_key);
     """)
-    # Two keys under one displayed name (a linked and an unlinked "Spoon") show once,
-    # with the better count. D4: a label's weight is max(MusicBrainz, Discogs).
+    # Keys sharing a displayed name for one artist (a MusicBrainz label and an unlinked
+    # Discogs label called the same) are one label: each source keeps its larger count,
+    # and the name of a key with an MBID wins. D4: a label weighs max(MusicBrainz, Discogs).
     db.execute(partitioned("artist_labels", f"""
       SELECT mbid, name, mb_count, discogs_count FROM (
-        SELECT * FROM label_counts
+        SELECT mbid,
+               first(name ORDER BY label_key LIKE 'name:%', greatest(mb_count, discogs_count)
+                     DESC, label_key) AS name,
+               max(mb_count) AS mb_count, max(discogs_count) AS discogs_count
+        FROM label_counts
         WHERE hash(mbid) % {{slice}} AND name IS NOT NULL AND NOT is_no_label(name)
-        QUALIFY row_number() OVER (
-          PARTITION BY mbid, lower(name)
-          ORDER BY greatest(mb_count, discogs_count) DESC, mb_count + discogs_count DESC,
-                   label_key) = 1)
+        GROUP BY mbid, lower(name))
       QUALIFY row_number() OVER (
         PARTITION BY mbid ORDER BY greatest(mb_count, discogs_count) DESC, name) <= {MAX_LABELS}
     """))
@@ -133,7 +157,9 @@ def aggregate(db: duckdb.DuckDBPyConnection) -> None:
         FROM discogs_units u JOIN discogs_release__styles s USING (release_id)
         WHERE s.kind = 'style')
       GROUP BY mbid, value;
+    DROP TABLE discogs_label_candidates;
     DROP TABLE discogs_label_links;
+    DROP TABLE discogs_label_choices;
     DROP TABLE discogs_units;
     DROP TABLE label_rows;
     DROP TABLE label_names;

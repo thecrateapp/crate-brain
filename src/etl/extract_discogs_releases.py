@@ -16,10 +16,13 @@ from src.etl.snapshot import SnapshotWriter, run_extraction
 SOURCE = "discogs_release"
 YEAR = re.compile(r"\s*([0-9]{4})")
 EARLIEST_YEAR = 1860  # no sound recording is older
+# How Discogs marks a bootleg: one of the descriptions of any of its formats.
+UNOFFICIAL = "Unofficial Release"
+FORMAT_DESCRIPTIONS = "formats/format/descriptions/description"
 SCHEMAS = {
     "releases": pa.schema([
         ("release_id", pa.int64()), ("master_id", pa.int64()), ("year", pa.int32()),
-        ("country", pa.string())]),
+        ("country", pa.string()), ("unofficial", pa.bool_())]),
     "artists": pa.schema([("release_id", pa.int64()), ("discogs_id", pa.int64())]),
     "labels": pa.schema([
         ("release_id", pa.int64()), ("discogs_label_id", pa.int64()), ("name", pa.string()),
@@ -55,7 +58,9 @@ def convert(element: etree._Element) -> dict[str, list[dict]] | None:
         "releases": [{
             "release_id": release_id, "master_id": parse_id(element.findtext("master_id")),
             "year": _year(element.findtext("released")),
-            "country": _text(element.findtext("country"))}],
+            "country": _text(element.findtext("country")),
+            "unofficial": any(_text(node.text) == UNOFFICIAL
+                              for node in element.iterfind(FORMAT_DESCRIPTIONS))}],
         "artists": [{"release_id": release_id, "discogs_id": artist}
                     for artist in artists if artist is not None],
         "labels": [{"release_id": release_id, "discogs_label_id": label_id, "name": name,
