@@ -227,7 +227,7 @@ pasos 8 y 10 pertenece a la vía aparcada.
 - El vocabulario de tags contiene ruido, como cadenas puramente numéricas.
 - El dataset de entidades pide en la respuesta datos acústicos e IDs internos que no se
   pueden deducir del nombre. No debe usarse para entrenar tal cual.
-- Los scripts antiguos no tienen pruebas. El repositorio git no tiene remoto.
+- Los scripts antiguos no tienen pruebas.
 
 ## Resultados (2026-12-03)
 
