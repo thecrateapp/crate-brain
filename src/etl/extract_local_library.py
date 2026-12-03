@@ -1,4 +1,10 @@
-"""Export the local library artists and their audio profiles into Parquet."""
+"""Export the local library artists, their audio profiles and tracks into Parquet.
+
+Tracks are deduplicated by recording, fingerprint and local ID with the query of
+the entity profile builder, and streamed in batches. Each one points at the
+library artist carrying its artist name: the exact name, else the only artist with
+that name ignoring case and outer spaces.
+"""
 from __future__ import annotations
 
 import argparse
@@ -10,12 +16,28 @@ from pathlib import Path
 
 import psycopg
 import pyarrow as pa
+from psycopg.rows import dict_row
 
 from src.etl.aggregate_audio_features import compute_profiles
 from src.etl.snapshot import SnapshotWriter
+from src.merge.build_music_entity_profiles import TRACKS_SQL
 
 SOURCE = "local_library"
 DEFAULT_DSN = "postgresql://crate_local:crate_local_dev_only@127.0.0.1:55439/crate"
+# Tracks fetched from Postgres at a time, and per Parquet part.
+TRACK_BATCH = 20_000
+LIBRARY_TRACKS_SQL = f"""
+SELECT base.*, coalesce(exact.id, single.id) AS artist_local_id
+FROM ({TRACKS_SQL}) AS base
+LEFT JOIN library_artists exact ON exact.name=base.artist_name
+LEFT JOIN (SELECT lower(btrim(name)) AS norm_name, min(id) AS id FROM library_artists
+           GROUP BY lower(btrim(name)) HAVING count(*)=1) single
+  ON single.norm_name=lower(btrim(base.artist_name))
+ORDER BY base.id
+"""
+# Columns copied from the query under the same name.
+_AUDIO_COLUMNS = ("bpm", "audio_key", "audio_scale", "energy", "danceability", "valence",
+                  "acousticness", "instrumentalness", "loudness", "dynamic_range")
 SCHEMAS = {
     "artists": pa.schema([
         ("local_id", pa.int64()), ("name", pa.string()), ("mbid", pa.string()),
@@ -26,6 +48,19 @@ SCHEMAS = {
         ("rhythm_feel", pa.list_(pa.string())), ("sonic_traits", pa.list_(pa.string())),
         ("sonic_peers", pa.list_(pa.string())), ("mbid_collision", pa.bool_())]),
     "genres": pa.schema([("local_id", pa.int64()), ("tag", pa.string()), ("votes", pa.int64())]),
+    # artist_local_id is the library artist of the track, if any; the release group is
+    # deliberately not exported: it comes from MusicBrainz through release_mbid.
+    "tracks": pa.schema([
+        ("local_id", pa.int64()), ("artist_local_id", pa.int64()),
+        ("recording_mbid", pa.string()), ("release_mbid", pa.string()),
+        ("title", pa.string()), ("album", pa.string()), ("artist", pa.string()),
+        ("track_number", pa.int64()), ("disc_number", pa.int64()), ("duration", pa.float64()),
+        ("genre", pa.string()), ("bpm", pa.float64()), ("audio_key", pa.string()),
+        ("audio_scale", pa.string()), ("energy", pa.float64()), ("mood_json", pa.string()),
+        ("danceability", pa.float64()), ("valence", pa.float64()),
+        ("acousticness", pa.float64()), ("instrumentalness", pa.float64()),
+        ("loudness", pa.float64()), ("dynamic_range", pa.float64()),
+        ("audio_fingerprint", pa.string())]),
 }
 GENRE_SEPARATORS = re.compile(r"[,;/]")
 
@@ -56,6 +91,21 @@ def audio_rows(profiles: list[dict]) -> list[dict]:
     } for p in profiles]
 
 
+def track_rows(records: list[dict]) -> list[dict]:
+    """Snapshot rows from :data:`LIBRARY_TRACKS_SQL` records."""
+    return [{
+        "local_id": r["id"], "artist_local_id": r["artist_local_id"],
+        "recording_mbid": _mbid(r["musicbrainz_trackid"]),
+        "release_mbid": _mbid(r["musicbrainz_albumid"]),
+        "title": r["title"], "album": r["album_name"], "artist": r["artist_name"],
+        "track_number": r["track_number"], "disc_number": r["disc_number"],
+        "duration": r["duration"], "genre": r["genre"],
+        "mood_json": None if r["mood_json"] is None else json.dumps(r["mood_json"]),
+        "audio_fingerprint": (r["audio_fingerprint"] or "").strip() or None,
+        **{column: r[column] for column in _AUDIO_COLUMNS},
+    } for r in records]
+
+
 def _mbid(value: str | None) -> str | None:
     return (value or "").strip().lower() or None
 
@@ -76,11 +126,18 @@ def run(dsn: str, root: Path) -> dict:
                            WHERE btrim(coalesce(al.genre,''))<>''""")
             genres = genre_rows(artist_tags, cur.fetchall())
         profiles = compute_profiles(pg)
-    writer = SnapshotWriter(root, SOURCE, None, SCHEMAS)
-    writer.add(1, {"artists": artists, "audio": audio_rows(profiles), "genres": genres})
-    manifest = writer.finish(1)
+        writer = SnapshotWriter(root, SOURCE, None, SCHEMAS, batch_records=TRACK_BATCH)
+        writer.add(1, {"artists": artists, "audio": audio_rows(profiles), "genres": genres})
+        tracks = 0
+        with pg.cursor(name="library_tracks", row_factory=dict_row) as cur:
+            cur.execute(LIBRARY_TRACKS_SQL)
+            while batch := cur.fetchmany(TRACK_BATCH):
+                tracks += len(batch)
+                # Position 1 is the batch above; each track takes the next one.
+                writer.add(1 + tracks, {"tracks": track_rows(batch)})
+    manifest = writer.finish(1 + tracks)
     print(f"{SOURCE}: {len(artists):,} artists, {len(profiles):,} audio profiles, "
-          f"{len(genres):,} genre tags", flush=True)
+          f"{len(genres):,} genre tags, {tracks:,} tracks", flush=True)
     return manifest
 
 

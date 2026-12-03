@@ -14,7 +14,7 @@ import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 import psycopg
 import duckdb
@@ -72,6 +72,14 @@ SELECT id,title,musicbrainz_trackid,musicbrainz_albumid,track_number,disc_number
        album_name,musicbrainz_releasegroupid,artist_name,artist_mbid
 FROM ranked WHERE duplicate_rank=1 ORDER BY id
 """
+
+# TRACKS_SQL's columns, in order, under the names track_profile reads.
+TRACK_COLUMNS = (
+    "local_id", "title", "recording_mbid", "release_mbid", "track_number", "disc_number",
+    "duration", "genre", "bpm", "audio_key", "audio_scale", "energy", "mood_json",
+    "danceability", "valence", "acousticness", "instrumentalness", "loudness",
+    "dynamic_range", "audio_fingerprint", "album", "release_group_mbid", "artist",
+    "artist_mbid")
 
 
 def as_list(value: Any) -> list[str]:
@@ -186,40 +194,57 @@ def load_album_groups(pg) -> tuple[list[AlbumProfile], set[str]]:
     return profiles, tag_set
 
 
+def track_confidence(recording_mbid: str | None, artist_mbid: str | None) -> str:
+    if not recording_mbid:
+        return "low"
+    return "high" if artist_mbid else "medium"
+
+
+def track_profile(row: Mapping[str, Any], *, artist_mbid: str | None,
+                  release_group_mbid: str | None, genres: list[str], raw_genres: list[str],
+                  confidence: str) -> TrackProfile:
+    """One validated profile from a library row keyed like :data:`TRACK_COLUMNS`.
+
+    Identity, release group, genres and confidence are the caller's decisions.
+    """
+    recording_mbid, fingerprint = row["recording_mbid"], row["audio_fingerprint"]
+    entity_id = recording_mbid or (
+        f"fp:sha256:{hashlib.sha256(fingerprint.encode()).hexdigest()}"
+        if fingerprint else f"local-track:{row['local_id']}")
+    features = TrackAudioFeatures(
+        bpm=row["bpm"], key=row["audio_key"], scale=row["audio_scale"], energy=row["energy"],
+        danceability=row["danceability"], valence=row["valence"],
+        acousticness=row["acousticness"], instrumentalness=row["instrumentalness"],
+        loudness=row["loudness"], dynamic_range=row["dynamic_range"],
+        moods=canonical_moods(as_moods(row["mood_json"])),
+    )
+    return TrackProfile.model_validate({
+        "entity_id": entity_id, "track": row["title"],
+        "recording_mbid": recording_mbid, "release_mbid": row["release_mbid"],
+        "release_group_mbid": release_group_mbid, "album": row["album"],
+        "artist": row["artist"], "artist_mbid": artist_mbid,
+        "track_number": row["track_number"], "disc_number": row["disc_number"],
+        "duration_seconds": row["duration"], "genres": genres,
+        "raw_genres": raw_genres, "audio": features.model_dump(mode="python"),
+        "confidence": confidence,
+    })
+
+
 def iter_track_profiles(pg, tag_set: set[str]):
     with pg.cursor(name="track_profile_source") as cur:
         cur.execute(TRACKS_SQL)
         while batch := cur.fetchmany(2500):
-            for row in batch:
-                (local_id,title,recording_mbid,release_mbid,track_no,disc_no,duration,
-                 genre,bpm,key,scale,energy,mood,danceability,valence,acousticness,
-                 instrumentalness,loudness,dynamic_range,fingerprint,album,
-                 release_group_mbid,artist,artist_mbid) = row
-                if not title or not artist:
+            for values in batch:
+                row = dict(zip(TRACK_COLUMNS, values, strict=True))
+                if not row["title"] or not row["artist"]:
                     continue
-                raw_genres = genre_values(genre)
+                raw_genres = genre_values(row["genre"])
                 tag_set.update(raw_genres)
-                entity_id = recording_mbid or (
-                    f"fp:sha256:{hashlib.sha256(fingerprint.encode()).hexdigest()}"
-                    if fingerprint else f"local-track:{local_id}")
-                moods = canonical_moods(as_moods(mood))
-                features = TrackAudioFeatures(
-                    bpm=bpm, key=key, scale=scale, energy=energy,
-                    danceability=danceability, valence=valence,
-                    acousticness=acousticness, instrumentalness=instrumentalness,
-                    loudness=loudness, dynamic_range=dynamic_range, moods=moods,
-                )
-                confidence = "high" if recording_mbid and artist_mbid else "medium" if recording_mbid else "low"
-                yield TrackProfile.model_validate({
-                    "entity_id": entity_id, "track": title,
-                    "recording_mbid": recording_mbid, "release_mbid": release_mbid,
-                    "release_group_mbid": release_group_mbid, "album": album,
-                    "artist": artist, "artist_mbid": artist_mbid,
-                    "track_number": track_no, "disc_number": disc_no,
-                    "duration_seconds": duration, "genres": unique_genres(raw_genres),
-                    "raw_genres": raw_genres, "audio": features.model_dump(mode="python"),
-                    "confidence": confidence,
-                })
+                yield track_profile(
+                    row, artist_mbid=row["artist_mbid"],
+                    release_group_mbid=row["release_group_mbid"],
+                    genres=unique_genres(raw_genres), raw_genres=raw_genres,
+                    confidence=track_confidence(row["recording_mbid"], row["artist_mbid"]))
 
 
 def library_artist_tags(pg) -> set[str]:

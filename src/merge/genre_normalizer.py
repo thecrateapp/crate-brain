@@ -21,12 +21,13 @@ def analyze_tag(raw_tag: str, context_tags: list[str] | tuple[str, ...] = ()) ->
     return default_taxonomy().analyze(raw_tag, context_tags)
 
 
-def unique_genres(tags: list[str]) -> list[str]:
+def unique_genres(tags: list[str], taxonomy: Taxonomy | None = None) -> list[str]:
     """Return canonical genre labels in first-seen order."""
+    taxonomy = taxonomy or default_taxonomy()
     output = []
     for tag in tags:
         context = [other for other in tags if other != tag]
-        for match in analyze_tag(str(tag), context_tags=context).genres:
+        for match in taxonomy.analyze(str(tag), context).genres:
             if match.confidence >= 0.7 and match.name not in output:
                 output.append(match.name)
     return output

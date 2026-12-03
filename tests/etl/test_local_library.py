@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import json
 
+import pyarrow.parquet as pq
 import pytest
 
+from src.etl import extract_local_library
 from src.etl.aggregate_audio_features import build_peers, tempo_profile
-from src.etl.extract_local_library import audio_rows, genre_rows
+from src.etl.extract_local_library import SCHEMAS, audio_rows, genre_rows, track_rows
+from src.etl.snapshot import part_paths
 
 PROFILE = {
     "artist_id": 1, "artist_mbid": "m", "track_count": 4, "tempo_profile": None,
@@ -41,3 +44,88 @@ def test_audio_rows_serialise_mood_scores():
     row = audio_rows([PROFILE])[0]
     assert json.loads(row["mood_scores_json"]) == {"sad": 0.7}
     assert (row["local_id"], row["mbid"], row["sonic_peers"]) == (1, "m", ["B"])
+
+
+def _record(local_id, **fields):
+    """One row of the library tracks query, as a dictionary cursor returns it."""
+    names = ("title", "musicbrainz_trackid", "musicbrainz_albumid", "track_number",
+             "disc_number", "duration", "genre", "bpm", "audio_key", "audio_scale", "energy",
+             "mood_json", "danceability", "valence", "acousticness", "instrumentalness",
+             "loudness", "dynamic_range", "audio_fingerprint", "album_name",
+             "musicbrainz_releasegroupid", "artist_name", "artist_mbid", "artist_local_id")
+    return {"id": local_id, **dict.fromkeys(names), **fields}
+
+
+def test_track_rows_normalise_ids_and_serialise_moods():
+    row = track_rows([_record(
+        7, title="T", musicbrainz_trackid=" REC ", musicbrainz_albumid="  ",
+        musicbrainz_releasegroupid="never-exported", album_name="Album", artist_name="A",
+        artist_local_id=3, mood_json={"sad": 0.7}, audio_fingerprint=" FP ", bpm=120.0)])[0]
+    assert set(row) == set(SCHEMAS["tracks"].names)
+    assert (row["local_id"], row["artist_local_id"], row["recording_mbid"],
+            row["release_mbid"]) == (7, 3, "rec", None)
+    assert (row["title"], row["album"], row["artist"], row["bpm"]) == ("T", "Album", "A", 120.0)
+    assert json.loads(row["mood_json"]) == {"sad": 0.7}
+    assert row["audio_fingerprint"] == "FP"
+    assert "never-exported" not in row.values()
+
+
+def test_track_rows_keep_missing_values_null():
+    row = track_rows([_record(1, audio_fingerprint=" ")])[0]
+    assert (row["mood_json"], row["audio_fingerprint"], row["recording_mbid"]) == (None,) * 3
+
+
+class _Cursor:
+    def __init__(self, tracks):
+        self.tracks, self.rows = tracks, []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql):
+        if "duplicate_rank" in sql:
+            self.rows = list(self.tracks)
+        elif sql.startswith("SELECT id,name,mbid"):
+            self.rows = [(3, "A", "M", "ES", None)]
+        else:
+            self.rows = []
+
+    def fetchall(self):
+        return self.rows
+
+    def fetchmany(self, size):
+        batch, self.rows = self.rows[:size], self.rows[size:]
+        return batch
+
+
+class _Connection(_Cursor):
+    read_only = False
+
+    def cursor(self, name=None, row_factory=None):
+        return _Cursor(self.tracks)
+
+
+def test_run_streams_tracks_into_the_snapshot(tmp_path, monkeypatch):
+    records = [_record(n, title=f"T{n}", artist_name="A", artist_local_id=3)
+               for n in range(1, 8)]
+    connection = _Connection(records)
+    monkeypatch.setattr(extract_local_library.psycopg, "connect", lambda dsn: connection)
+    monkeypatch.setattr(extract_local_library, "compute_profiles", lambda pg: [])
+    monkeypatch.setattr(extract_local_library, "TRACK_BATCH", 3)
+    manifest = extract_local_library.run("unused", tmp_path)
+    assert manifest["completed"] and connection.read_only
+    paths = part_paths(tmp_path, "local_library", "tracks")
+    assert len(paths) > 1
+    assert [row["local_id"] for path in paths
+            for row in pq.read_table(path).to_pylist()] == list(range(1, 8))
+    assert pq.read_table(part_paths(tmp_path, "local_library", "artists")[0]).num_rows == 1
+
+
+def test_empty_library_still_writes_a_tracks_part(tmp_path, monkeypatch):
+    monkeypatch.setattr(extract_local_library.psycopg, "connect", lambda dsn: _Connection([]))
+    monkeypatch.setattr(extract_local_library, "compute_profiles", lambda pg: [])
+    extract_local_library.run("unused", tmp_path)
+    assert pq.read_table(part_paths(tmp_path, "local_library", "tracks")[0]).num_rows == 0

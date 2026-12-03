@@ -1,0 +1,220 @@
+"""Library track profiles: identity, release groups, genres and the canonical table."""
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import date
+
+import pyarrow.parquet as pq
+import pytest
+
+from src.dataset.schema import TrackProfile
+from src.etl.snapshot import SourceError
+from src.merge import build_canonical
+from src.merge.build_music_entity_profiles import TRACK_COLUMNS, iter_track_profiles
+from src.merge.tracks import iter_track_rows, iter_tracks
+from tests.merge.conftest import build_root, sample_tables
+
+FINGERPRINT = "AQADtMmSSlmS"
+
+
+def _track(local_id, recording_mbid, artist_local_id, **fields):
+    return {"local_id": local_id, "recording_mbid": recording_mbid,
+            "artist_local_id": artist_local_id, "title": f"Title {local_id}",
+            "artist": "Library Name", **fields}
+
+
+def track_tables() -> dict[str, dict[str, list[dict]]]:
+    """Library artists 1 (MBID A), 3 (matches "Artist B" by name) and 4 (unknown)."""
+    tables = sample_tables()
+    tables["mb_release_group"]["tags"].append(
+        {"rg_mbid": "rg1", "tag": "vaporwave", "votes": 1, "is_genre": True})
+    library = tables["local_library"]
+    library["artists"] += [{"local_id": 3, "name": "Artist B"},
+                           {"local_id": 4, "name": "Nobody Known"}]
+    library["tracks"] = [
+        _track(1, "rec1", 1, release_mbid="r1", title="Baba O'Riley", album="Who's Next",
+               artist="Local A", track_number=1, disc_number=1, duration=300.5,
+               genre="Vaporwave; Rock", bpm=117.0, audio_key="F", audio_scale="major",
+               energy=0.8, mood_json='{"sad": 0.9, "party": 0.4, "happy": 0}',
+               danceability=0.5, valence=0.4, acousticness=0.1, instrumentalness=0.0,
+               loudness=-9.5, dynamic_range=7.0, audio_fingerprint="other"),
+        _track(2, "gone", 1, release_mbid="r-gone", album="Who's Next"),
+        _track(3, "matched", 3, release_mbid="r1"),
+        _track(4, "own", 4),
+        _track(5, None, 1, audio_fingerprint=FINGERPRINT, album="Who's Next"),
+        _track(6, None, 4),
+        _track(7, "orphan", None),
+        _track(8, "untitled", 1, title=""),
+        _track(9, "rec1", 1, title="Second Copy"),
+    ]
+    return tables
+
+
+@pytest.fixture(scope="module")
+def track_root(tmp_path_factory):
+    return build_root(tmp_path_factory.mktemp("tracks") / "snap", track_tables())
+
+
+@pytest.fixture(scope="module")
+def rows(track_root):
+    return {profile.entity_id: (key, profile) for key, profile in iter_track_rows(track_root)}
+
+
+@pytest.fixture(scope="module")
+def tracks(track_root):
+    return {profile.entity_id: profile for profile in iter_tracks(track_root)}
+
+
+def test_release_group_comes_from_release_id(tracks):
+    assert tracks["rec1"].release_group_mbid == "rg1"
+
+
+def test_unknown_release_is_still_published(tracks):
+    assert tracks["gone"].release_group_mbid is None
+    assert tracks["gone"].release_mbid == "r-gone"
+
+
+def test_release_group_is_never_taken_from_the_album_title(tracks):
+    track = tracks[f"fp:sha256:{hashlib.sha256(FINGERPRINT.encode()).hexdigest()}"]
+    assert (track.album, track.release_mbid, track.release_group_mbid) == (
+        "Who's Next", None, None)
+
+
+def test_name_matched_artist_lowers_confidence(tracks):
+    assert tracks["matched"].confidence == "low"
+    assert tracks["matched"].artist_mbid == "B"
+
+
+def test_artist_with_local_id_has_no_mbid(tracks, rows):
+    assert tracks["own"].artist_mbid is None
+    assert rows["own"][0] == "local:4"
+
+
+def test_artist_key_is_the_local_identity(rows):
+    assert {entity: key for entity, (key, _) in rows.items() if entity in
+            ("rec1", "matched", "orphan")} == {"rec1": "A", "matched": "B", "orphan": None}
+    assert rows["orphan"][1].artist_mbid is None
+
+
+def test_confidence_follows_the_recording_and_artist_ids(tracks):
+    assert tracks["rec1"].confidence == "high"
+    assert tracks["own"].confidence == "medium"
+    assert tracks["local-track:6"].confidence == "low"
+    assert tracks[f"fp:sha256:{hashlib.sha256(FINGERPRINT.encode()).hexdigest()}"
+                  ].confidence == "low"
+
+
+def test_one_profile_per_entity_and_untitled_tracks_are_skipped(tracks, track_root):
+    assert tracks["rec1"].track == "Baba O'Riley"
+    assert "untitled" not in tracks
+    assert len(list(iter_tracks(track_root))) == len(tracks) == 7
+
+
+def test_profile_fields_come_from_the_library(tracks):
+    track = tracks["rec1"]
+    assert (track.recording_mbid, track.artist, track.artist_mbid, track.album) == (
+        "rec1", "Local A", "A", "Who's Next")
+    assert (track.track_number, track.disc_number, track.duration_seconds) == (1, 1, 300.5)
+    assert (track.audio.bpm, track.audio.key, track.audio.scale) == (117.0, "F", "major")
+    assert track.audio.moods == ["melancholic", "energetic"]
+    TrackProfile.model_validate(track.model_dump())
+
+
+def test_genres_use_the_catalog_taxonomy(tracks):
+    # "vaporwave" is a genre only in the vocabulary built from the snapshot.
+    assert tracks["rec1"].genres == ["vaporwave", "rock"]
+    assert tracks["rec1"].raw_genres == ["Vaporwave; Rock"]
+
+
+def test_track_without_evidence_stays_empty(tracks):
+    track = tracks["own"]
+    assert (track.genres, track.raw_genres, track.audio.moods) == ([], [], [])
+    assert (track.audio.bpm, track.album, track.duration_seconds) == (None, None, None)
+
+
+class _Postgres:
+    """A server-side cursor over one row of ``TRACKS_SQL``."""
+
+    def __init__(self, row):
+        self.rows = [row]
+
+    def cursor(self, name):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql):
+        pass
+
+    def fetchmany(self, size):
+        rows, self.rows = self.rows, []
+        return rows
+
+
+def test_entity_builder_shares_the_conversion():
+    values = {"local_id": 9, "title": "T", "recording_mbid": "rec", "genre": "Rock",
+              "release_group_mbid": "library-rg", "artist": "A", "artist_mbid": "A"}
+    tags: set[str] = set()
+    [profile] = iter_track_profiles(
+        _Postgres(tuple(values.get(column) for column in TRACK_COLUMNS)), tags)
+    assert (profile.entity_id, profile.release_group_mbid, profile.genres,
+            profile.confidence, tags) == ("rec", "library-rg", ["rock"], "high", {"Rock"})
+
+
+def test_without_release_source_tracks_have_no_release_group(tmp_path):
+    tables = {k: v for k, v in track_tables().items() if k != "mb_release"}
+    root = build_root(tmp_path / "norelease", tables)
+    assert {p.release_group_mbid for p in iter_tracks(root)} == {None}
+
+
+def _forget_tracks(root):
+    manifest = root / "local_library" / "manifest.json"
+    data = json.loads(manifest.read_text())
+    del data["parts"]["tracks"]
+    manifest.write_text(json.dumps(data))
+
+
+def test_library_extracted_before_tracks_is_a_clear_error(tmp_path):
+    root = build_root(tmp_path / "old", track_tables())
+    _forget_tracks(root)
+    with pytest.raises(SourceError, match="re-extract local_library"):
+        list(iter_tracks(root))
+
+
+def test_canonical_build_rejects_an_old_library_before_writing(tmp_path):
+    root = build_root(tmp_path / "2026-12-03", track_tables())
+    build_canonical.run(root, date(2026, 12, 3))
+    _forget_tracks(root)
+    with pytest.raises(SourceError, match="re-extract local_library"):
+        build_canonical.run(root, date(2026, 12, 3))
+    assert (root / "canonical" / "manifest.json").exists()
+
+
+def test_canonical_tracks_parquet(tmp_path):
+    root = build_root(tmp_path / "2026-12-03", track_tables())
+    manifest = build_canonical.run(root, date(2026, 12, 3))
+    table = pq.read_table(root / "canonical" / "tracks.parquet")
+    assert table.column_names == ["entity_id", "recording_mbid", "artist_key", "title_norm",
+                                  "profile_json"]
+    found = {row["entity_id"]: row for row in table.to_pylist()}
+    assert manifest["tracks"] == len(found) == 7
+    assert manifest["tracks_with_genres"] == 1
+    assert (found["rec1"]["recording_mbid"], found["rec1"]["artist_key"],
+            found["rec1"]["title_norm"]) == ("rec1", "A", "baba o riley")
+    assert found["own"]["artist_key"] == "local:4"
+    assert found["local-track:6"]["recording_mbid"] is None
+    TrackProfile.model_validate_json(found["rec1"]["profile_json"])
+    assert not list((root / "canonical").glob("*.tmp"))
+
+
+def test_snapshot_without_a_library_still_builds(tmp_path):
+    tables = {k: v for k, v in track_tables().items() if k != "local_library"}
+    root = build_root(tmp_path / "2026-12-03", tables)
+    manifest = build_canonical.run(root, date(2026, 12, 3))
+    assert manifest["tracks"] == 0
+    assert pq.read_table(root / "canonical" / "tracks.parquet").num_rows == 0

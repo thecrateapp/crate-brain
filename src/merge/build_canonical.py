@@ -1,4 +1,5 @@
-"""Turn the source snapshots into canonical artist and album tables with provenance."""
+"""Turn the source snapshots into canonical artist and album tables with provenance,
+plus the track profiles of the local library."""
 from __future__ import annotations
 
 import argparse
@@ -18,6 +19,7 @@ from src.merge.albums import AlbumEvidence, build_album, iter_albums
 from src.merge.evidence import ArtistEvidence, genre_vocabulary, iter_evidence, missing_sources
 from src.merge.facets import build_profile
 from src.merge.taxonomy import Taxonomy
+from src.merge.tracks import check_tracks, iter_track_rows
 
 BATCH = 20_000
 ARTISTS = pa.schema([
@@ -30,6 +32,9 @@ ALBUMS = pa.schema([
     ("rg_mbid", pa.string()), ("artist_mbid", pa.string()), ("title_norm", pa.string()),
     ("first_date", pa.string()), ("official", pa.bool_()), ("profile_json", pa.string()),
     ("facets_json", pa.string()), ("content_hash", pa.string())])
+TRACKS = pa.schema([
+    ("entity_id", pa.string()), ("recording_mbid", pa.string()), ("artist_key", pa.string()),
+    ("title_norm", pa.string()), ("profile_json", pa.string())])
 
 
 def name_rows(ev: ArtistEvidence) -> list[dict]:
@@ -86,9 +91,32 @@ def _write_albums(root: Path, out: Path, taxonomy: Taxonomy) -> dict[str, int]:
     return counts
 
 
+def _write_tracks(root: Path, out: Path, taxonomy: Taxonomy) -> dict[str, int]:
+    """Write ``tracks.parquet.tmp`` by batches; the caller renames it."""
+    counts = {"tracks": 0, "tracks_with_genres": 0}
+    rows: list[dict] = []
+    with pq.ParquetWriter(out / "tracks.parquet.tmp", TRACKS) as writer:
+        for artist_key, profile in iter_track_rows(root, taxonomy, out):
+            rows.append({
+                "entity_id": profile.entity_id, "recording_mbid": profile.recording_mbid,
+                "artist_key": artist_key, "title_norm": normalize_name(profile.track),
+                "profile_json": profile.model_dump_json(),
+            })
+            counts["tracks"] += 1
+            counts["tracks_with_genres"] += bool(profile.genres)
+            if len(rows) >= BATCH:
+                writer.write_table(pa.Table.from_pylist(rows, schema=TRACKS))
+                rows.clear()
+        if rows:
+            writer.write_table(pa.Table.from_pylist(rows, schema=TRACKS))
+    return counts
+
+
 def run(root: Path, today: date) -> dict:
     """Write ``root/canonical``; its manifest appears only once everything is written."""
     root = Path(root)
+    # Fails now rather than after the artists and albums.
+    check_tracks(root)
     out = root / "canonical"
     out.mkdir(parents=True, exist_ok=True)
     (out / "manifest.json").unlink(missing_ok=True)
@@ -123,7 +151,8 @@ def run(root: Path, today: date) -> dict:
         for writer in writers.values():
             writer.close()
     counts.update(_write_albums(root, out, taxonomy))
-    for name in (*targets, "albums"):
+    counts.update(_write_tracks(root, out, taxonomy))
+    for name in (*targets, "albums", "tracks"):
         os.replace(out / f"{name}.parquet.tmp", out / f"{name}.parquet")
     (out / "vocabulary.json").write_text(
         json.dumps(vocabulary, ensure_ascii=False), encoding="utf-8")
