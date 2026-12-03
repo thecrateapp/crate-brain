@@ -14,6 +14,7 @@ import pycountry
 
 from src.dataset.schema import ArtistProfile, Era, Origin, Rhythm
 from src.merge.evidence import ArtistEvidence
+from src.merge.scenes import matching
 from src.merge.taxonomy import Taxonomy
 
 GENRE_WEIGHTS = {"mb_artist": 1.0, "mb_release_group": 0.8, "discogs": 0.8, "wikidata": 0.6,
@@ -32,6 +33,7 @@ MIN_GENRE_CONFIDENCE = 0.7
 MAX_GENRES = 5
 MAX_MOODS = 4
 MAX_PEERS = 5
+MAX_SCENES = 5
 AUDIO_MOODS = {"sad": "melancholic", "dark": "dark", "happy": "upbeat", "party": "energetic",
                "relaxed": "relaxed", "aggressive": "aggressive"}
 MOOD_THRESHOLD = 0.5
@@ -200,6 +202,35 @@ def _wikidata_scenes(ev: ArtistEvidence, taxonomy: Taxonomy) -> list[str]:
                               for scene in taxonomy.analyze(label).scenes))
 
 
+def _scenes(ev: ArtistEvidence, taxonomy: Taxonomy, origin: Origin, era: Era,
+            genres: list[str]) -> tuple[list[str], dict | None]:
+    """Scenes named by tags or P135 first, then those of reviewed place, era and sound rules.
+
+    A person's city is their birthplace, so a rule only speaks for a person
+    without any named scene, and with low confidence.
+    """
+    named, sources = _tag_facet(ev, taxonomy, "scenes")
+    movements = _wikidata_scenes(ev, taxonomy)
+    if movements:
+        named = list(dict.fromkeys(named + movements))
+        sources = [*sources, "wikidata"]
+    group = ev.artist_type == "Group"
+    ruled: list[str] = []
+    if group or not named:
+        ruled = [scene for scene in matching(
+            taxonomy.scenes_in(origin.country), city=origin.city, country=origin.country,
+            genres=genres, decades=era.active_decades) if scene not in named]
+    scenes = (named + ruled)[:MAX_SCENES]
+    if not scenes:
+        return [], None
+    if not set(ruled) & set(scenes):
+        return scenes, _entry(sources, "medium")
+    sources = [*sources, "scene_rule"]
+    if ev.name_match:
+        return scenes, _entry([*sources, "name_match"], "low")
+    return scenes, _entry(sources, "medium" if group else "low")
+
+
 def _genres(ev: ArtistEvidence, taxonomy: Taxonomy) -> tuple[list[str], dict | None]:
     votes = _genre_votes({"mb_artist": ev.mb_tags, "mb_release_group": ev.rg_tags,
                           "discogs": _discogs_votes(ev, taxonomy),
@@ -286,13 +317,9 @@ def build_profile(ev: ArtistEvidence, taxonomy: Taxonomy,
     if genre_entry:
         facets["genres"] = genre_entry
 
-    scenes, scene_sources = _tag_facet(ev, taxonomy, "scenes")
-    movements = _wikidata_scenes(ev, taxonomy)
-    if movements:
-        scenes = list(dict.fromkeys(scenes + movements))
-        scene_sources = [*scene_sources, "wikidata"]
-    if scenes:
-        facets["scene"] = _entry(scene_sources, "medium")
+    scenes, scene_entry = _scenes(ev, taxonomy, origin, era, genres)
+    if scene_entry:
+        facets["scene"] = scene_entry
 
     record_labels, label_entry = _labels(ev)
     if label_entry:

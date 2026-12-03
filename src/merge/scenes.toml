@@ -1,0 +1,1123 @@
+# Music scenes: a place, an era and a sound. Subcultures and ideologies are not scenes.
+#
+# Only entries with reviewed = true are used, to recognise tags and Wikidata P135 by
+# name or alias and to give scenes by rule (source scene_rule). An artist matches when
+# its country is the same and, if the place names a city, its city too; it has one of
+# the genres; and one of its active decades overlaps first_year..last_year.
+# Countries, cities and genres are spelled as the catalog publishes them. A genre may
+# not also be the name or alias of a scene. Review report: src/eval/scene_report.py.
+#
+# Draft written from general knowledge on 2026-12-03 and checked against catalog
+# 2026-12-03-4; nothing here is reviewed yet.
+
+# United States
+
+[[scene]]
+name = "seattle grunge"
+aliases = ["seattle sound"]
+places = [
+  { country = "United States", city = "Seattle" },
+  { country = "United States", city = "Tacoma" },
+  { country = "United States", city = "Olympia" },
+  { country = "United States", city = "Aberdeen" },
+]
+genres = ["grunge"]
+first_year = 1986
+last_year = 1997
+reviewed = false
+
+[[scene]]
+name = "east bay punk"
+places = [{ country = "United States", city = "Berkeley" }, { country = "United States", city = "Oakland" }]
+genres = ["punk", "punk rock", "pop punk", "ska punk"]
+first_year = 1986
+last_year = 1999
+reviewed = false
+
+[[scene]]
+name = "detroit techno"
+places = [{ country = "United States", city = "Detroit" }]
+genres = ["techno", "electro"]
+first_year = 1985
+reviewed = false
+
+[[scene]]
+name = "chicago house"
+places = [{ country = "United States", city = "Chicago" }]
+genres = ["house", "hip house", "ghetto house", "garage house"]
+first_year = 1984
+reviewed = false
+
+[[scene]]
+name = "chicago footwork"
+places = [{ country = "United States", city = "Chicago" }]
+genres = ["footwork", "juke"]
+first_year = 1998
+reviewed = false
+
+[[scene]]
+name = "chicago drill"
+places = [{ country = "United States", city = "Chicago" }]
+genres = ["drill"]
+first_year = 2010
+reviewed = false
+
+[[scene]]
+name = "chicago blues"
+places = [{ country = "United States", city = "Chicago" }]
+genres = ["blues", "electric blues"]
+first_year = 1945
+last_year = 1975
+reviewed = false
+
+[[scene]]
+name = "chicago soul"
+places = [{ country = "United States", city = "Chicago" }]
+genres = ["soul", "rhythm and blues"]
+first_year = 1960
+last_year = 1975
+reviewed = false
+
+[[scene]]
+name = "chicago post-rock"
+places = [{ country = "United States", city = "Chicago" }]
+genres = ["post rock", "math rock"]
+first_year = 1993
+last_year = 2005
+reviewed = false
+
+[[scene]]
+name = "new york punk"
+places = [
+  { country = "United States", city = "New York" },
+  { country = "United States", city = "Manhattan" },
+  { country = "United States", city = "Brooklyn" },
+  { country = "United States", city = "Queens" },
+]
+genres = ["punk", "punk rock", "proto-punk"]
+first_year = 1974
+last_year = 1979
+reviewed = false
+
+[[scene]]
+name = "new york no wave"
+places = [
+  { country = "United States", city = "New York" },
+  { country = "United States", city = "Manhattan" },
+  { country = "United States", city = "Brooklyn" },
+]
+genres = ["no wave"]
+first_year = 1976
+last_year = 1984
+reviewed = false
+
+[[scene]]
+name = "new york hardcore"
+places = [
+  { country = "United States", city = "New York" },
+  { country = "United States", city = "Manhattan" },
+  { country = "United States", city = "Brooklyn" },
+  { country = "United States", city = "Queens" },
+  { country = "United States", city = "The Bronx" },
+]
+genres = ["hardcore punk", "crossover thrash"]
+first_year = 1981
+last_year = 1995
+reviewed = false
+
+[[scene]]
+name = "dc hardcore"
+aliases = ["washington dc hardcore"]
+places = [{ country = "United States", city = "Washington, D.C." }]
+genres = ["hardcore punk"]
+first_year = 1979
+last_year = 1989
+reviewed = false
+
+[[scene]]
+name = "dc post-hardcore"
+places = [{ country = "United States", city = "Washington, D.C." }]
+genres = ["post hardcore", "emo"]
+first_year = 1985
+last_year = 1999
+reviewed = false
+
+[[scene]]
+name = "boston hardcore"
+places = [{ country = "United States", city = "Boston" }]
+genres = ["hardcore punk"]
+first_year = 1981
+last_year = 1986
+reviewed = false
+
+[[scene]]
+name = "los angeles punk"
+places = [
+  { country = "United States", city = "Los Angeles" },
+  { country = "United States", city = "Hollywood" },
+  { country = "United States", city = "Hermosa Beach" },
+]
+genres = ["punk", "punk rock", "hardcore punk"]
+first_year = 1977
+last_year = 1985
+reviewed = false
+
+[[scene]]
+name = "paisley underground"
+places = [{ country = "United States", city = "Los Angeles" }]
+genres = ["jangle pop", "neo-psychedelia"]
+first_year = 1981
+last_year = 1989
+reviewed = false
+
+[[scene]]
+name = "sunset strip glam metal"
+places = [{ country = "United States", city = "Los Angeles" }, { country = "United States", city = "Hollywood" }]
+genres = ["glam metal"]
+first_year = 1981
+last_year = 1991
+reviewed = false
+
+[[scene]]
+name = "bay area thrash metal"
+places = [
+  { country = "United States", city = "San Francisco" },
+  { country = "United States", city = "Oakland" },
+  { country = "United States", city = "Berkeley" },
+  { country = "United States", city = "El Cerrito" },
+]
+genres = ["thrash metal", "speed metal"]
+first_year = 1981
+last_year = 1992
+reviewed = false
+
+[[scene]]
+name = "florida death metal"
+places = [
+  { country = "United States", city = "Tampa" },
+  { country = "United States", city = "Orlando" },
+  { country = "United States", city = "Brandon" },
+  { country = "United States", city = "Altamonte Springs" },
+]
+genres = ["death metal"]
+first_year = 1984
+last_year = 1995
+reviewed = false
+
+[[scene]]
+name = "san francisco sound"
+places = [{ country = "United States", city = "San Francisco" }]
+genres = ["psychedelic rock", "acid rock", "folk rock"]
+first_year = 1965
+last_year = 1971
+reviewed = false
+
+[[scene]]
+name = "laurel canyon sound"
+places = [{ country = "United States", city = "Los Angeles" }]
+genres = ["folk rock", "country rock", "singer-songwriter", "soft rock"]
+first_year = 1965
+last_year = 1975
+reviewed = false
+
+[[scene]]
+name = "greenwich village folk revival"
+places = [{ country = "United States", city = "New York" }, { country = "United States", city = "Manhattan" }]
+genres = ["folk", "contemporary folk", "folk rock"]
+first_year = 1958
+last_year = 1966
+reviewed = false
+
+[[scene]]
+name = "memphis soul"
+places = [{ country = "United States", city = "Memphis" }]
+genres = ["soul", "southern soul", "rhythm and blues"]
+first_year = 1961
+last_year = 1975
+reviewed = false
+
+[[scene]]
+name = "motown"
+places = [{ country = "United States", city = "Detroit" }]
+genres = ["soul", "rhythm and blues", "pop soul"]
+first_year = 1959
+last_year = 1972
+reviewed = false
+
+[[scene]]
+name = "philadelphia soul"
+aliases = ["philly soul"]
+places = [{ country = "United States", city = "Philadelphia" }]
+genres = ["soul", "rhythm and blues"]
+first_year = 1967
+last_year = 1979
+reviewed = false
+
+[[scene]]
+name = "new orleans r&b"
+places = [{ country = "United States", city = "New Orleans" }]
+genres = ["rhythm and blues", "rock and roll"]
+first_year = 1949
+last_year = 1965
+reviewed = false
+
+[[scene]]
+name = "new orleans jazz"
+places = [{ country = "United States", city = "New Orleans" }]
+genres = ["jazz", "dixieland"]
+first_year = 1910
+last_year = 1935
+reviewed = false
+
+[[scene]]
+name = "new orleans bounce"
+places = [{ country = "United States", city = "New Orleans" }]
+genres = ["bounce"]
+first_year = 1989
+reviewed = false
+
+[[scene]]
+name = "new orleans sludge"
+places = [{ country = "United States", city = "New Orleans" }]
+genres = ["sludge metal", "stoner metal", "doom metal"]
+first_year = 1988
+last_year = 2005
+reviewed = false
+
+[[scene]]
+name = "bakersfield sound"
+places = [{ country = "United States", city = "Bakersfield" }, { country = "United States", city = "Oildale" }]
+genres = ["country", "honky tonk"]
+first_year = 1955
+last_year = 1975
+reviewed = false
+
+[[scene]]
+name = "nashville sound"
+places = [{ country = "United States", city = "Nashville" }]
+genres = ["country"]
+first_year = 1957
+last_year = 1969
+reviewed = false
+
+[[scene]]
+name = "minneapolis sound"
+places = [
+  { country = "United States", city = "Minneapolis" },
+  { country = "United States", city = "Saint Paul" },
+  { country = "United States", city = "Minneapolis–Saint Paul" },
+]
+genres = ["funk", "synth funk", "rhythm and blues", "contemporary r&b"]
+first_year = 1979
+last_year = 1990
+reviewed = false
+
+[[scene]]
+name = "minneapolis punk"
+places = [
+  { country = "United States", city = "Minneapolis" },
+  { country = "United States", city = "Saint Paul" },
+  { country = "United States", city = "Minneapolis–Saint Paul" },
+]
+genres = ["hardcore punk", "punk", "punk rock", "alternative rock"]
+first_year = 1979
+last_year = 1989
+reviewed = false
+
+[[scene]]
+name = "athens georgia"
+places = [{ country = "United States", city = "Athens" }]
+genres = ["alternative rock", "jangle pop", "indie rock", "new wave"]
+first_year = 1978
+last_year = 1989
+reviewed = false
+
+[[scene]]
+name = "chapel hill indie rock"
+places = [{ country = "United States", city = "Chapel Hill" }]
+genres = ["indie rock"]
+first_year = 1989
+last_year = 1999
+reviewed = false
+
+[[scene]]
+name = "louisville post-rock"
+places = [{ country = "United States", city = "Louisville" }]
+genres = ["post rock", "math rock", "post hardcore", "slowcore"]
+first_year = 1986
+last_year = 1999
+reviewed = false
+
+[[scene]]
+name = "cleveland and akron punk"
+places = [{ country = "United States", city = "Cleveland" }, { country = "United States", city = "Akron" }]
+genres = ["proto-punk", "punk", "punk rock", "post punk", "new wave"]
+first_year = 1973
+last_year = 1979
+reviewed = false
+
+[[scene]]
+name = "washington go-go"
+places = [{ country = "United States", city = "Washington, D.C." }]
+genres = ["go-go"]
+first_year = 1975
+reviewed = false
+
+[[scene]]
+name = "houston rap"
+places = [{ country = "United States", city = "Houston" }]
+genres = ["chopped and screwed", "southern hip hop"]
+first_year = 1990
+last_year = 2010
+reviewed = false
+
+[[scene]]
+name = "memphis rap"
+places = [{ country = "United States", city = "Memphis" }]
+genres = ["hip hop", "gangsta rap", "horrorcore", "southern hip hop", "crunk"]
+first_year = 1989
+last_year = 2003
+reviewed = false
+
+[[scene]]
+name = "atlanta trap"
+places = [{ country = "United States", city = "Atlanta" }]
+genres = ["trap"]
+first_year = 2003
+reviewed = false
+
+[[scene]]
+name = "atlanta crunk"
+places = [{ country = "United States", city = "Atlanta" }]
+genres = ["crunk"]
+first_year = 1996
+last_year = 2008
+reviewed = false
+
+[[scene]]
+name = "bay area hyphy"
+places = [
+  { country = "United States", city = "Oakland" },
+  { country = "United States", city = "San Francisco" },
+  { country = "United States", city = "Vallejo" },
+]
+genres = ["hyphy"]
+first_year = 2000
+last_year = 2010
+reviewed = false
+
+[[scene]]
+name = "west coast g-funk"
+places = [
+  { country = "United States", city = "Los Angeles" },
+  { country = "United States", city = "Long Beach" },
+  { country = "United States", city = "Compton" },
+  { country = "United States", city = "Inglewood" },
+  { country = "United States", city = "Watts, Los Angeles" },
+]
+genres = ["g-funk"]
+first_year = 1991
+last_year = 1999
+reviewed = false
+
+[[scene]]
+name = "bronx old school hip hop"
+places = [{ country = "United States", city = "The Bronx" }, { country = "United States", city = "South Bronx" }]
+genres = ["hip hop", "old school hip hop"]
+first_year = 1973
+last_year = 1986
+reviewed = false
+
+[[scene]]
+name = "new york salsa"
+places = [
+  { country = "United States", city = "New York" },
+  { country = "United States", city = "Manhattan" },
+  { country = "United States", city = "Brooklyn" },
+  { country = "United States", city = "Queens" },
+  { country = "United States", city = "The Bronx" },
+]
+genres = ["salsa", "boogaloo", "latin jazz", "mambo"]
+first_year = 1964
+last_year = 1985
+reviewed = false
+
+[[scene]]
+name = "new york disco"
+places = [
+  { country = "United States", city = "New York" },
+  { country = "United States", city = "Manhattan" },
+  { country = "United States", city = "Brooklyn" },
+]
+genres = ["disco"]
+first_year = 1974
+last_year = 1982
+reviewed = false
+
+[[scene]]
+name = "palm desert scene"
+places = [{ country = "United States", city = "Palm Desert" }]
+genres = ["stoner rock", "desert rock", "stoner metal"]
+first_year = 1987
+reviewed = false
+
+[[scene]]
+name = "omaha indie"
+places = [{ country = "United States", city = "Omaha" }]
+genres = ["indie rock", "indie folk", "emo", "post hardcore"]
+first_year = 1993
+last_year = 2010
+reviewed = false
+
+[[scene]]
+name = "gainesville punk"
+places = [{ country = "United States", city = "Gainesville" }]
+genres = ["punk", "punk rock", "post hardcore", "melodic hardcore", "folk punk"]
+first_year = 1990
+last_year = 2010
+reviewed = false
+
+[[scene]]
+name = "dayton funk"
+places = [{ country = "United States", city = "Dayton" }]
+genres = ["funk", "p-funk", "synth funk", "rhythm and blues", "boogie"]
+first_year = 1970
+last_year = 1985
+reviewed = false
+
+[[scene]]
+name = "detroit proto-punk"
+places = [{ country = "United States", city = "Detroit" }, { country = "United States", city = "Ann Arbor" }]
+genres = ["garage rock", "proto-punk", "punk rock"]
+first_year = 1965
+last_year = 1974
+reviewed = false
+
+[[scene]]
+name = "detroit garage rock revival"
+places = [{ country = "United States", city = "Detroit" }]
+genres = ["garage rock", "garage rock revival"]
+first_year = 1997
+last_year = 2006
+reviewed = false
+
+[[scene]]
+name = "detroit ghettotech"
+places = [{ country = "United States", city = "Detroit" }]
+genres = ["ghettotech"]
+first_year = 1994
+reviewed = false
+
+[[scene]]
+name = "new york anti-folk"
+places = [
+  { country = "United States", city = "New York" },
+  { country = "United States", city = "Manhattan" },
+  { country = "United States", city = "Brooklyn" },
+]
+genres = ["anti-folk"]
+first_year = 1984
+reviewed = false
+
+[[scene]]
+name = "kansas city jazz"
+places = [{ country = "United States", city = "Kansas City" }]
+genres = ["jazz", "swing", "jump blues"]
+first_year = 1925
+last_year = 1945
+reviewed = false
+
+[[scene]]
+name = "west coast jazz"
+places = [{ country = "United States", city = "Los Angeles" }]
+genres = ["cool jazz"]
+first_year = 1950
+last_year = 1962
+reviewed = false
+
+# United Kingdom
+
+[[scene]]
+name = "madchester"
+aliases = ["baggy"]
+places = [{ country = "United Kingdom", city = "Manchester" }, { country = "United Kingdom", city = "Salford" }]
+genres = ["alternative dance", "neo-psychedelia"]
+first_year = 1986
+last_year = 1992
+reviewed = false
+
+[[scene]]
+name = "manchester post-punk"
+places = [{ country = "United Kingdom", city = "Manchester" }, { country = "United Kingdom", city = "Salford" }]
+genres = ["post punk", "punk"]
+first_year = 1976
+last_year = 1983
+reviewed = false
+
+[[scene]]
+name = "bristol trip hop"
+aliases = ["bristol sound"]
+places = [{ country = "United Kingdom", city = "Bristol" }]
+genres = ["trip hop"]
+first_year = 1990
+last_year = 2000
+reviewed = false
+
+[[scene]]
+name = "london punk"
+places = [{ country = "United Kingdom", city = "London" }]
+genres = ["punk", "punk rock"]
+first_year = 1976
+last_year = 1979
+reviewed = false
+
+[[scene]]
+name = "canterbury scene"
+places = [
+  { country = "United Kingdom", city = "Canterbury" },
+  { country = "United Kingdom", city = "City of Canterbury" },
+]
+genres = ["progressive rock", "jazz rock", "psychedelic rock"]
+first_year = 1966
+last_year = 1978
+reviewed = false
+
+[[scene]]
+name = "merseybeat"
+places = [{ country = "United Kingdom", city = "Liverpool" }]
+genres = ["beat", "beat music", "rock and roll"]
+first_year = 1958
+last_year = 1966
+reviewed = false
+
+[[scene]]
+name = "birmingham heavy metal"
+places = [{ country = "United Kingdom", city = "Birmingham" }]
+genres = ["heavy metal", "hard rock"]
+first_year = 1968
+last_year = 1975
+reviewed = false
+
+[[scene]]
+name = "new wave of british heavy metal"
+places = [{ country = "United Kingdom" }]
+genres = ["nwobhm"]
+first_year = 1979
+last_year = 1985
+reviewed = false
+
+[[scene]]
+name = "2 tone"
+places = [{ country = "United Kingdom", city = "Coventry" }, { country = "United Kingdom", city = "Birmingham" }]
+genres = ["ska"]
+first_year = 1978
+last_year = 1984
+reviewed = false
+
+[[scene]]
+name = "sheffield synth-pop"
+places = [{ country = "United Kingdom", city = "Sheffield" }]
+genres = ["synth pop", "industrial"]
+first_year = 1977
+last_year = 1985
+reviewed = false
+
+[[scene]]
+name = "sheffield bleep techno"
+places = [{ country = "United Kingdom", city = "Sheffield" }]
+genres = ["techno", "bleep techno"]
+first_year = 1988
+last_year = 1992
+reviewed = false
+
+[[scene]]
+name = "leeds post-punk"
+places = [{ country = "United Kingdom", city = "Leeds" }]
+genres = ["gothic rock", "post punk"]
+first_year = 1978
+last_year = 1987
+reviewed = false
+
+[[scene]]
+name = "c86"
+places = [{ country = "United Kingdom" }]
+genres = ["twee pop"]
+first_year = 1985
+last_year = 1988
+reviewed = false
+
+[[scene]]
+name = "london grime"
+places = [{ country = "United Kingdom", city = "London" }]
+genres = ["grime"]
+first_year = 2002
+reviewed = false
+
+[[scene]]
+name = "london drill"
+places = [{ country = "United Kingdom", city = "London" }]
+genres = ["uk drill"]
+first_year = 2012
+reviewed = false
+
+[[scene]]
+name = "london garage"
+places = [{ country = "United Kingdom", city = "London" }]
+genres = ["uk garage", "2-step", "speed garage"]
+first_year = 1994
+last_year = 2005
+reviewed = false
+
+[[scene]]
+name = "london jungle"
+places = [{ country = "United Kingdom", city = "London" }]
+genres = ["jungle"]
+first_year = 1991
+last_year = 1997
+reviewed = false
+
+[[scene]]
+name = "london dubstep"
+places = [{ country = "United Kingdom", city = "London" }, { country = "United Kingdom", city = "Croydon" }]
+genres = ["dubstep"]
+first_year = 2001
+last_year = 2009
+reviewed = false
+
+[[scene]]
+name = "london funky"
+places = [{ country = "United Kingdom", city = "London" }]
+genres = ["uk funky"]
+first_year = 2007
+last_year = 2012
+reviewed = false
+
+[[scene]]
+name = "london lovers rock"
+places = [{ country = "United Kingdom", city = "London" }]
+genres = ["lovers rock"]
+first_year = 1975
+last_year = 1990
+reviewed = false
+
+[[scene]]
+name = "british blues boom"
+places = [{ country = "United Kingdom" }]
+genres = ["british blues", "british rhythm & blues", "blues", "electric blues"]
+first_year = 1962
+last_year = 1969
+reviewed = false
+
+[[scene]]
+name = "british pub rock"
+places = [{ country = "United Kingdom" }]
+genres = ["pub rock"]
+first_year = 1971
+last_year = 1976
+reviewed = false
+
+[[scene]]
+name = "british bhangra"
+places = [{ country = "United Kingdom" }]
+genres = ["bhangra"]
+first_year = 1979
+reviewed = false
+
+# Europe
+
+[[scene]]
+name = "düsseldorf school"
+places = [{ country = "Germany", city = "Düsseldorf" }]
+genres = ["krautrock"]
+first_year = 1970
+last_year = 1979
+reviewed = false
+
+[[scene]]
+name = "neue deutsche welle"
+aliases = ["ndw"]
+places = [{ country = "Germany" }]
+genres = ["new wave"]
+first_year = 1979
+last_year = 1985
+reviewed = false
+
+[[scene]]
+name = "hamburger schule"
+places = [{ country = "Germany", city = "Hamburg" }]
+genres = ["indie rock", "alternative rock"]
+first_year = 1988
+last_year = 2000
+reviewed = false
+
+[[scene]]
+name = "berlin techno"
+places = [{ country = "Germany", city = "Berlin" }]
+genres = ["techno", "minimal techno", "dub techno"]
+first_year = 1989
+reviewed = false
+
+[[scene]]
+name = "frankfurt trance"
+places = [{ country = "Germany", city = "Frankfurt am Main" }]
+genres = ["trance"]
+first_year = 1990
+last_year = 1999
+reviewed = false
+
+[[scene]]
+name = "cologne minimal techno"
+places = [{ country = "Germany", city = "Köln" }]
+genres = ["minimal techno", "microhouse", "minimal"]
+first_year = 1993
+reviewed = false
+
+[[scene]]
+name = "gothenburg melodic death metal"
+aliases = ["gothenburg metal", "gothenburg sound"]
+places = [{ country = "Sweden", city = "Gothenburg" }]
+genres = ["melodic death metal"]
+first_year = 1990
+last_year = 1999
+reviewed = false
+
+[[scene]]
+name = "stockholm death metal"
+places = [{ country = "Sweden", city = "Stockholm" }]
+genres = ["death metal"]
+first_year = 1987
+last_year = 1995
+reviewed = false
+
+[[scene]]
+name = "umeå hardcore"
+places = [{ country = "Sweden", city = "Umeå" }]
+genres = ["hardcore punk", "metalcore", "post hardcore"]
+first_year = 1990
+last_year = 2000
+reviewed = false
+
+[[scene]]
+name = "norwegian black metal"
+places = [{ country = "Norway" }]
+genres = ["black metal"]
+first_year = 1990
+last_year = 1996
+reviewed = false
+
+[[scene]]
+name = "french touch"
+places = [{ country = "France", city = "Paris" }, { country = "France", city = "Versailles" }]
+genres = ["french house", "house"]
+first_year = 1995
+last_year = 2005
+reviewed = false
+
+[[scene]]
+name = "rotterdam gabber"
+places = [{ country = "Netherlands", city = "Rotterdam" }]
+genres = ["hardcore techno"]
+first_year = 1992
+last_year = 2000
+reviewed = false
+
+[[scene]]
+name = "nederbeat"
+places = [{ country = "Netherlands" }]
+genres = ["beat", "beat music", "garage rock", "freakbeat"]
+first_year = 1964
+last_year = 1969
+reviewed = false
+
+[[scene]]
+name = "rock progressivo italiano"
+aliases = ["italian progressive rock"]
+places = [{ country = "Italy" }]
+genres = ["progressive rock", "jazz rock"]
+first_year = 1970
+last_year = 1979
+reviewed = false
+
+[[scene]]
+name = "movida madrileña"
+aliases = ["la movida"]
+places = [{ country = "Spain", city = "Madrid" }]
+genres = ["new wave", "synth pop", "post punk", "punk"]
+first_year = 1978
+last_year = 1986
+reviewed = false
+
+[[scene]]
+name = "rock radical vasco"
+places = [
+  { country = "Spain", city = "Bilbao" },
+  { country = "Spain", city = "San Sebastián" },
+  { country = "Spain", city = "Vitoria-Gasteiz" },
+  { country = "Spain", city = "Pamplona" },
+]
+genres = ["punk", "punk rock", "hardcore punk", "ska punk"]
+first_year = 1980
+last_year = 1990
+reviewed = false
+
+[[scene]]
+name = "rock andaluz"
+places = [{ country = "Spain", city = "Sevilla" }, { country = "Spain", city = "Córdoba" }]
+genres = ["progressive rock", "psychedelic rock"]
+first_year = 1974
+last_year = 1982
+reviewed = false
+
+[[scene]]
+name = "rumba catalana"
+places = [{ country = "Spain", city = "Barcelona" }]
+genres = ["rumba"]
+first_year = 1957
+last_year = 1985
+reviewed = false
+
+[[scene]]
+name = "nova cançó"
+places = [{ country = "Spain", city = "Barcelona" }]
+genres = ["folk", "folk rock"]
+first_year = 1961
+last_year = 1977
+reviewed = false
+
+[[scene]]
+name = "leningrad rock club"
+places = [{ country = "Russian Federation", city = "Sankt-Peterburg" }]
+genres = ["post punk", "new wave", "rock"]
+first_year = 1981
+last_year = 1989
+reviewed = false
+
+[[scene]]
+name = "siberian punk"
+places = [
+  { country = "Russian Federation", city = "Omsk" },
+  { country = "Russian Federation", city = "Novosibirsk" },
+  { country = "Russian Federation", city = "Tyumen" },
+]
+genres = ["punk", "punk rock", "post punk", "garage rock"]
+first_year = 1984
+last_year = 1995
+reviewed = false
+
+[[scene]]
+name = "yugoslav new wave"
+places = [
+  { country = "Serbia", city = "Beograd" },
+  { country = "Croatia", city = "Zagreb" },
+  { country = "Slovenia", city = "Ljubljana" },
+]
+genres = ["new wave", "post punk", "punk", "punk rock"]
+first_year = 1978
+last_year = 1986
+reviewed = false
+
+[[scene]]
+name = "anatolian rock"
+places = [{ country = "Türkiye" }]
+genres = ["psychedelic rock", "folk rock", "rock", "progressive rock"]
+first_year = 1965
+last_year = 1979
+reviewed = false
+
+# Africa
+
+[[scene]]
+name = "lagos afrobeat"
+places = [{ country = "Nigeria", city = "Lagos" }]
+genres = ["afrobeat", "highlife"]
+first_year = 1970
+last_year = 1985
+reviewed = false
+
+[[scene]]
+name = "durban gqom"
+places = [{ country = "South Africa", city = "Durban" }]
+genres = ["gqom"]
+first_year = 2010
+reviewed = false
+
+[[scene]]
+name = "swinging addis"
+places = [{ country = "Ethiopia", city = "Ādīs Ābeba" }]
+genres = ["ethio-jazz", "jazz", "funk", "soul"]
+first_year = 1969
+last_year = 1975
+reviewed = false
+
+[[scene]]
+name = "kinshasa rumba"
+places = [{ country = "Congo, The Democratic Republic of the", city = "Kinshasa" }]
+genres = ["congolese rumba", "soukous", "rumba"]
+first_year = 1955
+last_year = 1990
+reviewed = false
+
+[[scene]]
+name = "zamrock"
+places = [{ country = "Zambia" }]
+genres = ["psychedelic rock", "garage rock", "rock", "funk"]
+first_year = 1970
+last_year = 1980
+reviewed = false
+
+[[scene]]
+name = "oran raï"
+places = [{ country = "Algeria", city = "Oran" }]
+genres = ["raï"]
+first_year = 1975
+last_year = 1995
+reviewed = false
+
+# Latin America and the Caribbean
+
+[[scene]]
+name = "jovem guarda"
+places = [{ country = "Brazil" }]
+genres = ["rock and roll", "beat", "garage rock", "pop rock"]
+first_year = 1965
+last_year = 1968
+reviewed = false
+
+[[scene]]
+name = "clube da esquina"
+places = [{ country = "Brazil", city = "Belo Horizonte" }]
+genres = ["mpb"]
+first_year = 1970
+last_year = 1979
+reviewed = false
+
+[[scene]]
+name = "baile funk"
+places = [{ country = "Brazil", city = "Rio de Janeiro" }]
+genres = ["funk carioca"]
+first_year = 1989
+reviewed = false
+
+[[scene]]
+name = "rock nacional"
+places = [{ country = "Argentina", city = "Buenos Aires" }]
+genres = ["rock", "pop rock", "progressive rock", "folk rock", "hard rock"]
+first_year = 1965
+last_year = 1985
+reviewed = false
+
+[[scene]]
+name = "época de oro del tango"
+places = [{ country = "Argentina", city = "Buenos Aires" }]
+genres = ["tango"]
+first_year = 1935
+last_year = 1955
+reviewed = false
+
+[[scene]]
+name = "nueva canción chilena"
+places = [{ country = "Chile" }]
+genres = ["nueva canción", "folk", "singer-songwriter"]
+first_year = 1965
+last_year = 1973
+reviewed = false
+
+[[scene]]
+name = "nortec"
+places = [{ country = "Mexico", city = "Tijuana" }]
+genres = ["electronic"]
+first_year = 1999
+last_year = 2009
+reviewed = false
+
+[[scene]]
+name = "chicha"
+places = [{ country = "Peru" }]
+genres = ["cumbia peruana", "cumbia"]
+first_year = 1965
+last_year = 1989
+reviewed = false
+
+[[scene]]
+name = "cartagena champeta"
+places = [{ country = "Colombia", city = "Cartagena" }]
+genres = ["champeta"]
+first_year = 1980
+reviewed = false
+
+[[scene]]
+name = "jamaican ska"
+places = [{ country = "Jamaica" }]
+genres = ["ska"]
+first_year = 1959
+last_year = 1966
+reviewed = false
+
+[[scene]]
+name = "kingston rocksteady"
+places = [{ country = "Jamaica" }]
+genres = ["rocksteady"]
+first_year = 1966
+last_year = 1969
+reviewed = false
+
+[[scene]]
+name = "jamaican dub"
+places = [{ country = "Jamaica" }]
+genres = ["dub"]
+first_year = 1968
+last_year = 1985
+reviewed = false
+
+[[scene]]
+name = "jamaican roots reggae"
+places = [{ country = "Jamaica" }]
+genres = ["reggae"]
+first_year = 1968
+last_year = 1983
+reviewed = false
+
+# Asia and Oceania
+
+[[scene]]
+name = "japanoise"
+aliases = ["japanese noise"]
+places = [{ country = "Japan" }]
+genres = ["noise"]
+first_year = 1979
+reviewed = false
+
+[[scene]]
+name = "group sounds"
+places = [{ country = "Japan" }]
+genres = ["garage rock", "beat", "psychedelic rock"]
+first_year = 1966
+last_year = 1969
+reviewed = false
+
+[[scene]]
+name = "dunedin sound"
+places = [{ country = "New Zealand", city = "Dunedin" }]
+genres = ["indie pop", "jangle pop", "indie rock", "post punk"]
+first_year = 1980
+last_year = 1995
+reviewed = false
+
+[[scene]]
+name = "australian pub rock"
+aliases = ["oz rock"]
+places = [{ country = "Australia" }]
+genres = ["pub rock"]
+first_year = 1974
+last_year = 1990
+reviewed = false
+
+# Canada
+
+[[scene]]
+name = "halifax pop explosion"
+places = [{ country = "Canada", city = "Halifax" }]
+genres = ["indie rock", "alternative rock", "power pop", "indie pop"]
+first_year = 1991
+last_year = 1997
+reviewed = false

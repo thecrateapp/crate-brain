@@ -10,6 +10,8 @@ import unicodedata
 from typing import Iterable, Sequence
 
 from src.dataset.schema import GenreMatch, GenreTagAnalysis
+from src.merge import scenes as scene_dictionary
+from src.merge.scenes import SceneDefinition
 
 
 # Canonical IDs are stable keys for joining and training. Aliases retain common
@@ -172,12 +174,20 @@ def _tokens(value: str) -> tuple[str, ...]:
 
 
 class Taxonomy:
-    def __init__(self, extra_genres: Iterable[str] = ()) -> None:
+    def __init__(self, extra_genres: Iterable[str] = (),
+                 scenes: Sequence[SceneDefinition] | None = None) -> None:
+        """``scenes`` defaults to the shipped dictionary; only reviewed entries are used."""
+        definitions = scene_dictionary.load() if scenes is None else tuple(scenes)
+        self.scene_definitions = tuple(scene for scene in definitions if scene.reviewed)
+        self._scenes_by_country = scene_dictionary.by_country(self.scene_definitions)
         self._genres: dict[tuple[str, ...], str] = {}
         for canonical_id, aliases in GENRES.items():
             for alias in (canonical_id.replace("_", " "), *aliases):
                 self._genres.setdefault(_tokens(alias), canonical_id)
         self._scenes = {_tokens(scene): scene for scene in SCENES}
+        # A reviewed definition owns its name and aliases, even over a built-in name.
+        self._scenes.update({_tokens(term): scene.name for scene in self.scene_definitions
+                             for term in (scene.name, *scene.aliases)})
         self._moods = {_tokens(term): mood for mood, terms in MOODS.items() for term in terms}
         self._traits = {_tokens(trait): trait for trait in TRAITS}
         self._names: dict[str, str] = {key: key.replace("_", " ") for key in GENRES}
@@ -206,6 +216,10 @@ class Taxonomy:
         if cached is None:
             cached = self._cache[key] = self._analyze(raw, tokens, key[1])
         return cached
+
+    def scenes_in(self, country: str | None) -> tuple[SceneDefinition, ...]:
+        """Reviewed scene definitions with a place in ``country``."""
+        return self._scenes_by_country.get(scene_dictionary.key(country), ()) if country else ()
 
     def is_genre_term(self, label: str) -> bool:
         """Whether the whole label, optionally followed by ``music``, names a genre."""
@@ -243,7 +257,7 @@ class Taxonomy:
         # "heavy metal" names a genre; it does not also assert a "heavy" trait.
         free = {gram for start, size, gram in grams
                 if not occupied.intersection(range(start, start + size))}
-        scenes = [name for key, name in self._scenes.items() if key in present]
+        scenes = list(dict.fromkeys(name for key, name in self._scenes.items() if key in present))
         moods = list(dict.fromkeys(name for key, name in self._moods.items() if key in free))
         traits = [name for key, name in self._traits.items() if key in free]
         ambiguous = any(match.confidence <= 0.5 for match in matches)

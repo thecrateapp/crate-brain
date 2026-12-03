@@ -85,7 +85,7 @@ src/etl/            extractores por fuente, snapshots y agregación acústica
 src/merge/          taxonomía, evidencia por MBID, reglas de faceta y tablas canónicas
 src/catalog/        construcción, validación y publicación de catalog.sqlite
 src/service/        resolución de nombres y API local
-src/eval/           cobertura, resolución, latencia y precisión
+src/eval/           cobertura, resolución, latencia, precisión e informe de escenas
 src/common/         utilidades compartidas
 src/dataset/        contrato Pydantic y generación de ChatML (vía aparcada)
 src/distillation/   piloto con Gemini (preparado, sin lanzar)
@@ -186,6 +186,32 @@ puede escribir, la respuesta sigue siendo 404 y la API deja un aviso en su regis
 `src.merge.build_canonical.changed_artists(anterior, nuevo)` devuelve los artistas
 añadidos, cambiados y eliminados entre dos snapshots.
 
+### Escenas
+
+Una escena es un lugar, una época y un sonido (Madchester, el punk del East Bay); las
+subculturas y las ideologías no cuentan. El diccionario está en `src/merge/scenes.toml`:
+por escena, `name`, `aliases`, `places` (país y ciudad opcional, escritos como los publica
+el catálogo), `genres` (nombres de la taxonomía), `first_year`, `last_year` opcional y
+`reviewed`. Solo las entradas con `reviewed = true` tienen efecto: sus nombres y alias
+se reconocen en tags y P135 (y dejan de poder ser género), y un artista recibe la
+escena con la fuente `scene_rule` si coinciden país (y ciudad, si el lugar la tiene),
+algún género y alguna década activa. Confianza media en grupos; baja en personas (su
+ciudad es la de nacimiento, y solo si no tienen ya escena por tag o P135) y con
+`name_match`. Como máximo 5 escenas, primero las de tag o P135.
+
+El borrador actual tiene 128 escenas, ninguna revisada. Para revisarlo contra un
+catálogo publicado (solo lectura):
+
+```sh
+.venv/bin/python -m src.eval.scene_report --catalog data/processed/catalog/catalog.sqlite \
+  --out data/processed/reports/scenes-draft.md     # --overwrite para regenerarlo
+```
+
+El informe da por definición, revisada o no, cuántos artistas cumplen la regla, cuántos
+son de la biblioteca, 10 ejemplos por número de `release-group` y avisos (lugar o género
+que el catálogo no publica, nombre que hoy es un género). Para aprobar una escena, pon
+`reviewed = true` en su entrada; se aplica en la siguiente fusión.
+
 ## Pipeline anterior
 
 Los scripts siguientes preceden al catálogo. Los extractores nuevos sustituyen a
@@ -232,7 +258,11 @@ pasos 8 y 10 pertenece a la vía aparcada.
 - `language` solo existe donde Wikidata anota idiomas de una persona; las bandas casi
   nunca lo tienen. Lleva siempre confianza baja: no son necesariamente los cantados.
 - `scene` sale casi solo de los tags: de los movimientos de Wikidata solo cuentan los
-  que la taxonomía reconoce como escena, y su lista de escenas es muy corta.
+  que la taxonomía reconoce como escena, y su lista de escenas es muy corta. Las reglas
+  de lugar, época y sonido (código de la fase 2) no dan nada hasta que se revise el
+  borrador de `src/merge/scenes.toml`. Comparan por década, así que un grupo activo en
+  la década de una escena la recibe aunque empezara después (en el catálogo 2026-12-03-4
+  el borrador alcanzaría a 4.559 artistas, 75 de la biblioteca).
 - Los géneros de Wikidata exigen que la etiqueta entera sea un término conocido, así que
   se pierden variantes compuestas (`traditional folk music`, `French hip-hop`).
 - `sonic_peers`, `rhythm` y el mood de audio solo existen para artistas de la
