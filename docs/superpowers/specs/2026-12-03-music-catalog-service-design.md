@@ -254,7 +254,8 @@ consultas sin cubrir.
 - La fusión solo lee fuentes cuyo manifiesto indique que terminaron. Las ausentes
   quedan anotadas en la versión del catálogo.
 - El catálogo se construye en un temporal, se valida (esquema, recuentos y casos de
-  control) y se publica con un renombrado atómico. Se conserva la versión anterior.
+  control) y se publica con un renombrado atómico. Se conservan las dos versiones
+  anteriores y, en esa publicación, la que estaba en servicio (sección 14).
 
 ## 9. Pruebas y evaluación
 

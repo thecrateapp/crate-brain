@@ -151,8 +151,11 @@ comprobación de integridad de SQLite, el recuento o los casos de control no se 
 
 **Publicar borra sin vuelta atrás las versiones antiguas:** quedan la recién publicada y
 las dos anteriores, ordenadas por fecha del catálogo y sufijo numérico (`-10` es
-posterior a `-2`). Solo se borran ficheros `catalog-AAAA-MM-DD[-N].sqlite`; los de un
-snapshot cuyo directorio no se llame como una fecha se acumulan.
+posterior a `-2`). La que estaba en servicio (a la que apuntaba `catalog.sqlite`) nunca
+se borra en esa publicación: si no está entre esas dos, por ejemplo tras volver a una
+versión antigua o al publicar una fecha anterior, se conserva además de ellas. Solo se
+borran ficheros `catalog-AAAA-MM-DD[-N].sqlite`; los de un snapshot cuyo directorio no
+se llame como una fecha se acumulan.
 
 Un snapshot cuyo `mb_artist` se extrajo sin la columna `begin_area_iso` ya no se puede
 fundir (`build_canonical` falla al leerlo) y el extractor lo da por completo: hay que
@@ -298,7 +301,7 @@ Problemas observados en los datos reales:
   unos 1.100 artistas muestran un país como ciudad. El código ya lo corrige; falta volver
   a extraer `mb_artist` y reconstruir.
 - Cada versión del catálogo ocupa unos 2,2 GB en `data/processed/catalog/`. La próxima
-  publicación borrará las anteriores a las dos últimas.
+  publicación borrará las anteriores a las dos últimas, salvo la que esté en servicio.
 
 ## Otros procesos y datos
 

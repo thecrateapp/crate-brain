@@ -188,6 +188,31 @@ def test_wikidata_alone_gives_genres():
     assert profile.genres == ["rock"] and facets["genres"]["sources"] == ["wikidata"]
 
 
+def origin_claims(*pairs):
+    """P495 claims, in the order Wikidata evidence delivers them."""
+    return {"P495": tuple(WikidataClaim(label, iso, False) for label, iso in pairs)}
+
+
+YUGOSLAVIA, SLOVENIA = ("SFR Yugoslavia", "YU"), ("Slovenia", "SI")
+
+
+@pytest.mark.parametrize("claims", [(YUGOSLAVIA, SLOVENIA), (SLOVENIA, YUGOSLAVIA)])
+def test_current_country_wins_over_a_former_one_in_wikidata(claims):
+    assert build(wikidata=origin_claims(*claims))[0].origin.country == "Slovenia"
+
+
+@pytest.mark.parametrize("former", [("Soviet Union", "SU"), ("Czechoslovakia", "XC")])
+def test_kosovo_counts_as_a_current_country_in_wikidata(former):
+    assert build(wikidata=origin_claims(former, ("Kosovo", "XK")))[0].origin.country == "Kosovo"
+
+
+def test_former_country_is_used_when_wikidata_names_no_current_one():
+    claims = origin_claims(("Nowhere", None), ("Soviet Union", "SU"), YUGOSLAVIA)
+    profile, facets = build(wikidata=claims)
+    assert profile.origin.country == "USSR, Union of Soviet Socialist Republics"
+    assert facets["origin.country"] == {"sources": ["wikidata"], "confidence": "medium"}
+
+
 def test_country_falls_back_to_wikidata():
     claims = wikidata("P495", "United Kingdom", iso="GB")
     profile, facets = build(wikidata=claims)

@@ -186,6 +186,63 @@ def test_only_files_named_by_the_builder_are_pruned(canonical, out):
         "catalog.sqlite", "notes.txt"]
 
 
+def publish_dated(tmp_path, out, *dates):
+    """Really publish one catalog per date, each becoming the served one."""
+    for day in dates:
+        root = tmp_path / day
+        canonical = root / "canonical" if root.exists() else make_canonical(root)
+        build(canonical, out, 1, [])
+
+
+def serve(out, target):
+    (out / "catalog.sqlite").unlink()
+    (out / "catalog.sqlite").symlink_to(target)
+
+
+def served(out):
+    return (out / "catalog.sqlite").resolve().name
+
+
+def dated(*versions):
+    return [f"catalog-{version}.sqlite" for version in versions]
+
+
+@pytest.mark.parametrize("absolute", [False, True])
+def test_rolled_back_version_survives_the_next_publication(tmp_path, out, absolute):
+    publish_dated(tmp_path, out, "2026-12-01", "2026-12-02", "2026-12-03")
+    name = "catalog-2026-12-01.sqlite"
+    serve(out, out.resolve() / name if absolute else name)
+    publish_dated(tmp_path, out, "2026-12-04")
+    assert catalogs(out) == dated("2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04")
+    assert served(out) == "catalog-2026-12-04.sqlite"
+    # It is no longer the served one, so the next publication lets it go.
+    publish_dated(tmp_path, out, "2026-12-05")
+    assert catalogs(out) == dated("2026-12-03", "2026-12-04", "2026-12-05")
+
+
+def test_served_older_date_survives_the_next_publication(tmp_path, out):
+    publish_dated(tmp_path, out, "2026-12-01", "2026-12-02", "2026-12-03", "2026-11-01")
+    assert served(out) == "catalog-2026-11-01.sqlite"
+    publish_dated(tmp_path, out, "2026-11-02")
+    assert catalogs(out) == dated("2026-11-01", "2026-11-02", "2026-12-02", "2026-12-03")
+
+
+def test_unserved_files_cannot_push_out_the_served_catalog(tmp_path, out, monkeypatch):
+    publish_dated(tmp_path, out, "2026-12-01")
+
+    def refuse(*args, **kwargs):
+        raise OSError("symlink refused")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(catalog_build.os, "symlink", refuse)
+        for day in ("2026-12-02", "2026-12-03", "2026-12-04"):
+            with pytest.raises(OSError, match="symlink refused"):
+                publish_dated(tmp_path, out, day)
+    assert served(out) == "catalog-2026-12-01.sqlite"
+    publish_dated(tmp_path, out, "2026-12-05")
+    assert catalogs(out) == dated("2026-12-01", "2026-12-03", "2026-12-04", "2026-12-05")
+
+
 def test_negative_keep_previous_is_refused(canonical, out):
     with pytest.raises(ValueError):
         build(canonical, out, 1, [], keep_previous=-1)

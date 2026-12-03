@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from datetime import date
+from typing import Any
 
 import pycountry
 
@@ -41,8 +42,8 @@ EARLIEST_RECORDING = 1860
 MIN_PEAK_ALBUMS = 3
 YEAR = re.compile(r"\s*(\d{4})")
 # Codes MusicBrainz uses that pycountry lacks, or (CS) gives two former countries.
-EXTRA_COUNTRIES = {"XK": "Kosovo", "XC": "Czechoslovakia", "XG": "East Germany",
-                   "CS": "Serbia and Montenegro"}
+UNLISTED_COUNTRIES = {"XK": "Kosovo"}
+FORMER_COUNTRIES = {"XC": "Czechoslovakia", "XG": "East Germany", "CS": "Serbia and Montenegro"}
 NOT_CITIES = frozenset(
     name.casefold()
     for country in pycountry.countries
@@ -51,19 +52,29 @@ NOT_CITIES = frozenset(
     if name) | {"england", "scotland", "wales", "northern ireland"}
 
 
-def country_name(code: str | None, area_iso: str | None = None) -> str | None:
-    """Name of a current or former country; a reassigned code means its current holder."""
-    value = (code or area_iso or "").strip().upper()
+def _short_name(country: Any) -> str | None:
+    return None if country is None else getattr(country, "common_name", country.name)
+
+
+def _current_country(code: str | None) -> str | None:
+    value = (code or "").strip().upper()
     if len(value) != 2:
         return None
-    country = pycountry.countries.get(alpha_2=value)
-    if country is None:
-        if value in EXTRA_COUNTRIES:
-            return EXTRA_COUNTRIES[value]
-        country = pycountry.historic_countries.get(alpha_2=value)
-    if country is None:
+    return UNLISTED_COUNTRIES.get(value) or _short_name(pycountry.countries.get(alpha_2=value))
+
+
+def _former_country(code: str | None) -> str | None:
+    value = (code or "").strip().upper()
+    if len(value) != 2:
         return None
-    return getattr(country, "common_name", country.name)
+    return (FORMER_COUNTRIES.get(value)
+            or _short_name(pycountry.historic_countries.get(alpha_2=value)))
+
+
+def country_name(code: str | None, area_iso: str | None = None) -> str | None:
+    """Name of a current or former country; a reassigned code means its current holder."""
+    value = code or area_iso
+    return _current_country(value) or _former_country(value)
 
 
 def origin_of(ev: ArtistEvidence) -> Origin:
@@ -76,8 +87,16 @@ def origin_of(ev: ArtistEvidence) -> Origin:
 
 
 def _wikidata_country(ev: ArtistEvidence) -> str | None:
-    names = (country_name(claim.iso) for claim in ev.wikidata.get(ORIGIN_COUNTRY, ()))
-    return next((name for name in names if name), None)
+    """The first current country claimed; a former one only when no claim names a current one.
+
+    Items often list a dissolved state ahead of the country that exists today.
+    """
+    claims = ev.wikidata.get(ORIGIN_COUNTRY, ())
+    for resolve in (_current_country, _former_country):
+        for claim in claims:
+            if name := resolve(claim.iso):
+                return name
+    return None
 
 
 def _wikidata_labels(ev: ArtistEvidence, prop: str) -> list[str]:

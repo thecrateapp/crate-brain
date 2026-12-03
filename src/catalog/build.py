@@ -1,6 +1,7 @@
 """Build the read-only SQLite catalog, validate it and publish it atomically.
 
-Publishing permanently deletes all but the newest previous versions.
+Publishing permanently deletes all but the newest previous versions and the one
+that was being served.
 """
 from __future__ import annotations
 
@@ -123,10 +124,12 @@ def _free_name(out_dir: Path, version: str) -> tuple[str, Path]:
     return candidate, out_dir / f"catalog-{candidate}.sqlite"
 
 
-def _prune(out_dir: Path, published: Path, keep_previous: int) -> None:
+def _prune(out_dir: Path, published: Path, served: Path, keep_previous: int) -> None:
     """Delete the dated versions beyond the ``keep_previous`` newest besides ``published``.
 
-    Newest means by catalog date, then by numeric suffix.
+    Newest means by catalog date, then by numeric suffix. ``served``, the resolved
+    file in service before this publication, stays even when it falls outside them:
+    after a rollback, or next to newer dates, it need not rank among the newest.
     """
     previous = sorted(
         ((match.group(1), int(match.group(2) or 1), path) for path in out_dir.iterdir()
@@ -134,6 +137,8 @@ def _prune(out_dir: Path, published: Path, keep_previous: int) -> None:
          and path.is_file() and not path.is_symlink()),
         reverse=True)
     for _, _, path in previous[keep_previous:]:
+        if path.resolve() == served:
+            continue
         path.unlink()
         print(f"Deleted old catalog {path}", flush=True)
 
@@ -142,7 +147,8 @@ def build(canonical: Path, out_dir: Path, min_artists: int, controls: list[Contr
           keep_previous: int = KEEP_PREVIOUS) -> Path:
     """Publish ``canonical`` as the current catalog.
 
-    Once it is published, only the ``keep_previous`` newest earlier versions stay.
+    Once it is published, only the ``keep_previous`` newest earlier versions stay,
+    plus the one that was being served if it is not among them.
     """
     if keep_previous < 0:
         raise ValueError(f"keep_previous must not be negative: {keep_previous}")
@@ -171,11 +177,13 @@ def build(canonical: Path, out_dir: Path, min_artists: int, controls: list[Contr
         os.replace(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
+    # Read just before the swap, so a rollback made during the build still counts.
+    served = (out_dir / CURRENT).resolve()
     link = out_dir / f".{CURRENT}.link"
     link.unlink(missing_ok=True)
     os.symlink(target.name, link)
     os.replace(link, out_dir / CURRENT)
-    _prune(out_dir, target, keep_previous)
+    _prune(out_dir, target, served, keep_previous)
     return target
 
 
