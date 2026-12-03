@@ -1,0 +1,156 @@
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from src.dataset.schema import ArtistProfile, Era
+from src.merge.evidence import ArtistEvidence, LocalAudio, ReleaseGroup
+from src.merge.facets import build_profile, country_name, era_of, origin_of, score_genres
+from src.merge.taxonomy import Taxonomy
+
+TODAY = date(2026, 12, 3)
+
+
+def evidence(**overrides) -> ArtistEvidence:
+    base = dict(
+        mbid="m", name="Artist", artist_type=None, disambiguation=None, country_code=None,
+        area_name=None, area_iso=None, begin_area_name=None, begin_date=None, end_date=None,
+        ended=False, aliases=(), mb_tags={}, rg_tags={}, discogs_styles={}, discogs_genres={},
+        release_groups=(), audio=None, local_priority=False, from_local_only=False)
+    return ArtistEvidence(**{**base, **overrides})
+
+
+def album(year, *secondary):
+    return ReleaseGroup("Album", tuple(secondary), year)
+
+
+def audio(**overrides):
+    base = dict(tempo_profile=None, mood_scores={}, rhythm_feel=(), sonic_traits=(), sonic_peers=())
+    return LocalAudio(**{**base, **overrides})
+
+
+def build(**overrides):
+    return build_profile(evidence(**overrides), Taxonomy(), TODAY)
+
+
+@pytest.mark.parametrize("code,name", [
+    ("GB", "United Kingdom"), ("KR", "South Korea"), ("XW", None), ("XE", None), ("ZZ", None),
+    (None, None)])
+def test_country(code, name):
+    assert country_name(code) == name
+
+
+def test_area_iso_is_used_without_country_code():
+    assert country_name(None, "ES") == "Spain"
+
+
+@pytest.mark.parametrize("area", ["England", "united kingdom"])
+def test_country_is_not_a_city(area):
+    assert origin_of(evidence(country_code="GB", begin_area_name=area)).city is None
+
+
+def test_city_kept():
+    assert origin_of(evidence(country_code="GB", begin_area_name="London")).city == "London"
+
+
+def test_person_birth_is_not_career():
+    ev = evidence(artist_type="Person", begin_date="1937-08-08", release_groups=(album("1968"),))
+    assert era_of(ev, TODAY).active_decades == ["1960s"]
+
+
+def test_posthumous_releases_are_ignored():
+    ev = evidence(artist_type="Person", begin_date="1770", end_date="1827", ended=True,
+                  release_groups=(album("1995"), album("2004")))
+    assert era_of(ev, TODAY) == Era(active_decades=[], peak_era=None)
+
+
+def test_compilations_and_future_years_are_ignored():
+    ev = evidence(release_groups=(album("1990", "Compilation"), album("2090")))
+    assert era_of(ev, TODAY).active_decades == []
+
+
+def test_group_includes_formation_decade():
+    ev = evidence(artist_type="Group", begin_date="1969", release_groups=(album("1971"),))
+    assert era_of(ev, TODAY).active_decades == ["1960s", "1970s"]
+
+
+def test_peak_needs_three_albums():
+    two = evidence(release_groups=(album("1971"), album("1972")))
+    three = evidence(release_groups=(album("1971"), album("1972"), album("1973")))
+    assert (era_of(two, TODAY).peak_era, era_of(three, TODAY).peak_era) == (None, "1970s")
+
+
+def test_weighted_scores():
+    sources = {"mb_artist": {"rock": 3, "pop": 1}, "discogs": {"rock": 1}}
+    assert score_genres(sources, Taxonomy()) == [
+        ("rock", pytest.approx((1.0 * 0.75 + 0.8 * 1.0) / 1.8)),
+        ("pop", pytest.approx(0.25 / 1.8))]
+
+
+def test_genres_apply_threshold_and_report_sources():
+    profile, facets = build(mb_tags={"rock": 3, "pop": 1}, discogs_styles={"Rock": 1})
+    assert profile.genres == ["rock"]
+    assert facets["genres"] == {"sources": ["musicbrainz_artist", "discogs"], "confidence": "high"}
+
+
+def test_flat_votes_keep_top_genre_as_low():
+    tags = ["ambient", "blues", "disco", "dub", "emo", "funk", "house", "jazz", "soul", "techno"]
+    profile, facets = build(mb_tags={tag: 1 for tag in tags})
+    assert profile.genres == ["ambient"] and facets["genres"]["confidence"] == "low"
+
+
+def test_max_five_genres():
+    tags = ["ambient", "blues", "disco", "dub", "emo", "funk"]
+    profile, _ = build(mb_tags={tag: 1 for tag in tags})
+    assert len(profile.genres) == 5
+
+
+def test_discogs_genres_only_without_styles():
+    assert build(discogs_genres={"Rock": 2})[0].genres == ["rock"]
+    assert build(discogs_styles={"Dub": 1}, discogs_genres={"Rock": 9})[0].genres == ["dub"]
+
+
+def test_local_mood_threshold():
+    profile, facets = build(audio=audio(mood_scores={"sad": 0.7, "happy": 0.49, "acoustic": 0.9}),
+                            mb_tags={"relaxed": 2})
+    assert profile.mood == ["melancholic"] and facets["mood"]["confidence"] == "high"
+
+
+def test_tag_mood_when_audio_has_none():
+    profile, facets = build(audio=audio(mood_scores={"sad": 0.1}), mb_tags={"relaxed": 2})
+    assert profile.mood == ["relaxed"] and facets["mood"]["confidence"] == "low"
+
+
+def test_local_only_country_source():
+    _, facets = build(country_code="ES", from_local_only=True)
+    assert facets["origin.country"] == {"sources": ["local_library"], "confidence": "medium"}
+
+
+def test_no_evidence_gives_empty_profile():
+    profile, facets = build_profile(evidence(), Taxonomy(), TODAY)
+    assert profile.genres == [] and profile.labels == [] and profile.language is None
+    assert facets == {}
+
+
+def non_empty_facet_keys(profile: ArtistProfile) -> set[str]:
+    values = {
+        "origin.country": profile.origin.country, "origin.city": profile.origin.city,
+        "era": profile.era.active_decades, "genres": profile.genres, "scene": profile.scene,
+        "mood": profile.mood, "rhythm": profile.rhythm.tempo_profile or profile.rhythm.feel,
+        "sonic_traits": profile.sonic_traits, "sonic_peers": profile.sonic_peers}
+    return {key for key, value in values.items() if value}
+
+
+def test_every_non_empty_facet_has_source():
+    profile, facets = build(
+        artist_type="Group", country_code="GB", begin_area_name="Manchester", begin_date="1980",
+        mb_tags={"madchester": 3, "rock": 2, "dark": 1, "lo-fi": 1},
+        release_groups=(album("1989"),),
+        audio=audio(tempo_profile="Fast", mood_scores={"party": 0.9}, rhythm_feel=("Steady tempo",),
+                    sonic_traits=("Danceable",), sonic_peers=tuple("abcdefg")))
+    assert set(facets) == non_empty_facet_keys(profile) == {
+        "origin.country", "origin.city", "era", "genres", "scene", "mood", "rhythm",
+        "sonic_traits", "sonic_peers"}
+    assert profile.sonic_traits == ["Danceable", "lo-fi"] and len(profile.sonic_peers) == 5
+    assert profile.scene == ["madchester"]

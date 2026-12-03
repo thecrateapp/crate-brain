@@ -1,0 +1,230 @@
+"""Deterministic facet rules: evidence in, profile plus provenance out.
+
+Nothing is inferred without evidence. Every non-empty facet gets an entry in the
+provenance dictionary with its sources and a confidence.
+"""
+from __future__ import annotations
+
+import re
+from collections import Counter
+from datetime import date
+
+import pycountry
+
+from src.dataset.schema import ArtistProfile, Era, Origin, Rhythm
+from src.merge.evidence import ArtistEvidence
+from src.merge.taxonomy import Taxonomy
+
+GENRE_WEIGHTS = {"mb_artist": 1.0, "mb_release_group": 0.8, "discogs": 0.8}
+SOURCE_NAMES = {"mb_artist": "musicbrainz_artist",
+                "mb_release_group": "musicbrainz_release_group", "discogs": "discogs"}
+GENRE_THRESHOLD = 0.15
+MIN_GENRE_CONFIDENCE = 0.7
+MAX_GENRES = 5
+MAX_MOODS = 4
+MAX_PEERS = 5
+AUDIO_MOODS = {"sad": "melancholic", "dark": "dark", "happy": "upbeat", "party": "energetic",
+               "relaxed": "relaxed", "aggressive": "aggressive"}
+MOOD_THRESHOLD = 0.5
+ORIGINAL_TYPES = {"Album", "Single", "EP"}
+DERIVED_TYPES = {"Compilation", "Live", "Remix", "DJ-mix"}
+EARLIEST_RECORDING = 1860
+MIN_PEAK_ALBUMS = 3
+YEAR = re.compile(r"\s*(\d{4})")
+NOT_CITIES = frozenset(
+    name.casefold()
+    for country in pycountry.countries
+    for name in (country.name, getattr(country, "official_name", None),
+                 getattr(country, "common_name", None))
+    if name) | {"england", "scotland", "wales", "northern ireland"}
+
+
+def country_name(code: str | None, area_iso: str | None = None) -> str | None:
+    value = (code or area_iso or "").strip().upper()
+    country = pycountry.countries.get(alpha_2=value) if len(value) == 2 else None
+    if country is None:
+        return None
+    return getattr(country, "common_name", country.name)
+
+
+def origin_of(ev: ArtistEvidence) -> Origin:
+    city = (ev.begin_area_name or "").strip() or None
+    if city and (city.casefold() in NOT_CITIES or (ev.area_iso and city == ev.area_name)):
+        city = None
+    return Origin(city=city, country=country_name(ev.country_code, ev.area_iso))
+
+
+def _year(value: str | None) -> int | None:
+    match = YEAR.match(value or "")
+    return int(match.group(1)) if match else None
+
+
+def _decade(year: int) -> str:
+    return f"{year // 10 * 10}s"
+
+
+def _release_years(ev: ArtistEvidence, today: date) -> list[tuple[int, bool]]:
+    """Years of original releases, each flagged when it is a studio album."""
+    last = today.year
+    if ev.ended and _year(ev.end_date):
+        last = min(last, _year(ev.end_date))
+    years = []
+    for group in ev.release_groups:
+        year = _year(group.first_release_date)
+        if (year is None or not EARLIEST_RECORDING <= year <= last
+                or group.primary_type not in ORIGINAL_TYPES
+                or DERIVED_TYPES.intersection(group.secondary_types)):
+            continue
+        years.append((year, group.primary_type == "Album" and not group.secondary_types))
+    return years
+
+
+def era_of(ev: ArtistEvidence, today: date) -> Era:
+    years = _release_years(ev, today)
+    decades = {_decade(year) for year, _ in years}
+    formed = _year(ev.begin_date)
+    if ev.artist_type == "Group" and formed and EARLIEST_RECORDING <= formed <= today.year:
+        decades.add(_decade(formed))
+    albums = Counter(_decade(year) for year, studio in years if studio)
+    peak = None
+    if albums:
+        best, count = min(albums.items(), key=lambda item: (-item[1], item[0]))
+        peak = best if count >= MIN_PEAK_ALBUMS else None
+    return Era(active_decades=sorted(decades), peak_era=peak)
+
+
+def _genre_votes(sources: dict[str, dict[str, int]],
+                 taxonomy: Taxonomy) -> dict[str, dict[str, int]]:
+    """Canonical genre votes per source, keeping only sources that name a genre."""
+    context = tuple(sorted({tag for tags in sources.values() for tag in tags}))
+    result = {}
+    for source, tags in sources.items():
+        votes: Counter[str] = Counter()
+        for tag, count in tags.items():
+            neighbours = ([other for other in context if other != tag]
+                          if "hardcore" in tag.casefold() else ())
+            for match in taxonomy.analyze(tag, neighbours).genres:
+                if match.confidence >= MIN_GENRE_CONFIDENCE:
+                    votes[match.name] += count
+        if votes:
+            result[source] = dict(votes)
+    return result
+
+
+def _score(votes: dict[str, dict[str, int]]) -> list[tuple[str, float]]:
+    weight = sum(GENRE_WEIGHTS[source] for source in votes)
+    scores: Counter[str] = Counter()
+    for source, genres in votes.items():
+        total = sum(genres.values())
+        for genre, count in genres.items():
+            scores[genre] += GENRE_WEIGHTS[source] * count / total / weight
+    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+
+
+def score_genres(sources: dict[str, dict[str, int]], taxonomy: Taxonomy) -> list[tuple[str, float]]:
+    """Weighted share of each canonical genre, between 0 and 1, best first."""
+    return _score(_genre_votes(sources, taxonomy))
+
+
+def _discogs_votes(ev: ArtistEvidence, taxonomy: Taxonomy) -> dict[str, int]:
+    if ev.discogs_styles:
+        return ev.discogs_styles
+    votes: Counter[str] = Counter()
+    for genre, count in ev.discogs_genres.items():
+        for name in taxonomy.discogs_genre(genre):
+            votes[name] += count
+    return dict(votes)
+
+
+def _genres(ev: ArtistEvidence, taxonomy: Taxonomy) -> tuple[list[str], dict | None]:
+    votes = _genre_votes({"mb_artist": ev.mb_tags, "mb_release_group": ev.rg_tags,
+                          "discogs": _discogs_votes(ev, taxonomy)}, taxonomy)
+    scored = _score(votes)
+    if not scored:
+        return [], None
+    genres = [name for name, score in scored if score >= GENRE_THRESHOLD][:MAX_GENRES]
+    below_threshold = not genres
+    genres = genres or [scored[0][0]]
+    sources = [SOURCE_NAMES[source] for source, named in votes.items() if set(genres) & set(named)]
+    confidence = "low" if below_threshold else "high" if len(sources) > 1 else "medium"
+    return genres, _entry(sources, confidence)
+
+
+def _tag_facet(ev: ArtistEvidence, taxonomy: Taxonomy, attribute: str) -> tuple[list[str], list[str]]:
+    """Values of one tag facet ordered by votes, and the sources that supplied them."""
+    votes: Counter[str] = Counter()
+    sources = []
+    for source, tags in (("mb_artist", ev.mb_tags), ("mb_release_group", ev.rg_tags)):
+        supplied = False
+        for tag, count in tags.items():
+            for value in getattr(taxonomy.analyze(tag), attribute):
+                votes[value] += count
+                supplied = True
+        if supplied:
+            sources.append(SOURCE_NAMES[source])
+    ordered = sorted(votes.items(), key=lambda item: (-item[1], item[0]))
+    return [value for value, _ in ordered], sources
+
+
+def _entry(sources: list[str], confidence: str) -> dict:
+    return {"sources": sources, "confidence": confidence}
+
+
+def build_profile(ev: ArtistEvidence, taxonomy: Taxonomy,
+                  today: date) -> tuple[ArtistProfile, dict[str, dict]]:
+    facets: dict[str, dict] = {}
+    origin = origin_of(ev)
+    if origin.country:
+        facets["origin.country"] = (_entry(["local_library"], "medium") if ev.from_local_only
+                                    else _entry(["musicbrainz"], "high"))
+    if origin.city:
+        facets["origin.city"] = _entry(["musicbrainz"], "medium")
+
+    era = era_of(ev, today)
+    if era.active_decades:
+        source = "mb_release_group" if _release_years(ev, today) else "mb_artist"
+        facets["era"] = _entry([SOURCE_NAMES[source]], "high")
+
+    genres, genre_entry = _genres(ev, taxonomy)
+    if genre_entry:
+        facets["genres"] = genre_entry
+
+    scenes, scene_sources = _tag_facet(ev, taxonomy, "scenes")
+    if scenes:
+        facets["scene"] = _entry(scene_sources, "medium")
+
+    audio = ev.audio
+    moods: list[str] = []
+    if audio:
+        strong = sorted(((score, AUDIO_MOODS[key]) for key, score in audio.mood_scores.items()
+                         if key in AUDIO_MOODS and score >= MOOD_THRESHOLD),
+                        key=lambda item: (-item[0], item[1]))
+        moods = [mood for _, mood in strong][:MAX_MOODS]
+    if moods:
+        facets["mood"] = _entry(["local_audio"], "high")
+    else:
+        moods, mood_sources = _tag_facet(ev, taxonomy, "moods")
+        moods = moods[:MAX_MOODS]
+        if moods:
+            facets["mood"] = _entry(mood_sources, "low")
+
+    rhythm = Rhythm(tempo_profile=audio.tempo_profile if audio else None,
+                    feel=list(audio.rhythm_feel) if audio else [])
+    if rhythm.tempo_profile or rhythm.feel:
+        facets["rhythm"] = _entry(["local_audio"], "high")
+
+    tag_traits, trait_sources = _tag_facet(ev, taxonomy, "sonic_traits")
+    audio_traits = list(audio.sonic_traits) if audio else []
+    traits = list(dict.fromkeys(audio_traits + tag_traits))
+    if traits:
+        facets["sonic_traits"] = (_entry(["local_audio", *trait_sources], "high") if audio_traits
+                                  else _entry(trait_sources, "low"))
+
+    peers = list(audio.sonic_peers)[:MAX_PEERS] if audio else []
+    if peers:
+        facets["sonic_peers"] = _entry(["local_audio"], "high")
+
+    profile = ArtistProfile(
+        artist=ev.name, origin=origin, era=era, genres=genres, scene=scenes, labels=[],
+        language=None, mood=moods, rhythm=rhythm, sonic_traits=traits, sonic_peers=peers)
+    return profile, facets
