@@ -372,7 +372,8 @@ def test_catalog_without_releases_still_publishes(canonical_without_releases, ou
 
 ### Task 11: Construcción real y aceptación
 
-- [ ] **Step 1:** exigir 60 GB libres; reexportar `local_library` y construir canónico y catálogo desde el snapshot de la tarea 5.
-- [ ] **Step 2:** evaluar con la API e informar de cada objetivo como cumplido o no: sellos procedentes de lanzamientos, memoria menor de 4 GB, reconstrucción menor de 12 h y p95 menor de 50 ms.
-- [ ] **Step 3:** informar, sin objetivo fijado, de artistas con escena (hoy 5.375, de ellos unos 800 por tags) con las definiciones revisadas y, aparte, lo que daría el borrador completo, artistas con sellos (hoy 52.635, desde Wikidata), álbumes, álbumes con género, grabaciones locales resueltas, tamaño del catálogo y `peak_era` de The Rolling Stones (hoy `1990s`).
-- [ ] **Step 4:** regenerar el borrador de referencia solo si no tiene filas verificadas; commit de resultados. Revisión independiente de la rama.
+- [ ] **Step 1:** exigir 60 GB libres; reexportar `local_library` en `data/processed/snapshots/phase2b/2026-12-03` y construir desde él el canónico (el snapshot de la tarea 5, `phase2/…`, ya no se funde).
+- [ ] **Step 2:** ensayar el catálogo con `--out-dir` en un directorio nuevo y vacío (publica allí y no borra nada fuera de él) y evaluarlo con la API y un `--miss-log` aparte (procedimiento en el `README.md`). Si vale, publicar **una sola vez** en `data/processed/catalog/`: repetir la construcción cuenta como una versión nueva y vuelve a podar.
+- [ ] **Step 3:** evaluar con la API, de nuevo con un `--miss-log` aparte, e informar de cada objetivo como cumplido o no: sellos procedentes de lanzamientos, memoria menor de 4 GB, reconstrucción menor de 12 h y p95 menor de 50 ms.
+- [ ] **Step 4:** informar, sin objetivo fijado, de artistas con escena (hoy 5.375, de ellos unos 800 por tags) con las definiciones revisadas y, aparte, lo que daría el borrador completo, artistas con sellos (hoy 52.635, desde Wikidata), álbumes, álbumes con género, grabaciones locales resueltas, tamaño del catálogo y `peak_era` de The Rolling Stones (hoy `1990s`).
+- [ ] **Step 5:** regenerar el borrador de referencia solo si no tiene filas verificadas; commit de resultados. Revisión independiente de la rama.

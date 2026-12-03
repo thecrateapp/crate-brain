@@ -156,16 +156,61 @@ S=data/processed/snapshots/AAAA-MM-DD
 .venv/bin/python -m src.etl.extract_wikidata --snapshot-dir $S        # ~1 h, usa todos los núcleos
 .venv/bin/python -m src.etl.extract_local_library --snapshot-dir $S   # necesita Postgres
 .venv/bin/python -m src.merge.build_canonical --snapshot-dir $S
-.venv/bin/python -m src.catalog.build --canonical $S/canonical
+.venv/bin/python -m src.catalog.build --canonical $S/canonical        # publica y poda
 .venv/bin/python -m src.service.app                                    # 127.0.0.1:8077
-.venv/bin/python -m src.eval.run_eval                                  # con la API levantada
 ```
 
 El catálogo se publica en `data/processed/catalog/`; `catalog.sqlite` apunta a la
 última versión válida y la API la recoge sin reiniciar. Un candidato que no supere la
-comprobación de integridad de SQLite, los recuentos o los casos de control no se publica.
-Tampoco se construye si una faceta no vacía de un artista, un álbum o un track no tiene
-fuente.
+comprobación de integridad de SQLite, los recuentos o los casos de control no se publica
+ni borra nada. Tampoco se construye si una faceta no vacía de un artista, un álbum o un
+track no tiene fuente.
+
+Opciones de `src.catalog.build`, además de `--canonical` (obligatoria):
+
+| Opción | Por defecto | Efecto |
+|---|---|---|
+| `--out-dir` | `data/processed/catalog` | directorio donde se publica y, después, se poda |
+| `--min-artists` | 3000000 | con menos artistas cargados no se publica |
+| `--min-albums` | 4000000 | con menos álbumes cargados no se publica ni se borra nada; `0` permite publicar a propósito un canónico sin álbumes |
+| `--keep-previous` | 2 | versiones anteriores que se conservan al publicar; las demás **se borran**. No admite negativos |
+
+### Ensayo antes de publicar
+
+Construir con `--out-dir` apuntando a un directorio nuevo y vacío publica allí y no borra
+nada fuera de él: `data/processed/catalog/` queda como estaba. El canónico solo se lee.
+Comprueba antes el espacio libre (**estimación**: unos 7 GB por versión) y borra después
+a mano el directorio del ensayo.
+
+```sh
+S=data/processed/snapshots/AAAA-MM-DD      # con canonical/ ya construido
+R=data/processed/rehearsal                 # nuevo y vacío
+.venv/bin/python -m src.catalog.build --canonical $S/canonical --out-dir $R
+.venv/bin/python -m src.service.app --catalog $R/catalog.sqlite --port 8078 \
+  --miss-log $R/misses.jsonl
+# en otra terminal; necesita Postgres
+.venv/bin/python -m src.eval.run_eval --catalog $R/catalog.sqlite --url http://127.0.0.1:8078
+```
+
+Si el ensayo vale, publica **una sola vez** con la orden sin `--out-dir`. Repetir la
+construcción sobre el mismo canónico cuenta como una versión nueva (sufijo `-N`) y vuelve
+a podar: con el valor por defecto, tres publicaciones seguidas dejan solo versiones de
+ese canónico (salvo las de fecha posterior). Para no perder versiones anteriores, sube
+`--keep-previous`.
+
+### Evaluar
+
+La evaluación pide también cosas que el catálogo no tiene. Para que esos fallos no entren
+en el registro real de consultas sin cubrir, sirve el catálogo que vayas a medir en una
+instancia aparte con su propio `--miss-log`:
+
+```sh
+.venv/bin/python -m src.service.app --port 8078 \
+  --miss-log data/processed/service/eval-misses.jsonl
+.venv/bin/python -m src.eval.run_eval --url http://127.0.0.1:8078      # en otra terminal
+```
+
+### Tablas y publicación
 
 Además de `artists`, `names`, `names_fts`, `vocabulary` y `meta`, el catálogo tiene:
 
@@ -175,14 +220,16 @@ Además de `artists`, `names`, `names_fts`, `vocabulary` y `meta`, el catálogo 
 | `tracks` | `entity_id` (clave), `recording_mbid`, `artist_key`, `title_norm`, `profile_json`, `facets_json` | `entity_id`; `recording_mbid` |
 
 Un directorio canónico sin `albums.parquet` o `tracks.parquet` (anterior a la fase 2) se
-publica igualmente, con la tabla vacía. Si su `manifest.json` declara álbumes o tracks, el
-número cargado tiene que coincidir: un fichero ausente o recortado no se publica.
+carga con la tabla vacía; sin álbumes, la orden solo lo publica con `--min-albums 0`. Si
+su `manifest.json` declara álbumes o tracks, el número cargado tiene que coincidir: un
+fichero ausente o recortado no se publica.
 
-**Publicar borra sin vuelta atrás las versiones antiguas:** quedan la recién publicada y
-las dos anteriores, ordenadas por fecha del catálogo y sufijo numérico (`-10` es
-posterior a `-2`). La que estaba en servicio (a la que apuntaba `catalog.sqlite`) nunca
-se borra en esa publicación: si no está entre esas dos, por ejemplo tras volver a una
-versión antigua o al publicar una fecha anterior, se conserva además de ellas. Solo se
+**Publicar borra sin vuelta atrás las versiones antiguas:** quedan la recién publicada y,
+por defecto (`--keep-previous`), las dos anteriores, ordenadas por fecha del catálogo y
+sufijo numérico (`-10` es posterior a `-2`). La que estaba en servicio (a la que apuntaba
+`catalog.sqlite`) nunca se borra en esa publicación: si no está entre las conservadas, por
+ejemplo tras volver a una versión antigua o al publicar una fecha anterior, se conserva
+además de ellas. Solo se
 borran ficheros `catalog-AAAA-MM-DD[-N].sqlite`; los de un snapshot cuyo directorio no
 se llame como una fecha se acumulan.
 
@@ -206,13 +253,15 @@ tracks ni ningún otro dato de la biblioteca.
 
 ### Snapshots en disco
 
-Estado comprobado en los manifiestos el 2026-12-03, bajo `data/processed/snapshots/`:
+Estado comprobado en los manifiestos el 2026-12-03 (`check-local`, el 2026-12-04), bajo
+`data/processed/snapshots/`:
 
 | Directorio | Contenido | Con el código actual |
 |---|---|---|
 | `2026-12-03` | fuentes de la fase 1 y su `canonical/`; origen del catálogo publicado | no se funde: `mb_artist` sin `begin_area_iso`, `mb_release_group` sin `title` ni `links` y `local_library` sin `tracks` |
 | `phase2/2026-12-03` | primera extracción de la fase 2 | no se funde: `discogs_release` sin la columna `unofficial` |
 | `phase2b/2026-12-03` | **el actual**: como el anterior, con `discogs_release` reextraído | todas las fuentes completas salvo `local_library`, que falta; sin `canonical/` |
+| `check-local` | solo un `local_library` antiguo, sin la tabla `tracks` | no se funde: falta la tabla `tracks` |
 
 `phase2` y `phase2b` comparten por enlace duro las fuentes que no cambiaron. En
 `phase2b`: 3.054.843 artistas, 4.673.291 `release-group`, 5.967.375 releases (5.415.003
@@ -220,8 +269,11 @@ oficiales, 59.265.820 pistas) y 357.542 sellos de MusicBrainz, y 19.658.112 rele
 Discogs (608.362 marcados `Unofficial Release`); 5,7 GB. Los extractores de `mb_label`,
 `mb_artist`, `mb_release_group`, `mb_release` y `discogs_release` tardaron en secuencia
 39,6 min, con memoria máxima de 1,2 GB y sin registros erróneos; la repetición de
-`discogs_release`, 1.503 s y 224 MB. El nombre del directorio (`2026-12-03`) es la
-versión con la que se publicará.
+`discogs_release`, 1.503 s y 224 MB. Los 1,2 GB se midieron con `os.wait4` sobre cada
+proceso extractor, que en los de MusicBrainz incluye a su hijo `xz`: es la memoria
+residente máxima del mayor de los dos, no la suma. El log de cada extractor solo mide el
+proceso de Python (598 MB como máximo, en `mb_release`). El nombre del directorio
+(`2026-12-03`) es la versión con la que se publicará.
 
 ### API
 
@@ -271,8 +323,8 @@ tmpfs; no con los volcados): construcción en 57 s, memoria máxima 696 MB (607 
 título o track, 14 ms para una página de 100 álbumes de un artista con 60.000 y 41 ms
 para una de 500.
 
-`src.merge.build_canonical.changed_artists(anterior, nuevo)` devuelve los artistas
-añadidos, cambiados y eliminados entre dos snapshots.
+`src.merge.build_canonical.changed_artists(anterior, nuevo)` compara dos directorios
+canónicos (`canonical/`) y devuelve los artistas añadidos, cambiados y eliminados.
 
 ### Escenas
 
@@ -306,17 +358,18 @@ lectura; de `mb_release` toma el estado oficial y nunca lee `discogs_release`):
 
 El informe vigente, `scenes-draft-2.md`, se generó con `phase2/2026-12-03`, cuyas
 fuentes `mb_artist`, `mb_release_group` y `mb_release` son las mismas que las de
-`phase2b`.
+`phase2b`. Es anterior al texto actual del informe: todavía dice que una definición
+descartada se borra; no lo hagas.
 
 El informe da por definición, revisada o no, cuántos grupos cumplen la regla, cuántos
 son de la biblioteca, cuántos quedan fuera por debutar tarde y cuántos artistas no son
 grupos. Muestra los 10 grupos con más `release-group` y una muestra del resto, con el
 género que coincide y el año de debut, y avisa de lugares o géneros que el catálogo no
-publica y de nombres que hoy son un género. Para aprobar una escena, pon
+publica y de nombres que hoy son un género. Con un catálogo sin álbumes avisa además de
+que puede ser anterior a las reglas de la fase 2. Para aprobar una escena, pon
 `reviewed = true` en su entrada; se aplica en la siguiente fusión. Para descartarla,
-**déjala con `reviewed = false`**, que no tiene ningún efecto. El texto del informe dice
-que se puede borrar la entrada, pero una prueba exige entre 100 y 150 definiciones: con
-104, borrar más de cuatro la haría fallar.
+**déjala con `reviewed = false`**, que no tiene ningún efecto, y no borres la entrada:
+una prueba exige entre 100 y 150 definiciones y hay 104.
 
 ### Álbumes
 
@@ -416,9 +469,8 @@ y se conservan sin borrar:
 
 `enrich_lastfm.py` sigue siendo el único importador de Last.fm hasta la fase 4.
 `build_music_entity_profiles.py` y `aggregate_audio_features.py` conservan su salida,
-y los extractores nuevos reutilizan parte de su código. Las notas de
-[`src/etl/README.md`](src/etl/README.md) (en inglés) describen este pipeline anterior; lo
-que dicen sobre importaciones en marcha ya no vale.
+y los extractores nuevos reutilizan parte de su código.
+[`src/etl/README.md`](src/etl/README.md) resume los extractores actuales y los antiguos.
 
 Un fichero DuckDB en escritura queda bloqueado para otros procesos: comprueba antes las
 importaciones activas. Los extractores nuevos se lanzan como módulo (`src.etl.…`) y los
@@ -483,6 +535,9 @@ pasos 8 y 10 pertenece a la vía aparcada.
   décadas activas.
 - La búsqueda parcial solo considera las primeras 50 coincidencias por popularidad
   (número de `release-group`).
+- La búsqueda de álbumes por título admite 200 caracteres como máximo y compara el título
+  entero: 386 `release-group` de `phase2b` tienen títulos más largos, y a sus álbumes solo
+  se llega por ID o por la lista del artista.
 - La precisión no está medida: `eval/gold_artists.jsonl` está sin verificar.
 - En álbumes, la «primera edición» (su `track_count` y sus sellos) es la oficial con la
   fecha más temprana, contando una fecha parcial como el final de su periodo; si la
@@ -588,9 +643,11 @@ Problemas observados en los datos reales:
   unos 1.100 artistas muestran un país como ciudad. El código ya lo corrige y `mb_artist`
   ya está reextraído en `phase2b`; falta reconstruir.
 - En `data/processed/catalog/` hay cuatro versiones de la fase 1, de unos 2,2 GB cada
-  una. Si la próxima publicación es una nueva `2026-12-03`, borrará las dos más antiguas.
-- El tamaño de una versión con álbumes y tracks no se ha medido. **Estimación**,
-  extrapolada de la prueba sintética: unos 10 GB, y se conservan al menos tres.
+  una. Si la próxima publicación es una nueva `2026-12-03` con el `--keep-previous` por
+  defecto, borrará las dos más antiguas.
+- El tamaño de una versión con álbumes y tracks no se ha medido. **Estimación**: unos
+  7 GB por versión (el JSON de los álbumes mide 3,33 GB; a eso se suman artistas, el
+  resto de columnas, índices y tracks), y por defecto se conservan al menos tres.
 
 ## Otros procesos y datos
 

@@ -1,103 +1,64 @@
-# Streaming ETL notes
+# Extractores
 
-MusicBrainz tar.xz readers use `streaming_tar.py`. Its default `--xz-threads 0`
-uses the system `xz -T0` decoder and streams the decompressed tar directly into
-`tarfile`; it does not create an uncompressed archive on disk. Set
-`--xz-threads 1` to use Python's built-in LZMA reader. Keep batches at or above
-20,000 rows for the large JSONL dumps to reduce transaction/checkpoint churn.
+Cada extractor lee una fuente y escribe Parquet en `<snapshot>/<fuente>/`, en partes
+`<tabla>-NNNNN.parquet` citadas por un `manifest.json`. Las órdenes de construcción, los
+snapshots en disco y las mediciones están en el [`README.md`](../../README.md) de la raíz.
 
-The current MusicBrainz artist and Discogs artist import processes were started
-before these changes. Their in-memory code is unchanged; do not restart them to
-pick up the faster path. The options below apply to future runs and resumptions.
-Checkpoints remain transactional, so interruption resumes from the last saved
-input line/record.
-
-After the MusicBrainz artist import finishes, the existing local-library MBID
-allowlist can reduce release-table writes while still streaming the full dump:
+Desde la raíz, como módulo y siempre con `--snapshot-dir`:
 
 ```sh
-.venv/bin/python src/etl/parse_musicbrainz_releases.py \
-  --artist-mbids-file data/processed/release_candidate_artist_mbids.txt
+.venv/bin/python -m src.etl.extract_mb_artists --snapshot-dir data/processed/snapshots/AAAA-MM-DD
 ```
 
-Discogs releases can use the same MBID allowlist after the Discogs artist URL
-crosswalk has finished importing. The extractor resolves those MBIDs to
-Discogs artist IDs and stores only matching releases, labels, and styles:
+Antes, comprueba que no haya otro proceso en marcha:
 
 ```sh
-.venv/bin/python src/etl/parse_discogs.py --include-releases \
-  --artist-mbids-file data/processed/release_candidate_artist_mbids.txt
+ps -eo pid,etime,args | grep -E 'src[./](etl|merge|catalog)' | grep -v grep
 ```
 
-Without an allowlist, Discogs keeps its full-dump behavior. The release parser
-still has to stream and decompress each source archive, but filtering avoids
-writing unrelated entities and edges to DuckDB.
+## Extractores del catálogo
 
-## Incremental snapshots
+| Módulo | Entrada por defecto (`--dump`) | Fuentes que escribe: tablas |
+|---|---|---|
+| `extract_mb_artists` | `data/artist.tar.xz` | `mb_artist`: `artists`, `aliases`, `tags`, `links` |
+| `extract_mb_release_groups` | `data/release-group.tar.xz` | `mb_release_group`: `release_groups`, `credits`, `tags`, `links` |
+| `extract_mb_releases` | `data/release.tar.xz` | `mb_release`: `releases`, `labels`, `tracks` |
+| `extract_mb_labels` | `data/label.tar.xz` | `mb_label`: `labels`, `links` |
+| `extract_discogs_artists` | el `*_artists.xml.gz` más reciente de `data/` | `discogs_artist`: `artists` |
+| `extract_discogs_masters` | el `*_masters.xml.gz` más reciente | `discogs_master`: `master_artists`, `styles` |
+| `extract_discogs_releases` | el `*_releases.xml.gz` más reciente | `discogs_release`: `releases`, `artists`, `labels`, `styles` |
+| `extract_wikidata` | `data/latest-all.json.bz2` | `wikidata_artist`: `artists`, `claims`; `wikidata_term`: `terms` |
+| `extract_local_library` | Postgres (`--dsn` o `CRATE_DATABASE_URL`) | `local_library`: `artists`, `audio`, `genres`, `tracks` |
 
-The artist importers now keep per-entity SHA-256 fingerprints and batch-sized
-change ledgers:
+- Los que leen un volcado reanudan desde el manifiesto: descomprimen desde el principio y
+  saltan lo confirmado. Una fuente ya completa no se repite, y un volcado distinto (nombre
+  o tamaño) exige otro directorio de snapshot.
+- Fallan si los registros mal formados superan el 0,1 % (en Wikidata, de las líneas que
+  decodifica).
+- `extract_local_library` no reanuda: cada ejecución escribe en un subdirectorio y solo al
+  terminar sustituye a la extracción anterior.
+- Los de MusicBrainz descomprimen con `xz -T0` sin expandir el archivo en disco;
+  `--xz-threads 1` usa el lector LZMA de Python.
 
-- MusicBrainz: `mb_artist_entity_hashes` and `mb_artist_changes` in
-  `music_kb.duckdb`.
-- Discogs artists: `discogs_artist_entity_hashes` and `discogs_artist_changes`
-  in `discogs_staging.duckdb`.
-- Wikidata artists: `wikidata_artist_entity_hashes` and
-  `wikidata_artist_changes` in `wikidata_staging.duckdb`.
+## Módulos de apoyo
 
-On the first run against a database with existing normalized artist rows, the
-importer seeds a baseline from that database. Later dated snapshots still need
-to be streamed once to compare records (a full dump has no change manifest),
-but identical artists are skipped and only changed artist rows and their
-facets are written. MusicBrainz tag/URL edges and Wikidata claims for a changed
-artist are replaced atomically with that artist's new set. MusicBrainz and
-Discogs commit entity changes with their batch checkpoint; Wikidata commits
-each changed entity, its claims, hash, and change-ledger row together. A restart
-can safely replay an uncheckpointed Wikidata entity because its hash is already
-consistent with its stored data.
+| Módulo | Contenido |
+|---|---|
+| `snapshot.py` | escritura por lotes, manifiesto, reanudación y sustitución de una fuente |
+| `streaming_tar.py` | lectura línea a línea de un miembro de un `tar.xz` |
+| `discogs_xml.py` | recorrido de los XML de Discogs liberando cada registro |
+| `incremental.py` | `content_hash`, que usa la fusión; las tablas de hashes son de los importadores antiguos |
 
-Query the affected entities after an import with, for example:
+## Anteriores al catálogo
 
-```sql
-SELECT mbid FROM mb_artist_changes WHERE source_key = '<dump-name>:<size>';
-SELECT discogs_artist_id FROM discogs_artist_changes WHERE source_key = '<dump-name>:<size>';
-SELECT qid FROM wikidata_artist_changes WHERE source_key = '<dump-name>:<size>';
-```
+Se conservan sin borrar. El catálogo no lee sus bases DuckDB.
 
-The currently running imports were launched before this code was added and are
-left untouched. The hash diff applies on the next run. Full snapshots must still
-be decompressed and scanned; this avoids redundant database writes and gives
-the next merge step a precise changed-entity list, but does not make a 100-GB
-snapshot a delta download. `build_master_kb.py` does not yet consume these
-change ledgers, and release and label snapshot tables retain their existing
-ingestion behavior for now.
-
-## Genre, album, and track profiles
-
-The first entity-profile build uses the local Crate PostgreSQL copy plus the
-MusicBrainz artist-tag vocabulary and the 20,000 most-supported Last.fm tags.
-It writes validated JSONL to `data/processed/entities/`:
-
-```sh
-.venv/bin/python src/merge/build_music_entity_profiles.py
-.venv/bin/python src/dataset/build_entity_sft_dataset.py
-```
-
-`genre_normalizer.py` maps known aliases to stable canonical IDs, detects
-decade phrases, scenes, moods, and sonic terms, and marks uncertain mappings
-with confidence/status instead of silently treating every tag as truth. The
-catalog also includes parent-genre relationships. Album profiles use release
-group IDs for the canonical album and retain release IDs as editions. Track
-profiles deduplicate by recording MBID, then a SHA-256 of Chromaprint, then a
-local row ID. PostgreSQL records stream in batches; output files are swapped
-into place after each JSONL is complete.
-
-The current build produced 11,116 album profiles from 11,806 local album rows,
-136,662 deduplicated track profiles, and 75,803 distinct tag analyses. Its
-ChatML contains 150,229 training and 8,116 validation examples, including
-separate album, track, and mapped-tag normalization tasks. Unmapped tags remain
-in the analysis JSONL for review and are excluded from SFT. Profiles use local
-genre fields and track audio analysis. Discogs labels/styles and full
-MusicBrainz release metadata are not merged into these profiles yet; edition
-label/country arrays remain empty until the release import and join step are
-available.
+| Script | Situación |
+|---|---|
+| `parse_musicbrainz_releases.py` | **sustituido** por `extract_mb_releases` |
+| `parse_musicbrainz_reference.py` | **sustituido** por `extract_mb_labels` en los sellos; los lugares no tienen sustituto |
+| `parse_discogs.py` | **sustituido** por los tres `extract_discogs_*`; el volcado de sellos no tiene sustituto |
+| `parse_musicbrainz.py` | su sustituto es `extract_mb_artists` |
+| `parse_wikidata.py` | su sustituto es `extract_wikidata` |
+| `aggregate_audio_features.py` | escribe `artist_audio_profiles` en `music_kb.duckdb`; `extract_local_library` reutiliza su cálculo |
+| `enrich_lastfm.py` | único importador de Last.fm hasta la fase 4 |

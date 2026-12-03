@@ -120,7 +120,8 @@ solo lectura, con búsqueda de texto FTS5. DuckDB se queda en la fusión.
 
 - Streaming obligatorio: `tarfile` línea a línea e `iterparse` liberando elementos.
 - Cada extractor escribe lotes con `pyarrow` en
-  `data/processed/snapshots/<fecha>/<fuente>/part-NNNNN.parquet`.
+  `data/processed/snapshots/<fecha>/<fuente>/<tabla>-NNNNN.parquet`; las partes de
+  `local_library` van en un subdirectorio de `local_library/`, uno por extracción.
 - Cada parte se escribe a un temporal y se renombra al terminar.
 - Un manifiesto por fuente guarda el volcado (nombre y tamaño), las partes completas,
   la última línea o registro confirmado y si terminó.
@@ -129,9 +130,10 @@ solo lectura, con búsqueda de texto FTS5. DuckDB se queda en la fusión.
   a la anterior cuando termina.
 - Los extractores no comparten fichero de salida, así que pueden ejecutarse en paralelo.
 - No se usa `executemany` para cargas masivas.
-- La actualización incremental se conserva de otra forma: cada fila canónica lleva un
-  hash de contenido, y los artistas cambiados salen de comparar dos snapshots. Esto
-  sustituye a las tablas `*_entity_hashes` y `*_changes` actuales.
+- La actualización incremental se conserva de otra forma: las filas canónicas de artistas
+  y álbumes llevan un hash de contenido (las de tracks y nombres, no), y los artistas
+  cambiados salen de comparar dos directorios canónicos. Esto sustituye a las tablas
+  `*_entity_hashes` y `*_changes` actuales.
 
 ### Qué se extrae
 
@@ -279,9 +281,10 @@ consultas sin cubrir.
 - Un archivo truncado o con error de compresión hace fallar la fuente completa.
 - La fusión solo lee fuentes cuyo manifiesto indique que terminaron. Las ausentes
   quedan anotadas en la versión del catálogo.
-- El catálogo se construye en un temporal, se valida (esquema, recuentos y casos de
-  control) y se publica con un renombrado atómico. Se conservan las dos versiones
-  anteriores y, en esa publicación, la que estaba en servicio (sección 14).
+- El catálogo se construye en un temporal, se valida (integridad, facetas con fuente,
+  recuentos y casos de control) y se publica con un renombrado atómico. Por defecto se
+  conservan las dos versiones anteriores y, en esa publicación, la que estaba en
+  servicio (sección 14).
 
 ## 9. Pruebas y evaluación
 
@@ -298,7 +301,7 @@ consultas sin cubrir.
 |---|---|---|
 | 0 | control de versiones, `.gitignore`, pruebas | las pruebas corren en limpio |
 | 1 | escritura en bloque, fuentes de fase 1, cruce correcto con Discogs, catálogo y API | cumple cobertura, resolución y latencia |
-| 2 | releases, sellos, álbumes y tracks | `labels` sale de lanzamientos reales y la reconstrucción cumple el tiempo |
+| 2 | releases, sellos, escenas, álbumes y tracks | `labels` sale de lanzamientos reales y la reconstrucción cumple el tiempo |
 | 2b | integración con Crate y actualización automática (sección 15) | Crate usa el catálogo sin pisar lo curado y un solo comando lo actualiza |
 | 3 | taxonomía de tags con modelo frontera | mejora la precisión de géneros y escenas en la evaluación |
 | 4 | Wikidata (adelantado), ampliación de Last.fm, artistas solo en Discogs | mejora `language`, `scene` y cobertura |
@@ -349,7 +352,8 @@ guardaba recordings ni pistas, `extract_mb_releases` leyó el volcado de nuevo.
   `msgspec`. Reconsiderar Rust para Wikidata, para las releases de Discogs o si la
   reconstrucción no cumple su objetivo.
 - **Disco:** el catálogo de la fase 1 ocupa 2,21 GB por versión. Con álbumes y tracks no
-  está medido; se estima en unos 10 GB, y al publicar se conservan al menos tres.
+  está medido; se estima en unos 7 GB (el JSON de los álbumes mide 3,33 GB), y por
+  defecto al publicar se conservan al menos tres.
 - **Popularidad:** sin ella, el desempate de homónimos es aproximado.
 - **Tiempo de reconstrucción:** extraer las fuentes nuevas o ampliadas de la fase 2
   costó 39,6 min el 2026-12-03. La reconstrucción completa con la fase 2 no se ha medido.
@@ -406,9 +410,12 @@ La construcción completa, la publicación y la aceptación están pendientes.
   la tabla `tracks` detiene la fusión, y una extracción nueva de `local_library` solo
   sustituye a la anterior cuando termina.
 - **Catálogo:** tablas `albums` y `tracks`; se conservan la versión nueva y las dos
-  anteriores, y la que estaba en servicio nunca se borra al publicar. Una faceta no
-  vacía sin fuente, o unos recuentos distintos de los del manifiesto, impiden publicar.
-  Las rutas están en la sección 7.
+  anteriores (`--keep-previous`), y la que estaba en servicio nunca se borra al
+  publicar. Impiden publicar, y por tanto podar, una faceta no vacía sin fuente, unos
+  recuentos de álbumes o tracks distintos de los del manifiesto (son los únicos que se
+  comparan con él), menos artistas que `--min-artists` o menos álbumes que
+  `--min-albums` (4.000.000; `0` publica a propósito un canónico sin álbumes). Las
+  rutas están en la sección 7.
 
 ## 15. Fase 2b: integración con Crate y actualización automática
 
@@ -466,7 +473,7 @@ género antes de aplicar la taxonomía.
 | Datos aplicados a la biblioteca | Postgres de Crate | interfaz, radio, mezclas y listas |
 
 Se usa SQLite porque en servicio nadie escribe: es un fichero (2,21 GB el publicado, sin
-álbumes ni tracks; con ellos se estima en unos 10 GB, sin medir), no añade otro servidor
+álbumes ni tracks; con ellos se estima en unos 7 GB, sin medir), no añade otro servidor
 de base de datos y se publica o se revierte cambiando un enlace. La búsqueda por nombre
 no tolera erratas. La API no tiene autenticación. El p95 de las consultas de artistas
 medido en la estación de trabajo está entre 1,3 y 1,8 ms; en el servidor no se ha
