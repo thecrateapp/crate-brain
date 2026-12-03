@@ -379,8 +379,11 @@ Pendiente de aprobación junto con su plan,
   identidad y deja `artist_key` y `artist_mbid` a `null`. `release_group_mbid` sale solo
   de `mb_release` por el release MBID. Los géneros se leen con la taxonomía del catálogo
   y los moods con la regla del audio local de los artistas; `entity_id`, deduplicación y
-  confianza son los del constructor de perfiles anterior. Un `local_library` sin la
-  tabla `tracks` detiene la fusión.
+  confianza son los del constructor de perfiles anterior. Cada faceta no vacía lleva
+  fuente y confianza en `facets_json`; `release_group_mbid` dice si el release MBID era
+  del track o del álbum, con menos confianza en el segundo caso. Un `local_library` sin
+  la tabla `tracks` detiene la fusión, y una extracción nueva de `local_library` solo
+  sustituye a la anterior cuando termina.
 - **Catálogo:** tablas `albums` y `tracks`; se conservan la versión nueva y las dos
   anteriores, y la que estaba en servicio nunca se borra al publicar.
 

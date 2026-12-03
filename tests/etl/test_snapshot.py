@@ -4,7 +4,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from src.etl.snapshot import SnapshotWriter, SourceError, part_paths, read_manifest
+from src.etl.snapshot import (SnapshotWriter, SourceError, part_paths, read_manifest,
+                              replacing_writer)
 
 SCHEMAS = {"t": pa.schema([("id", pa.int64())])}
 
@@ -48,6 +49,21 @@ def test_unlisted_part_is_ignored(tmp_path):
     (tmp_path / "s" / "t-00099.parquet").write_bytes(b"garbage")
 
     assert all(p.name != "t-00099.parquet" for p in part_paths(tmp_path, "s", "t"))
+
+
+def test_replacing_writer_publishes_only_a_finished_source(tmp_path):
+    with replacing_writer(tmp_path, "s", SCHEMAS, batch_records=2) as writer:
+        add(writer, 1, 2)
+        writer.finish(2)
+    assert read_ids(tmp_path) == [1, 2]
+
+    with pytest.raises(SourceError, match="not finished"):
+        with replacing_writer(tmp_path, "s", SCHEMAS, batch_records=2) as writer:
+            add(writer, 7, 8, 9)
+            # Parts are already flushed, but the published source has not moved.
+            assert read_ids(tmp_path) == [1, 2]
+    assert read_ids(tmp_path) == [1, 2]
+    assert read_manifest(tmp_path, "s")["completed"] is True
 
 
 def test_changed_dump_is_rejected(tmp_path):

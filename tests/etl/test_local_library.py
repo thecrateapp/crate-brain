@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import json
 
+import duckdb
 import pyarrow.parquet as pq
 import pytest
 
 from src.etl import extract_local_library
 from src.etl.aggregate_audio_features import build_peers, tempo_profile
-from src.etl.extract_local_library import SCHEMAS, audio_rows, genre_rows, track_rows
-from src.etl.snapshot import part_paths
+from src.etl.extract_local_library import (LIBRARY_TRACKS_SQL, SCHEMAS, audio_rows, genre_rows,
+                                           track_rows)
+from src.etl.snapshot import SnapshotWriter, part_paths, read_manifest
 
 PROFILE = {
     "artist_id": 1, "artist_mbid": "m", "track_count": 4, "tempo_profile": None,
@@ -71,12 +73,90 @@ def test_track_rows_normalise_ids_and_serialise_moods():
     assert "never-exported" not in row.values()
 
 
-@pytest.mark.parametrize("track,album,expected", [
-    ("OWN", "ALBUM", "own"), (None, " ALBUM ", "album"), ("  ", "ALBUM", "album"),
-    (None, "  ", None), (None, None, None)])
-def test_release_id_falls_back_to_the_album(track, album, expected):
+@pytest.mark.parametrize("track,album,expected,from_album", [
+    ("OWN", "ALBUM", "own", False), (None, " ALBUM ", "album", True),
+    ("  ", "ALBUM", "album", True), (None, "  ", None, False), (None, None, None, False)])
+def test_release_id_falls_back_to_the_album(track, album, expected, from_album):
     row = track_rows([_record(1, musicbrainz_albumid=track, album_release_mbid=album)])[0]
-    assert row["release_mbid"] == expected
+    assert (row["release_mbid"], row["release_mbid_from_album"]) == (expected, from_album)
+
+
+_LIBRARY_TABLES = {
+    "library_artists": "id BIGINT, name VARCHAR, mbid VARCHAR",
+    "library_albums": ("id BIGINT, name VARCHAR, artist VARCHAR, genre VARCHAR, "
+                       "musicbrainz_albumid VARCHAR, musicbrainz_releasegroupid VARCHAR"),
+    "library_tracks": (
+        "id BIGINT, album_id BIGINT, title VARCHAR, artist VARCHAR, albumartist VARCHAR, "
+        "musicbrainz_trackid VARCHAR, musicbrainz_albumid VARCHAR, track_number BIGINT, "
+        "disc_number BIGINT, duration DOUBLE, genre VARCHAR, bpm DOUBLE, audio_key VARCHAR, "
+        "audio_scale VARCHAR, energy DOUBLE, mood_json VARCHAR, danceability DOUBLE, "
+        "valence DOUBLE, acousticness DOUBLE, instrumentalness DOUBLE, loudness DOUBLE, "
+        "dynamic_range DOUBLE, audio_fingerprint VARCHAR, analysis_completed_at TIMESTAMP"),
+}
+
+
+@pytest.fixture(scope="module")
+def queried_tracks():
+    """LIBRARY_TRACKS_SQL itself, run by DuckDB over a tiny library."""
+    library = {
+        "library_artists": [
+            {"id": 1, "name": "Boris"}, {"id": 2, "name": "boris"},
+            {"id": 3, "name": "Melvins", "mbid": "m3"}],
+        "library_albums": [
+            {"id": 10, "name": "Pink", "artist": "Boris", "genre": "Rock",
+             "musicbrainz_albumid": "ALBUM-REL", "musicbrainz_releasegroupid": "library-rg"},
+            {"id": 11, "name": "Houdini", "artist": "Melvins"}],
+        "library_tracks": [
+            {"id": 100, "album_id": 10, "title": "exact", "albumartist": "Boris"},
+            {"id": 101, "album_id": 10, "title": "two", "albumartist": "BORIS",
+             "musicbrainz_albumid": "OWN-REL"},
+            {"id": 102, "album_id": 11, "title": "from album artist", "albumartist": ""},
+            {"id": 103, "title": "fallback", "artist": " mELVINS "},
+            {"id": 104, "album_id": 10, "title": "stranger", "albumartist": "Nobody"},
+            {"id": 105, "album_id": 10, "title": "older", "albumartist": "Boris",
+             "musicbrainz_trackid": "dup"},
+            {"id": 106, "album_id": 11, "title": "newer", "albumartist": "Melvins",
+             "musicbrainz_trackid": "dup", "analysis_completed_at": "2026-01-01 00:00:00"}],
+    }
+    db = duckdb.connect()
+    db.execute("CREATE MACRO btrim(x) AS trim(x)")
+    for table, columns in _LIBRARY_TABLES.items():
+        db.execute(f"CREATE TABLE {table} ({columns})")
+        for row in library[table]:
+            marks = ",".join("?" for _ in row)
+            db.execute(f"INSERT INTO {table} ({','.join(row)}) VALUES ({marks})",
+                       list(row.values()))
+    cursor = db.execute(LIBRARY_TRACKS_SQL)
+    names = [column[0] for column in cursor.description]
+    records = [dict(zip(names, values)) for values in cursor.fetchall()]
+    db.close()
+    return track_rows(records)
+
+
+def test_query_gives_one_row_per_deduplicated_track(queried_tracks):
+    assert [row["local_id"] for row in queried_tracks] == [100, 101, 102, 103, 104, 106]
+
+
+def test_query_links_the_library_artist_by_name(queried_tracks):
+    artists = {row["title"]: row["artist_local_id"] for row in queried_tracks}
+    assert artists == {
+        # The exact name wins although another artist differs only in case.
+        "exact": 1,
+        # Two candidates ignoring case, and no exact one.
+        "two": None,
+        "from album artist": 3,
+        # The only artist with that name ignoring case and outer spaces.
+        "fallback": 3,
+        "stranger": None, "newer": 3}
+
+
+def test_query_takes_the_album_release_id_only_without_an_own_one(queried_tracks):
+    releases = {row["title"]: (row["release_mbid"], row["release_mbid_from_album"])
+                for row in queried_tracks}
+    assert releases == {
+        "exact": ("album-rel", True), "two": ("own-rel", False),
+        "from album artist": (None, False), "fallback": (None, False),
+        "stranger": ("album-rel", True), "newer": (None, False)}
 
 
 def test_track_rows_keep_missing_values_null():
@@ -138,3 +218,91 @@ def test_empty_library_still_writes_a_tracks_part(tmp_path, monkeypatch):
     monkeypatch.setattr(extract_local_library, "compute_profiles", lambda pg: [])
     extract_local_library.run("unused", tmp_path)
     assert pq.read_table(part_paths(tmp_path, "local_library", "tracks")[0]).num_rows == 0
+
+
+class _BrokenCursor(_Cursor):
+    """Delivers one batch of tracks, then fails."""
+
+    def fetchmany(self, size):
+        if len(self.rows) < len(self.tracks):
+            raise self.error
+        return super().fetchmany(size)
+
+
+class _BrokenConnection(_Connection):
+    def __init__(self, tracks, error):
+        super().__init__(tracks)
+        self.error = error
+
+    def cursor(self, name=None, row_factory=None):
+        cursor = _BrokenCursor(self.tracks)
+        cursor.error = self.error
+        return cursor
+
+
+def _extract(root, monkeypatch, connection):
+    monkeypatch.setattr(extract_local_library.psycopg, "connect", lambda dsn: connection)
+    monkeypatch.setattr(extract_local_library, "compute_profiles", lambda pg: [])
+    monkeypatch.setattr(extract_local_library, "TRACK_BATCH", 3)
+    return extract_local_library.run("unused", root)
+
+
+def _records(*ids):
+    return [_record(n, title=f"T{n}", artist_name="A") for n in ids]
+
+
+def _track_ids(root):
+    return [row["local_id"] for path in part_paths(root, "local_library", "tracks")
+            for row in pq.read_table(path).to_pylist()]
+
+
+def _tree(root):
+    """Every path under the source, with the content of the files."""
+    source = root / "local_library"
+    return {path.relative_to(source).as_posix(): path.read_bytes() if path.is_file() else None
+            for path in source.rglob("*")}
+
+
+def _cited(root):
+    manifest = read_manifest(root, "local_library")
+    return {name for names in manifest["parts"].values() for name in names}
+
+
+def _parquet_files(root):
+    return {name for name in _tree(root) if name.endswith(".parquet")}
+
+
+@pytest.mark.parametrize("error", [ConnectionError("lost"), KeyboardInterrupt()])
+def test_failed_re_extraction_keeps_the_previous_one(tmp_path, monkeypatch, error):
+    _extract(tmp_path, monkeypatch, _Connection(_records(*range(1, 8))))
+    before = _tree(tmp_path)
+    with pytest.raises(type(error)):
+        _extract(tmp_path, monkeypatch, _BrokenConnection(_records(*range(100, 110)), error))
+    assert _tree(tmp_path) == before
+    assert read_manifest(tmp_path, "local_library")["completed"]
+    assert _track_ids(tmp_path) == list(range(1, 8))
+
+
+def test_failed_first_extraction_leaves_no_source(tmp_path, monkeypatch):
+    with pytest.raises(ConnectionError):
+        _extract(tmp_path, monkeypatch,
+                 _BrokenConnection(_records(*range(1, 8)), ConnectionError("lost")))
+    assert not (tmp_path / "local_library").exists()
+
+
+def test_completed_re_extraction_replaces_the_previous_one(tmp_path, monkeypatch):
+    _extract(tmp_path, monkeypatch, _Connection(_records(*range(1, 8))))
+    manifest = _extract(tmp_path, monkeypatch, _Connection(_records(11, 12)))
+    assert manifest == read_manifest(tmp_path, "local_library")
+    assert (manifest["source"], manifest["completed"]) == ("local_library", True)
+    assert _track_ids(tmp_path) == [11, 12]
+    assert _parquet_files(tmp_path) == _cited(tmp_path)
+    assert len([path for path in (tmp_path / "local_library").iterdir() if path.is_dir()]) == 1
+
+
+def test_replaces_an_extraction_written_in_place(tmp_path, monkeypatch):
+    writer = SnapshotWriter(tmp_path, "local_library", None, SCHEMAS)
+    writer.finish(1)
+    _extract(tmp_path, monkeypatch, _Connection(_records(11)))
+    assert _track_ids(tmp_path) == [11]
+    assert _parquet_files(tmp_path) == _cited(tmp_path)

@@ -128,8 +128,11 @@ Las pruebas no necesitan los volcados ni Postgres:
 ## Construir y servir el catálogo
 
 Desde la raíz. Cada extractor escribe Parquet en el directorio del snapshot, se puede
-interrumpir y reanuda desde su manifiesto. Con otras importaciones activas, antepón
-`nice -n 19 ionice -c3`.
+interrumpir y reanuda desde su manifiesto. La excepción es `extract_local_library`, que
+no reanuda: cada ejecución escribe en un subdirectorio de `local_library/` y solo al
+terminar sustituye el manifiesto y borra las partes anteriores; si falla, la extracción
+previa queda intacta (un proceso matado deja su subdirectorio sin citar, que se puede
+borrar). Con otras importaciones activas, antepón `nice -n 19 ionice -c3`.
 
 ```sh
 S=data/processed/snapshots/AAAA-MM-DD
@@ -270,10 +273,11 @@ empates sin acuerdo, 75.289 `track_count` bajan a media y 47.348 `labels` a baja
 o ID local (la consulta `TRACKS_SQL` de `build_music_entity_profiles.py`), leída por
 lotes. Cada track apunta al artista de la biblioteca con su nombre de artista (el del
 álbum si lo hay): el nombre exacto o, si no, el único que coincide sin mayúsculas ni
-espacios exteriores. Su release MBID es el propio y, si no tiene, el de su álbum.
-`build_canonical` escribe `canonical/tracks.parquet` (`entity_id, recording_mbid,
-artist_key, title_norm, profile_json`) con un `TrackProfile` por track
-(`src/merge/tracks.py`); los que no tienen título o artista se omiten.
+espacios exteriores. Su release MBID es el propio y, si no tiene, el de su álbum, y el
+snapshot anota cuál de los dos es. `build_canonical` escribe `canonical/tracks.parquet`
+(`entity_id, recording_mbid, artist_key, title_norm, profile_json, facets_json`) con un
+`TrackProfile` por track (`src/merge/tracks.py`); los que no tienen título o artista se
+omiten.
 
 - `artist_key` es la identidad local del artista: MBID o `local:<id>`. `artist_mbid` es
   ese MBID, o `null` con `local:<id>`. Los dos son `null` sin artista en la biblioteca o
@@ -286,19 +290,23 @@ artist_key, title_norm, profile_json`) con un `TrackProfile` por track
   `acoustic` y `electronic` no son moods, máximo 4, primero los más fuertes.
 - Confianza: alta con recording MBID y artist MBID, media solo con recording MBID, baja
   sin él; un artista unido por nombre la deja siempre en baja.
-- No hay `facets_json`: todo sale de la biblioteca salvo `release_group_mbid`.
+- `facets_json` da fuente y confianza de cada faceta no vacía: `genres`
+  (`local_library`, media), `audio` y `audio.moods` (`local_audio`, alta), `artist_mbid`
+  (`local_library`, alta; con `name_match`, baja) y `release_group_mbid`
+  (`musicbrainz_release` más `track_release_id`, alta, o `album_release_id`, media).
 
 `build_music_entity_profiles.py` no cambia su salida.
 
 Medido el 2026-12-03 en un snapshot temporal con los demás orígenes de
-`phase2b/2026-12-03`: extracción de `local_library` en 39 s, memoria máxima 704 MB,
-136.681 tracks y 365 MB en disco (casi todo, huellas). El paso de tracks (DuckDB a 2 GB
-y 8 hilos) tardó 27 s, memoria máxima 902 MB: 136.662 perfiles (19 sin título o
-artista), 47.802 con recording MBID, 118.414 con release MBID (32.481 tomado del álbum)
-y de ellos 118.185 con `release_group_mbid`, 133.585 con artist MBID (1.806 son
-`local:<id>` y 1.271 no tienen identidad: 1.117 sin artista en la biblioteca y 154 de
-comodines), 64.770 con géneros, 128.550 con moods; confianza alta 45.503, media 1.733 y
-baja 89.426. Parquet de 33 MB.
+`phase2b/2026-12-03`: dos extracciones seguidas de `local_library` en 37 y 36 s, memoria
+máxima 692 y 682 MB, 136.681 tracks y 365 MB en disco (casi todo, huellas; la segunda
+sustituye a la primera sin restos). El paso de tracks (DuckDB a 2 GB y 8 hilos) tardó
+26 s, memoria máxima 951 MB: 136.662 perfiles (19 sin título o artista), 47.802 con
+recording MBID, 118.414 con release MBID y 118.185 con `release_group_mbid` (32.450 por
+el release del álbum), 133.585 con artist MBID (1.986 por nombre; 1.806 son `local:<id>`
+y 1.271 no tienen identidad: 1.117 sin artista en la biblioteca y 154 de comodines),
+64.770 con géneros, 128.550 con moods; confianza alta 45.503, media 1.733 y baja 89.426.
+Parquet de 33 MB.
 
 ## Pipeline anterior
 
@@ -372,6 +380,9 @@ pasos 8 y 10 pertenece a la vía aparcada.
   Swift toma 22 pistas porque abundan las ediciones de lujo de ese día, y con mayorías
   empatadas manda el MBID. En esos casos la confianza de la faceta baja, pero el valor
   puede seguir siendo el de una edición especial.
+- En tracks, el enlace al artista de la biblioteca por el nombre sin mayúsculas ni
+  espacios exteriores (1.736 filas) no baja la confianza: es un enlace dentro de la
+  biblioteca, distinto de la unión por nombre con MusicBrainz (`name_match`).
 
 ## Limitaciones del pipeline anterior
 

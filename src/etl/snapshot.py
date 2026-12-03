@@ -3,14 +3,20 @@
 A batch is durable only once the manifest cites its parts: parts are written to
 a temporary name and renamed first, then the manifest is replaced the same way.
 A crash in between leaves an uncited part that is ignored and later overwritten.
+
+A source without a dump cannot resume. :class:`SnapshotWriter` discards the current
+one as soon as it starts; :func:`replacing_writer` keeps it until the new one is done.
 """
 from __future__ import annotations
 
 import json
 import os
 import resource
+import shutil
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Iterator
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -61,6 +67,12 @@ def _replace_durably(temporary: Path, target: Path) -> None:
     with temporary.open("rb") as handle:
         os.fsync(handle.fileno())
     os.replace(temporary, target)
+
+
+def _write_manifest(directory: Path, manifest: dict) -> None:
+    temporary = directory / f"{MANIFEST}.tmp"
+    temporary.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    _replace_durably(temporary, directory / MANIFEST)
 
 
 class SnapshotWriter:
@@ -162,9 +174,52 @@ class SnapshotWriter:
         }
         if self.errors_over_decoded:
             manifest["decoded"] = self.decoded
-        temporary = self.directory / f"{MANIFEST}.tmp"
-        temporary.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        _replace_durably(temporary, self.directory / MANIFEST)
+        _write_manifest(self.directory, manifest)
         self._last_flush = position
         self.completed = completed
         return manifest
+
+
+@contextmanager
+def replacing_writer(root: Path, source: str, schemas: dict[str, pa.Schema],
+                     batch_records: int = 50_000) -> Iterator[SnapshotWriter]:
+    """A writer for a source without a dump that replaces the current one only when done.
+
+    The new parts go into a subdirectory of ``<root>/<source>``. Leaving the block with
+    the writer finished replaces the source manifest in one step, citing them, and then
+    removes the parts the previous manifest cited. Any other exit removes the new parts
+    and leaves the previous source as it was. A killed process leaves its subdirectory
+    behind, cited by nothing.
+    """
+    directory = Path(root) / source
+    directory.mkdir(parents=True, exist_ok=True)
+    run = Path(tempfile.mkdtemp(prefix=f"{source}-", dir=directory))
+    try:
+        writer = SnapshotWriter(directory, run.name, None, schemas, batch_records)
+        yield writer
+        if not writer.completed:
+            raise SourceError(f"{source} under {root} was not finished; nothing replaced")
+    except BaseException:
+        shutil.rmtree(run, ignore_errors=True)
+        if not any(directory.iterdir()):
+            directory.rmdir()
+        raise
+    previous = read_manifest(root, source)
+    manifest = read_manifest(directory, run.name)
+    manifest["source"] = source
+    manifest["parts"] = {table: [f"{run.name}/{name}" for name in names]
+                         for table, names in manifest["parts"].items()}
+    (run / MANIFEST).unlink()
+    _write_manifest(directory, manifest)
+    if previous is not None:
+        _remove_parts(directory, previous)
+
+
+def _remove_parts(directory: Path, manifest: dict) -> None:
+    """Delete the parts a replaced manifest cited, and the subdirectories left empty."""
+    for names in manifest["parts"].values():
+        for name in names:
+            path = directory / name
+            path.unlink(missing_ok=True)
+            if path.parent != directory and path.parent.is_dir() and not any(path.parent.iterdir()):
+                path.parent.rmdir()

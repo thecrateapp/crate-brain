@@ -4,7 +4,8 @@ Tracks are deduplicated by recording, fingerprint and local ID with the query of
 the entity profile builder, and streamed in batches. Each one points at the
 library artist carrying its artist name: the exact name, else the only artist with
 that name ignoring case and outer spaces. Its release MBID is its own, else its
-album's.
+album's, and the snapshot records which. A new extraction replaces the previous one
+only once complete.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ import pyarrow as pa
 from psycopg.rows import dict_row
 
 from src.etl.aggregate_audio_features import compute_profiles
-from src.etl.snapshot import SnapshotWriter
+from src.etl.snapshot import read_manifest, replacing_writer
 from src.merge.build_music_entity_profiles import TRACKS_SQL
 
 SOURCE = "local_library"
@@ -57,7 +58,7 @@ SCHEMAS = {
     "tracks": pa.schema([
         ("local_id", pa.int64()), ("artist_local_id", pa.int64()),
         ("recording_mbid", pa.string()), ("release_mbid", pa.string()),
-        ("title", pa.string()), ("album", pa.string()), ("artist", pa.string()),
+        ("release_mbid_from_album", pa.bool_()), ("title", pa.string()), ("album", pa.string()), ("artist", pa.string()),
         ("track_number", pa.int64()), ("disc_number", pa.int64()), ("duration", pa.float64()),
         ("genre", pa.string()), ("bpm", pa.float64()), ("audio_key", pa.string()),
         ("audio_scale", pa.string()), ("energy", pa.float64()), ("mood_json", pa.string()),
@@ -100,7 +101,7 @@ def track_rows(records: list[dict]) -> list[dict]:
     return [{
         "local_id": r["id"], "artist_local_id": r["artist_local_id"],
         "recording_mbid": _mbid(r["musicbrainz_trackid"]),
-        "release_mbid": _mbid(r["musicbrainz_albumid"]) or _mbid(r["album_release_mbid"]),
+        **_release(r["musicbrainz_albumid"], r["album_release_mbid"]),
         "title": r["title"], "album": r["album_name"], "artist": r["artist_name"],
         "track_number": r["track_number"], "disc_number": r["disc_number"],
         "duration": r["duration"], "genre": r["genre"],
@@ -112,6 +113,13 @@ def track_rows(records: list[dict]) -> list[dict]:
 
 def _mbid(value: str | None) -> str | None:
     return (value or "").strip().lower() or None
+
+
+def _release(own: str | None, album: str | None) -> dict:
+    """The track's release MBID, else its album's, and which of the two it is."""
+    release = _mbid(own)
+    fallback = None if release else _mbid(album)
+    return {"release_mbid": release or fallback, "release_mbid_from_album": fallback is not None}
 
 
 def run(dsn: str, root: Path) -> dict:
@@ -130,19 +138,20 @@ def run(dsn: str, root: Path) -> dict:
                            WHERE btrim(coalesce(al.genre,''))<>''""")
             genres = genre_rows(artist_tags, cur.fetchall())
         profiles = compute_profiles(pg)
-        writer = SnapshotWriter(root, SOURCE, None, SCHEMAS, batch_records=TRACK_BATCH)
-        writer.add(1, {"artists": artists, "audio": audio_rows(profiles), "genres": genres})
-        tracks = 0
-        with pg.cursor(name="library_tracks", row_factory=dict_row) as cur:
-            cur.execute(LIBRARY_TRACKS_SQL)
-            while batch := cur.fetchmany(TRACK_BATCH):
-                tracks += len(batch)
-                # Position 1 is the batch above; each track takes the next one.
-                writer.add(1 + tracks, {"tracks": track_rows(batch)})
-    manifest = writer.finish(1 + tracks)
+        # A previous extraction stays in place until this one is complete.
+        with replacing_writer(root, SOURCE, SCHEMAS, batch_records=TRACK_BATCH) as writer:
+            writer.add(1, {"artists": artists, "audio": audio_rows(profiles), "genres": genres})
+            tracks = 0
+            with pg.cursor(name="library_tracks", row_factory=dict_row) as cur:
+                cur.execute(LIBRARY_TRACKS_SQL)
+                while batch := cur.fetchmany(TRACK_BATCH):
+                    tracks += len(batch)
+                    # Position 1 is the batch above; each track takes the next one.
+                    writer.add(1 + tracks, {"tracks": track_rows(batch)})
+            writer.finish(1 + tracks)
     print(f"{SOURCE}: {len(artists):,} artists, {len(profiles):,} audio profiles, "
           f"{len(genres):,} genre tags, {tracks:,} tracks", flush=True)
-    return manifest
+    return read_manifest(root, SOURCE)
 
 
 def main() -> None:

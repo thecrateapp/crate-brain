@@ -44,7 +44,8 @@ def track_tables() -> dict[str, dict[str, list[dict]]]:
                loudness=-9.5, dynamic_range=7.0, audio_fingerprint="other"),
         _track(2, "gone", 1, release_mbid="r-gone", album="Who's Next",
                mood_json='{"sad": 0.5, "party": 0.499, "acoustic": 0.9, "unknown": 0.9}'),
-        _track(3, "matched", 3, release_mbid="r1", mood_json='["sad"]'),
+        _track(3, "matched", 3, release_mbid="r1", release_mbid_from_album=True,
+               mood_json='["sad"]'),
         _track(4, "own", 4),
         _track(5, None, 1, audio_fingerprint=FINGERPRINT, album="Who's Next"),
         _track(6, None, 4),
@@ -62,7 +63,12 @@ def track_root(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def rows(track_root):
-    return {profile.entity_id: (key, profile) for key, profile in iter_track_rows(track_root)}
+    return {profile.entity_id: (key, profile) for key, profile, _ in iter_track_rows(track_root)}
+
+
+@pytest.fixture(scope="module")
+def facets(track_root):
+    return {profile.entity_id: found for _, profile, found in iter_track_rows(track_root)}
 
 
 @pytest.fixture(scope="module")
@@ -155,13 +161,46 @@ def placeholder_tables() -> dict[str, dict[str, list[dict]]]:
 def test_a_placeholder_artist_is_not_an_identity(tmp_path):
     root = build_root(tmp_path / "placeholders", placeholder_tables())
     found = {profile.entity_id: (key, profile.artist, profile.artist_mbid, profile.confidence,
-                                 profile.release_group_mbid)
-             for key, profile in iter_track_rows(root)}
+                                 profile.release_group_mbid, "artist_mbid" in sourced)
+             for key, profile, sourced in iter_track_rows(root)}
     assert found == {
-        "various": (None, "Various Artists", None, "medium", "rg1"),
-        "trad": (None, "[traditional]", None, "medium", None),
-        "local-track:12": (None, "Various Artists", None, "low", None),
+        "various": (None, "Various Artists", None, "medium", "rg1", False),
+        "trad": (None, "[traditional]", None, "medium", None, False),
+        "local-track:12": (None, "Various Artists", None, "low", None, False),
     }
+
+
+def _source(confidence, *sources):
+    return {"sources": list(sources), "confidence": confidence}
+
+
+def test_facets_name_their_sources(facets):
+    assert facets["rec1"] == {
+        "artist_mbid": _source("high", "local_library"),
+        "audio": _source("high", "local_audio"),
+        "audio.moods": _source("high", "local_audio"),
+        "genres": _source("medium", "local_library"),
+        "release_group_mbid": _source("high", "musicbrainz_release", "track_release_id")}
+
+
+def test_album_release_id_lowers_the_release_group_confidence(facets):
+    assert facets["matched"]["release_group_mbid"] == _source(
+        "medium", "musicbrainz_release", "album_release_id")
+
+
+def test_name_match_is_a_source_of_the_artist(facets):
+    assert facets["matched"]["artist_mbid"] == _source("low", "local_library", "name_match")
+
+
+def test_every_non_empty_facet_and_only_those_has_a_source(tracks, facets):
+    for entity, profile in tracks.items():
+        audio = profile.audio.model_dump()
+        moods = audio.pop("moods")
+        present = {"genres": profile.genres, "artist_mbid": profile.artist_mbid,
+                   "release_group_mbid": profile.release_group_mbid, "audio.moods": moods,
+                   "audio": any(value is not None for value in audio.values())}
+        assert set(facets[entity]) == {name for name, value in present.items() if value}, entity
+    assert facets["own"] == {}
 
 
 def test_genres_use_the_catalog_taxonomy(tracks):
@@ -246,7 +285,7 @@ def test_canonical_tracks_parquet(tmp_path):
     manifest = build_canonical.run(root, date(2026, 12, 3))
     table = pq.read_table(root / "canonical" / "tracks.parquet")
     assert table.column_names == ["entity_id", "recording_mbid", "artist_key", "title_norm",
-                                  "profile_json"]
+                                  "profile_json", "facets_json"]
     found = {row["entity_id"]: row for row in table.to_pylist()}
     assert manifest["tracks"] == len(found) == 7
     assert manifest["tracks_with_genres"] == 1
@@ -255,6 +294,8 @@ def test_canonical_tracks_parquet(tmp_path):
     assert found["own"]["artist_key"] == "local:4"
     assert found["local-track:6"]["recording_mbid"] is None
     TrackProfile.model_validate_json(found["rec1"]["profile_json"])
+    assert json.loads(found["rec1"]["facets_json"])["genres"] == _source("medium", "local_library")
+    assert json.loads(found["own"]["facets_json"]) == {}
     assert not list((root / "canonical").glob("*.tmp"))
 
 
