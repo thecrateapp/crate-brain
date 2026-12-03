@@ -24,7 +24,9 @@ SOURCE_NAMES = {"mb_artist": "musicbrainz_artist",
 LIBRARY_SOURCES = {"local_library", "local_audio"}
 GENRE, MOVEMENT, RECORD_LABEL, ORIGIN_COUNTRY, LANGUAGE = "P136", "P135", "P264", "P495", "P1412"
 MAX_LABELS = 5
-NO_LABEL = "[no label]"
+# Wikidata P264 values that name no record label in particular.
+NOT_LABELS = frozenset({"[no label]", "not on label", "independent record label",
+                        "independent music"})
 GENRE_THRESHOLD = 0.15
 MIN_GENRE_CONFIDENCE = 0.7
 MAX_GENRES = 5
@@ -120,7 +122,8 @@ def _release_years(ev: ArtistEvidence, today: date) -> list[tuple[int, bool]]:
     years = []
     for group in ev.release_groups:
         year = _year(group.first_release_date)
-        if (year is None or not EARLIEST_RECORDING <= year <= last
+        # D5: a release group without any official release (bootlegs only) does not count.
+        if (group.official is False or year is None or not EARLIEST_RECORDING <= year <= last
                 or group.primary_type not in ORIGINAL_TYPES
                 or DERIVED_TYPES.intersection(group.secondary_types)):
             continue
@@ -233,6 +236,28 @@ def _entry(sources: list[str], confidence: str) -> dict:
     return {"sources": sources, "confidence": confidence}
 
 
+def _is_label(name: str) -> bool:
+    folded = name.strip().casefold()
+    return folded not in NOT_LABELS and not folded.startswith("not on label")
+
+
+def _labels(ev: ArtistEvidence) -> tuple[list[str], dict | None]:
+    """Labels from releases, ranked by max(MusicBrainz, Discogs) count (D4).
+
+    Wikidata only fills in for an artist without release labels (D6).
+    """
+    ranked = sorted(ev.release_labels, key=lambda label: (-max(label[1], label[2]), label[0]))
+    ranked = ranked[:MAX_LABELS]
+    if ranked:
+        sources = [source for source, used in (
+            ("musicbrainz_release", any(mb for _, mb, _ in ranked)),
+            ("discogs_release", any(discogs for *_, discogs in ranked))) if used]
+        both = all(mb and discogs for _, mb, discogs in ranked)
+        return [name for name, *_ in ranked], _entry(sources, "high" if both else "medium")
+    names = [name for name in _wikidata_labels(ev, RECORD_LABEL) if _is_label(name)][:MAX_LABELS]
+    return names, _entry(["wikidata"], "low") if names else None
+
+
 def build_profile(ev: ArtistEvidence, taxonomy: Taxonomy,
                   today: date) -> tuple[ArtistProfile, dict[str, dict]]:
     facets: dict[str, dict] = {}
@@ -252,7 +277,8 @@ def build_profile(ev: ArtistEvidence, taxonomy: Taxonomy,
         source = "mb_release_group" if _release_years(ev, today) else "mb_artist"
         facets["era"] = _entry([SOURCE_NAMES[source]], "high")
     if era.peak_era:
-        # Release groups carry no official/bootleg status, so reissues can move the peak.
+        # Bootleg-only release groups no longer count, but the threshold is uncalibrated
+        # and mistyped reissues can still move the peak.
         facets["era.peak"] = _entry([SOURCE_NAMES["mb_release_group"]], "low")
 
     genres, genre_entry = _genres(ev, taxonomy)
@@ -267,11 +293,9 @@ def build_profile(ev: ArtistEvidence, taxonomy: Taxonomy,
     if scenes:
         facets["scene"] = _entry(scene_sources, "medium")
 
-    # Provisional until phase 2 derives labels from the releases themselves.
-    record_labels = [name for name in _wikidata_labels(ev, RECORD_LABEL)
-                     if name.casefold() != NO_LABEL][:MAX_LABELS]
-    if record_labels:
-        facets["labels"] = _entry(["wikidata"], "low")
+    record_labels, label_entry = _labels(ev)
+    if label_entry:
+        facets["labels"] = label_entry
 
     # P1412 is "languages spoken, written or signed", not the language sung.
     languages = _wikidata_labels(ev, LANGUAGE)

@@ -299,7 +299,9 @@ def test_new_facets_without_source_are_rejected(canonical, out, field, value):
     rows = pq.read_table(path).to_pylist()
     profile = json.loads(rows[0]["profile_json"])
     profile[field] = value
-    rows[0]["profile_json"] = json.dumps(profile)
+    facets = json.loads(rows[0]["facets_json"])
+    facets.pop(field, None)
+    rows[0].update(profile_json=json.dumps(profile), facets_json=json.dumps(facets))
     pq.write_table(pa.Table.from_pylist(rows, schema=pq.read_schema(path)), path)
     with pytest.raises(CatalogError, match=field):
         build(canonical, out, 1, [])

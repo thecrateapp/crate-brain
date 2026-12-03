@@ -39,7 +39,7 @@ def test_release_group_votes_are_summed_and_positive(ev):
 
 def test_release_groups_and_aliases(ev):
     assert sorted(ev["A"].release_groups, key=lambda g: g.primary_type) == [
-        ReleaseGroup("Album", (), "1971"), ReleaseGroup("Single", ("Live",), None)]
+        ReleaseGroup("Album", (), "1971", True), ReleaseGroup("Single", ("Live",), None, False)]
     assert ev["A"].aliases == ("Alias A",)
     assert ev["C"].release_groups == ()
 
@@ -99,6 +99,8 @@ def test_placeholder_artists_aggregate_nothing(tmp_path):
     found = {e.mbid: e for e in iter_evidence(root, tmp_path / "w.duckdb")}
     assert (found["P"].release_groups, found["P"].mb_tags, found["P"].rg_tags) == ((), {}, {})
     assert found["Q"].release_groups and found["Q"].mb_tags == {"rock": 3}
+    assert found["P"].release_labels == ()
+    assert found["Q"].release_labels == (("United Artists", 1, 0),)
     for mbid in (various, "P"):
         assert (found[mbid].audio, found[mbid].local_genres, found[mbid].name_match) == (None, {}, False)
     for key in ("local:4", "local:5"):
@@ -178,6 +180,7 @@ def test_missing_artist_source_fails(tmp_path):
 
 
 def test_missing_discogs_is_reported(root_without_discogs, tmp_path):
-    assert missing_sources(root_without_discogs) == ["discogs_artist", "discogs_master"]
+    assert missing_sources(root_without_discogs) == [
+        "discogs_artist", "discogs_master", "discogs_release"]
     evidence = {e.mbid: e for e in iter_evidence(root_without_discogs, tmp_path / "w.duckdb")}
     assert evidence["A"].discogs_styles == {}

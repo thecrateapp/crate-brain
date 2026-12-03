@@ -148,19 +148,26 @@ calibran contra el conjunto de evaluación.
 | `artist` | nombre canónico de MusicBrainz |
 | `origin.country` | `country` de MusicBrainz; si falta, Wikidata |
 | `origin.city` | `begin-area` de MusicBrainz si no coincide con el país. En la muestra revisada el área no indica su tipo, así que la confianza es media hasta contrastarla con el volcado `area` |
-| `era.active_decades` | décadas con lanzamientos originales (álbum, single o EP; sin recopilatorios, directos ni remezclas) según `release-group`, hasta el año de muerte o disolución; en grupos se añade la década de formación. En personas, `life-span` es nacimiento y muerte y no cuenta como actividad |
+| `era.active_decades` | décadas con lanzamientos originales (álbum, single o EP; sin recopilatorios, directos ni remezclas) según `release-group` (los que no tienen ningún release oficial no cuentan), hasta el año de muerte o disolución; en grupos se añade la década de formación. En personas, `life-span` es nacimiento y muerte y no cuenta como actividad |
 | `era.peak_era` | década con más álbumes de estudio, con un mínimo de 3; si no, `null` |
 | `genres` | voto ponderado: tags de artista 1,0; `release-group` 0,8; Discogs `masters` 0,8; Wikidata 0,6; Last.fm 0,4. Puntuación: `Σ(peso × proporción) / Σ pesos de las fuentes que aportan algún género`. Máximo 5 géneros con 0,15 o más; si ninguno llega, se conserva el primero con confianza baja |
 | `scene` | tags clasificados como escena y etiquetas P135 que la taxonomía reconoce como escena, con el nombre de la taxonomía. Desde la fase 2, además, reglas de lugar, época y sonido de un diccionario revisado (sección 14) |
-| `labels` | hasta 5, por número de `release-group` distintos en lanzamientos oficiales; se excluye `[no label]` |
+| `labels` | hasta 5. MusicBrainz cuenta `release-group` distintos con algún release oficial de ese sello; Discogs, masters distintos (o el release si no tiene master) de los artistas del cruce. El recuento de un sello es el máximo de las dos fuentes, y empata por nombre. Confianza alta si todos los sellos mostrados están en las dos fuentes; media si no. Se excluyen `[no label]` y `Not On Label`. Sin sellos por lanzamientos, Wikidata con confianza baja |
 | `language` | Wikidata; si no hay dato, `null`. El idioma del texto de una release no se usa |
 | `mood` | audio local con media de 0,5 o más (`acoustic` y `electronic` no son moods); después AcousticBrainz; después tags. Máximo 4 |
 | `rhythm` | audio local; después AcousticBrainz; si no, `null` y `[]` |
 | `sonic_traits` | audio local y tags clasificados como rasgo sonoro |
 | `sonic_peers` | solo vecinos Bliss de la biblioteca local, máximo 5; fuera de ella, `[]` |
 
-Wikidata se adelantó el 2026-12-03. Hasta la fase 2, `labels` es provisional: P264,
-hasta 5, con confianza baja. P135 mezcla escenas con corrientes artísticas e ideas, así
+Wikidata se adelantó el 2026-12-03. Desde la fase 2, P264 solo da `labels` a artistas
+sin sellos por lanzamientos: hasta 5, con confianza baja y sin los valores genéricos
+`[no label]`, `Not On Label`, `independent record label` e `independent music`. La
+clave de un sello es su MBID; un sello de Discogs enlazado desde un único sello de
+MusicBrainz toma ese MBID y cualquier otro, su nombre normalizado sin el sufijo ` (n)`.
+Dos claves con el mismo nombre visible se muestran una vez, con el mejor recuento. Los
+estilos de releases de Discogs votan como `discogs` solo si el artista no tiene estilos
+de masters. Un snapshot sin fuentes de releases se funde igual: sin sellos por
+lanzamientos y sin estado oficial en los `release-group`. P135 mezcla escenas con corrientes artísticas e ideas, así
 que una etiqueta solo cuenta como `scene` si la taxonomía reconoce en ella una escena, y
 se usa el nombre de la taxonomía (`baroque music`, `romanticism` o `atheism` no dan
 nada). Una etiqueta P136 solo vota género si entera, normalizada y sin un `music` final
@@ -180,7 +187,8 @@ Los tags de artista y los géneros de álbum de la biblioteca votan género como
   (`heavy metal`) no cuentan. Si se mezclan rasgos de audio y de tags, la confianza es
   media.
 - `era.peak_era` lleva su propia entrada de procedencia (`era.peak`) con confianza
-  baja: los `release-group` no indican si un lanzamiento es oficial.
+  baja. Desde la fase 2, décadas y pico ignoran los `release-group` sin ningún release
+  oficial, pero el umbral está sin calibrar y las reediciones mal tipadas aún cuentan.
 - Los artistas comodín de MusicBrainz (`Various Artists`, `[unknown]` y los de nombre
   entre corchetes marcados como *special purpose artist*) no acumulan evidencia, tampoco
   géneros ni audio de la biblioteca. Un artista local nunca se une a ellos por nombre y

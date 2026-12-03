@@ -21,8 +21,8 @@ def evidence(**overrides) -> ArtistEvidence:
     return ArtistEvidence(**{**base, **overrides})
 
 
-def album(year, *secondary):
-    return ReleaseGroup("Album", tuple(secondary), year)
+def album(year, *secondary, official=None):
+    return ReleaseGroup("Album", tuple(secondary), year, official)
 
 
 def audio(**overrides):

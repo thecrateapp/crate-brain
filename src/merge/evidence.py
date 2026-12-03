@@ -19,14 +19,18 @@ import duckdb
 import pyarrow as pa
 
 from src.common.names import normalize_name
-from src.etl import (extract_discogs_artists, extract_discogs_masters, extract_local_library,
-                     extract_mb_artists, extract_mb_release_groups, extract_wikidata)
+from src.etl import (extract_discogs_artists, extract_discogs_masters, extract_discogs_releases,
+                     extract_local_library, extract_mb_artists, extract_mb_labels,
+                     extract_mb_release_groups, extract_mb_releases, extract_wikidata)
 from src.etl.snapshot import SourceError, part_paths, read_manifest
+from src.merge import releases
+from src.merge.releases import partitioned
 
 REQUIRED = extract_mb_artists.SOURCE
 SOURCES = {module.SOURCE: module.SCHEMAS for module in (
-    extract_mb_artists, extract_mb_release_groups, extract_discogs_artists,
-    extract_discogs_masters, extract_local_library)}
+    extract_mb_artists, extract_mb_release_groups, extract_mb_releases, extract_mb_labels,
+    extract_discogs_artists, extract_discogs_masters, extract_discogs_releases,
+    extract_local_library)}
 SOURCES[extract_wikidata.ARTIST_SOURCE] = extract_wikidata.ARTIST_SCHEMAS
 SOURCES[extract_wikidata.TERM_SOURCE] = extract_wikidata.TERM_SCHEMAS
 # "Various Artists" and "[unknown]" are placeholders, not artists; MusicBrainz's
@@ -35,7 +39,9 @@ SPECIAL_MBIDS = ("89ad4ac3-39f7-470e-963a-56509c546377", "125ec42a-7229-4250-afc
 SPECIAL_DISCOGS = (194, 355)
 MIN_AUDIO_TRACKS = 3
 MEMORY_LIMIT = "3GB"
-RG_PARTITIONS = 8
+# Memory outside DuckDB's limit grows with threads: on the 2026-12-03 snapshot, with a
+# 2 GB limit, 22 threads peaked at 4.4 GB of RSS (or ran out of memory), 8 at 2.5 GB.
+THREADS = 8
 
 
 @dataclass(frozen=True)
@@ -43,6 +49,8 @@ class ReleaseGroup:
     primary_type: str | None
     secondary_types: tuple[str, ...]
     first_release_date: str | None
+    # Whether any of its releases is official; None without a release source.
+    official: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -90,6 +98,8 @@ class ArtistEvidence:
     local_genres: dict[str, int] = field(default_factory=dict)
     # The library data was attached by artist name, for lack of an MBID.
     name_match: bool = False
+    # (label, MusicBrainz release groups, Discogs masters), best first, at most five.
+    release_labels: tuple[tuple[str, int, int], ...] = ()
 
 
 def _completed(root: Path, source: str) -> bool:
@@ -135,26 +145,18 @@ def genre_vocabulary(root: Path) -> list[str]:
         db.close()
 
 
-def _release_group_lists(special: str) -> str:
-    """Build ``rg_lists`` one slice of artists at a time.
-
-    ``list()`` barely spills to disk, and over every release group at once it
-    needs nearly the whole memory limit; slicing keeps it well below.
-    """
-    statements = []
-    for part in range(RG_PARTITIONS):
-        target = "CREATE TABLE rg_lists AS" if part == 0 else "INSERT INTO rg_lists"
-        statements.append(f"""
-          {target}
-          SELECT c.artist_mbid AS mbid,
-                 list(struct_pack(p := g.primary_type, s := g.secondary_types,
-                                  d := g.first_release_date)) AS release_groups
-          FROM mb_release_group__credits c
-          JOIN mb_release_group__release_groups g USING (rg_mbid)
-          WHERE c.artist_mbid NOT IN ({special})
-            AND hash(c.artist_mbid) % {RG_PARTITIONS} = {part}
-          GROUP BY c.artist_mbid;""")
-    return "".join(statements)
+def _release_group_lists(special: str, has_releases: bool) -> str:
+    """Build ``rg_lists``; ``official`` stays NULL when there is no release source."""
+    official = "o.rg_mbid IS NOT NULL" if has_releases else "NULL::BOOLEAN"
+    return partitioned("rg_lists", f"""
+      SELECT c.artist_mbid AS mbid,
+             list(struct_pack(p := g.primary_type, s := g.secondary_types,
+                              d := g.first_release_date, o := {official})) AS release_groups
+      FROM mb_release_group__credits c
+      JOIN mb_release_group__release_groups g USING (rg_mbid)
+      LEFT JOIN official_groups o ON o.rg_mbid = c.rg_mbid
+      WHERE c.artist_mbid NOT IN ({special}) AND hash(c.artist_mbid) % {{slice}}
+      GROUP BY c.artist_mbid""")
 
 
 def _placeholders(db: duckdb.DuckDBPyConnection) -> None:
@@ -235,20 +237,22 @@ def _aggregate(db: duckdb.DuckDBPyConnection) -> None:
     _local_identities(db)
     special = "SELECT mbid FROM placeholders"
     special_ids = ",".join(map(str, SPECIAL_DISCOGS))
-    statements = f"""
+    # Every list() is built one slice of artists at a time (see releases.partitioned).
+    db.execute(f"""
     CREATE TABLE local_artists AS
       SELECT i.artist_key AS mbid, arg_min(l.name, l.local_id) AS name,
              arg_min(l.country, l.local_id) AS country, arg_min(l.area, l.local_id) AS area,
              bool_or(i.match = 'name') AS name_match
       FROM local_library__artists l JOIN local_identity i USING (local_id)
       GROUP BY i.artist_key;
-    CREATE TABLE local_genre_lists AS
-      SELECT mbid, list(struct_pack(k := tag, v := votes)) AS local_genres FROM (
-        SELECT i.artist_key AS mbid, g.tag, CAST(sum(g.votes) AS BIGINT) AS votes
-        FROM local_library__genres g JOIN local_identity i USING (local_id)
-        WHERE i.artist_key NOT IN ({special})
-        GROUP BY 1, 2)
-      GROUP BY mbid;
+    CREATE TABLE local_genres AS
+      SELECT i.artist_key AS mbid, g.tag, CAST(sum(g.votes) AS BIGINT) AS votes
+      FROM local_library__genres g JOIN local_identity i USING (local_id)
+      WHERE i.artist_key NOT IN ({special})
+      GROUP BY 1, 2;
+    {partitioned("local_genre_lists", '''
+      SELECT mbid, list(struct_pack(k := tag, v := votes)) AS local_genres
+      FROM local_genres WHERE hash(mbid) % {slice} GROUP BY mbid''')}
     CREATE TABLE artists AS
       SELECT mbid, name, "type" AS artist_type, disambiguation, country AS country_code,
              area_name, area_iso, begin_area_name, begin_area_iso, begin_date, end_date, ended,
@@ -277,32 +281,50 @@ def _aggregate(db: duckdb.DuckDBPyConnection) -> None:
          AND min(discogs_id) NOT IN (SELECT discogs_id FROM forward_links
                                      WHERE discogs_id IS NOT NULL);
     DELETE FROM crosswalk WHERE mbid IN ({special}) OR discogs_id IN ({special_ids});
-
-    CREATE TABLE alias_lists AS
+    """)
+    releases.aggregate(db)
+    # An absent release source is an empty table: release groups then carry no status.
+    has_releases = db.execute("SELECT EXISTS (SELECT 1 FROM mb_release__releases)").fetchone()[0]
+    db.execute(f"""
+    {partitioned("alias_lists", '''
       SELECT mbid, list(DISTINCT alias ORDER BY alias) AS aliases
-      FROM mb_artist__aliases GROUP BY mbid;
-    CREATE TABLE mb_tag_lists AS
+      FROM mb_artist__aliases WHERE hash(mbid) % {slice} GROUP BY mbid''')}
+    {partitioned("mb_tag_lists", f'''
       SELECT mbid, list(struct_pack(k := tag, v := votes)) AS mb_tags
-      FROM mb_artist__tags WHERE votes > 0 AND mbid NOT IN ({special}) GROUP BY mbid;
-    CREATE TABLE rg_tag_lists AS
-      SELECT mbid, list(struct_pack(k := tag, v := votes)) AS rg_tags FROM (
-        SELECT c.artist_mbid AS mbid, t.tag, CAST(sum(t.votes) AS BIGINT) AS votes
-        FROM mb_release_group__credits c JOIN mb_release_group__tags t USING (rg_mbid)
-        WHERE t.votes > 0 AND c.artist_mbid NOT IN ({special})
-        GROUP BY 1, 2)
-      GROUP BY mbid;
-    {_release_group_lists(special)}
-    CREATE TABLE style_lists AS
+      FROM mb_artist__tags
+      WHERE votes > 0 AND mbid NOT IN ({special}) AND hash(mbid) % {{slice}}
+      GROUP BY mbid''')}
+    CREATE TABLE rg_tags AS
+      SELECT c.artist_mbid AS mbid, t.tag, CAST(sum(t.votes) AS BIGINT) AS votes
+      FROM mb_release_group__credits c JOIN mb_release_group__tags t USING (rg_mbid)
+      WHERE t.votes > 0 AND c.artist_mbid NOT IN ({special})
+      GROUP BY 1, 2;
+    {partitioned("rg_tag_lists", '''
+      SELECT mbid, list(struct_pack(k := tag, v := votes)) AS rg_tags
+      FROM rg_tags WHERE hash(mbid) % {slice} GROUP BY mbid''')}
+    {_release_group_lists(special, has_releases)}
+    CREATE TABLE master_styles AS
+      SELECT x.mbid, s.kind, s.value, count(DISTINCT s.master_id) AS n
+      FROM crosswalk x
+      JOIN discogs_master__master_artists m USING (discogs_id)
+      JOIN discogs_master__styles s USING (master_id)
+      GROUP BY 1, 2, 3;
+    {partitioned("style_lists", '''
       SELECT mbid,
              list(struct_pack(k := value, v := n)) FILTER (WHERE kind = 'style') AS discogs_styles,
              list(struct_pack(k := value, v := n)) FILTER (WHERE kind = 'genre') AS discogs_genres
-      FROM (
-        SELECT x.mbid, s.kind, s.value, count(DISTINCT s.master_id) AS n
-        FROM crosswalk x
-        JOIN discogs_master__master_artists m USING (discogs_id)
-        JOIN discogs_master__styles s USING (master_id)
-        GROUP BY 1, 2, 3)
-      GROUP BY mbid;
+      FROM master_styles WHERE hash(mbid) % {slice}
+      GROUP BY mbid''')}
+    {partitioned("release_style_lists", '''
+      SELECT mbid, list(struct_pack(k := value, v := n)) AS release_styles
+      FROM release_styles WHERE hash(mbid) % {slice}
+      GROUP BY mbid''')}
+    {partitioned("label_lists", '''
+      SELECT mbid,
+             list(struct_pack(n := name, m := mb_count, d := discogs_count)
+                  ORDER BY greatest(mb_count, discogs_count) DESC, name) AS release_labels
+      FROM artist_labels WHERE hash(mbid) % {slice}
+      GROUP BY mbid''')}
     CREATE TABLE wikidata_items AS
       SELECT DISTINCT qid, lower(mbid) AS mbid FROM wikidata_artist__artists;
     -- Only one-to-one matches: an item naming several artists, or an artist
@@ -311,7 +333,7 @@ def _aggregate(db: duckdb.DuckDBPyConnection) -> None:
       SELECT qid, mbid FROM wikidata_items
       WHERE qid IN (SELECT qid FROM wikidata_items GROUP BY qid HAVING count(*) = 1)
         AND mbid IN (SELECT mbid FROM wikidata_items GROUP BY mbid HAVING count(*) = 1);
-    CREATE TABLE wikidata_lists AS
+    {partitioned("wikidata_lists", f'''
       SELECT a.mbid,
              list(struct_pack(prop := c.property, label := t.label, iso := t.iso,
                               preferred := c.preferred)
@@ -320,24 +342,28 @@ def _aggregate(db: duckdb.DuckDBPyConnection) -> None:
       JOIN artists a ON lower(a.mbid) = m.mbid
       JOIN wikidata_artist__claims c ON c.qid = m.qid
       JOIN wikidata_term__terms t ON t.qid = c.target
-      WHERE a.mbid NOT IN ({special})
-      GROUP BY a.mbid;
+      WHERE a.mbid NOT IN ({special}) AND hash(a.mbid) % {{slice}}
+      GROUP BY a.mbid''')}
     CREATE TABLE audio AS
       SELECT i.artist_key AS mbid, a.* EXCLUDE (mbid)
       FROM local_library__audio a JOIN local_identity i USING (local_id)
       WHERE a.track_count >= {MIN_AUDIO_TRACKS} AND NOT a.mbid_collision
         AND i.artist_key NOT IN ({special})
       QUALIFY row_number() OVER (PARTITION BY i.artist_key ORDER BY a.local_id) = 1;
-    """
-    db.execute(statements)
+    """)
 
 
 _FINAL = """
-SELECT a.*, al.aliases, mt.mb_tags, rt.rg_tags, st.discogs_styles, st.discogs_genres,
+SELECT a.*, al.aliases, mt.mb_tags, rt.rg_tags,
+       -- Release styles stand in only for an artist without master styles.
+       coalesce(st.discogs_styles, rs.release_styles) AS discogs_styles, st.discogs_genres,
        rg.release_groups, au.mbid IS NOT NULL AS has_audio, au.tempo_profile,
        au.mood_scores_json, au.rhythm_feel, au.sonic_traits, au.sonic_peers,
-       la.mbid IS NOT NULL AS local_priority, la.name_match, lg.local_genres, wd.wikidata
+       la.mbid IS NOT NULL AS local_priority, la.name_match, lg.local_genres, wd.wikidata,
+       ll.release_labels
 FROM artists a
+LEFT JOIN release_style_lists rs USING (mbid)
+LEFT JOIN label_lists ll USING (mbid)
 LEFT JOIN local_genre_lists lg USING (mbid)
 LEFT JOIN wikidata_lists wd USING (mbid)
 LEFT JOIN alias_lists al USING (mbid)
@@ -383,11 +409,13 @@ def _evidence(row: dict, placeholder_names: frozenset[str]) -> ArtistEvidence:
         discogs_styles=_counts(row["discogs_styles"]),
         discogs_genres=_counts(row["discogs_genres"]),
         release_groups=tuple(
-            ReleaseGroup(group["p"], tuple(group["s"] or ()), group["d"])
+            ReleaseGroup(group["p"], tuple(group["s"] or ()), group["d"], group["o"])
             for group in row["release_groups"] or ()),
         audio=audio, local_priority=bool(row["local_priority"]),
         from_local_only=bool(row["from_local_only"]), wikidata=_claims(row["wikidata"]),
-        local_genres=_counts(row["local_genres"]), name_match=bool(row["name_match"]))
+        local_genres=_counts(row["local_genres"]), name_match=bool(row["name_match"]),
+        release_labels=tuple((label["n"], int(label["m"]), int(label["d"]))
+                             for label in row["release_labels"] or ()))
 
 
 def iter_evidence(root: Path, work_db: Path, batch_size: int = 5_000) -> Iterator[ArtistEvidence]:
@@ -396,7 +424,7 @@ def iter_evidence(root: Path, work_db: Path, batch_size: int = 5_000) -> Iterato
     work_db.parent.mkdir(parents=True, exist_ok=True)
     work_db.unlink(missing_ok=True)
     db = duckdb.connect(str(work_db), config={
-        "memory_limit": MEMORY_LIMIT, "preserve_insertion_order": False,
+        "memory_limit": MEMORY_LIMIT, "preserve_insertion_order": False, "threads": THREADS,
         "temp_directory": f"{work_db}.tmp"})
     try:
         _register(db, root)

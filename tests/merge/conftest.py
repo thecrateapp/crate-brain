@@ -3,13 +3,19 @@ from __future__ import annotations
 
 import pytest
 
-from src.etl import (extract_discogs_artists, extract_discogs_masters, extract_local_library,
-                     extract_mb_artists, extract_mb_release_groups, extract_wikidata)
+from src.etl import (extract_discogs_artists, extract_discogs_masters, extract_discogs_releases,
+                     extract_local_library, extract_mb_artists, extract_mb_labels,
+                     extract_mb_release_groups, extract_mb_releases, extract_wikidata)
 from src.etl.snapshot import SnapshotWriter
+from src.merge.evidence import SPECIAL_MBIDS
 
 SOURCES = {module.SOURCE: module.SCHEMAS for module in (
-    extract_mb_artists, extract_mb_release_groups, extract_discogs_artists,
-    extract_discogs_masters, extract_local_library)}
+    extract_mb_artists, extract_mb_release_groups, extract_mb_releases, extract_mb_labels,
+    extract_discogs_artists, extract_discogs_masters, extract_discogs_releases,
+    extract_local_library)}
+RELEASE_SOURCES = (extract_mb_releases.SOURCE, extract_mb_labels.SOURCE,
+                   extract_discogs_releases.SOURCE)
+NO_LABEL_MBID = "157afde4-4bf5-4039-8ad2-5a15acc85176"
 SOURCES[extract_wikidata.ARTIST_SOURCE] = extract_wikidata.ARTIST_SCHEMAS
 SOURCES[extract_wikidata.TERM_SOURCE] = extract_wikidata.TERM_SCHEMAS
 
@@ -17,6 +23,18 @@ SOURCES[extract_wikidata.TERM_SOURCE] = extract_wikidata.TERM_SCHEMAS
 def _wd_claim(qid, prop, target, ordinal=0, preferred=False):
     return {"qid": qid, "property": prop, "target": target, "ordinal": ordinal,
             "preferred": preferred}
+
+
+def _release(release_mbid, rg_mbid, status):
+    return {"release_mbid": release_mbid, "rg_mbid": rg_mbid, "status": status, "track_count": 1}
+
+
+def _mb_label(release_mbid, label_mbid, name):
+    return {"release_mbid": release_mbid, "label_mbid": label_mbid, "label_name": name}
+
+
+def _discogs_label(release_id, label_id, name):
+    return {"release_id": release_id, "discogs_label_id": label_id, "name": name}
 
 
 def write_source(root, source, tables):
@@ -74,6 +92,18 @@ def sample_tables() -> dict[str, dict[str, list[dict]]]:
                        _wd_claim("Q1", "P495", "Q20"), _wd_claim("Q2", "P136", "Q10"),
                        _wd_claim("Q3", "P136", "Q11"), _wd_claim("Q4", "P136", "Q10")],
         },
+        "mb_release": {
+            "releases": [_release("r1", "rg1", "Official"), _release("r2", "rg2", "Bootleg")],
+            "labels": [_mb_label("r1", "L-UA", "United Artists")],
+        },
+        "mb_label": {"labels": [{"mbid": "L-UA", "name": "United Artists"}],
+                     "links": [{"mbid": "L-UA", "discogs_label_id": 100}]},
+        "discogs_release": {
+            "releases": [{"release_id": 1000, "master_id": 10}],
+            "artists": [{"release_id": 1000, "discogs_id": 1}],
+            "labels": [_discogs_label(1000, 100, "United Artists")],
+            "styles": [{"release_id": 1000, "value": "Soul", "kind": "style"}],
+        },
         "wikidata_term": {"terms": [
             {"qid": "Q10", "label": "rock music"}, {"qid": "Q11", "label": "Blues"},
             {"qid": "Q20", "label": "United Kingdom", "iso": "GB"}]},
@@ -91,6 +121,61 @@ def sample_tables() -> dict[str, dict[str, list[dict]]]:
     }
 
 
+def release_tables() -> dict[str, dict[str, list[dict]]]:
+    """Labels of A from both sources, a self-releasing artist and a Various Artists compilation.
+
+    A: United Artists on three release groups with an official release in
+    MusicBrainz (r1 and r1b share rg1; rgB is bootleg only) and on two Discogs
+    masters, linked through mb_label; Spoon once in MusicBrainz without MBID and on
+    two Discogs units (a master and a release without master) under "Spoon (2)" and
+    "Spoon". SELF only has "[no label]", no label at all and Discogs' Not On Label.
+    """
+    various = SPECIAL_MBIDS[0]
+    tables = sample_tables()
+    mb = tables["mb_artist"]
+    mb["artists"] += [{"mbid": "SELF", "name": "Self Releaser", "ended": False},
+                      {"mbid": various, "name": "Various Artists", "ended": False}]
+    mb["links"] += [{"mbid": "SELF", "kind": "discogs", "external_id": "5"},
+                    {"mbid": various, "kind": "discogs", "external_id": "194"}]
+    groups = tables["mb_release_group"]
+    groups["release_groups"] += [
+        {"rg_mbid": rg, "primary_type": "Album", "secondary_types": [], "first_release_date": year}
+        for rg, year in (("rg3", "1973"), ("rg4", "1974"), ("rgB", "1995"), ("rgS", "2001"),
+                         ("rgV", "1980"))]
+    groups["credits"] += [{"rg_mbid": rg, "artist_mbid": artist} for rg, artist in (
+        ("rg3", "A"), ("rg4", "A"), ("rgB", "A"), ("rgS", "SELF"), ("rgV", various))]
+    releases = tables["mb_release"]
+    releases["releases"] += [
+        _release(release, rg, status) for release, rg, status in (
+            ("r1b", "rg1", "Official"), ("r3", "rg3", "Official"), ("r4", "rg4", "Official"),
+            ("rB", "rgB", "Bootleg"), ("rS", "rgS", "Official"), ("rS2", "rgS", "Official"),
+            ("rV", "rgV", "Official"))]
+    releases["labels"] += [
+        _mb_label("r1b", "L-UA", "United Artists"), _mb_label("r3", "L-UA", "United Artists"),
+        _mb_label("r4", "L-UA", "United Artists"), _mb_label("r4", NO_LABEL_MBID, "[no label]"),
+        _mb_label("r4", None, "Spoon"), _mb_label("rB", "L-UA", "United Artists"),
+        _mb_label("rS", NO_LABEL_MBID, "[no label]"), _mb_label("rV", None, "Spoon")]
+    tables["mb_label"]["labels"].append({"mbid": NO_LABEL_MBID, "name": "[no label]"})
+    discogs = tables["discogs_release"]
+    discogs["releases"] += [{"release_id": release, "master_id": master} for release, master in (
+        (1001, 10), (1002, 11), (1003, None), (1004, 21), (1010, None), (1011, None),
+        (1020, 30))]
+    discogs["artists"] += [{"release_id": release, "discogs_id": artist} for release, artist in (
+        (1001, 1), (1002, 1), (1003, 1), (1004, 1), (1010, 5), (1011, 5), (1020, 194))]
+    discogs["labels"] += [
+        _discogs_label(1001, 100, "United Artists"),
+        _discogs_label(1002, 100, "United Artists Records"),
+        _discogs_label(1003, 200, "Spoon (2)"), _discogs_label(1004, 201, "Spoon"),
+        _discogs_label(1010, 300, "Not On Label (Self Releaser Self-released)"),
+        _discogs_label(1011, 301, "Not On Label"), _discogs_label(1020, 100, "United Artists")]
+    discogs["styles"] += [
+        {"release_id": 1010, "value": "Lo-Fi", "kind": "style"},
+        {"release_id": 1011, "value": "Lo-Fi", "kind": "style"},
+        {"release_id": 1010, "value": "Rock", "kind": "genre"},
+        {"release_id": 1020, "value": "Pop", "kind": "style"}]
+    return tables
+
+
 def build_root(root, tables):
     for source, content in tables.items():
         write_source(root, source, content)
@@ -100,6 +185,11 @@ def build_root(root, tables):
 @pytest.fixture
 def snapshot_root(tmp_path):
     return build_root(tmp_path / "snap", sample_tables())
+
+
+@pytest.fixture
+def release_root(tmp_path):
+    return build_root(tmp_path / "releases", release_tables())
 
 
 @pytest.fixture

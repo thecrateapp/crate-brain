@@ -135,11 +135,11 @@ interrumpir y reanuda desde su manifiesto. Con otras importaciones activas, ante
 S=data/processed/snapshots/AAAA-MM-DD
 .venv/bin/python -m src.etl.extract_mb_artists --snapshot-dir $S
 .venv/bin/python -m src.etl.extract_mb_release_groups --snapshot-dir $S
-.venv/bin/python -m src.etl.extract_mb_releases --snapshot-dir $S      # la fusión aún no lo lee
-.venv/bin/python -m src.etl.extract_mb_labels --snapshot-dir $S        # la fusión aún no lo lee
+.venv/bin/python -m src.etl.extract_mb_releases --snapshot-dir $S
+.venv/bin/python -m src.etl.extract_mb_labels --snapshot-dir $S
 .venv/bin/python -m src.etl.extract_discogs_artists --snapshot-dir $S
 .venv/bin/python -m src.etl.extract_discogs_masters --snapshot-dir $S
-.venv/bin/python -m src.etl.extract_discogs_releases --snapshot-dir $S # la fusión aún no lo lee
+.venv/bin/python -m src.etl.extract_discogs_releases --snapshot-dir $S
 .venv/bin/python -m src.etl.extract_wikidata --snapshot-dir $S        # ~1 h, usa todos los núcleos
 .venv/bin/python -m src.etl.extract_local_library --snapshot-dir $S   # necesita Postgres
 .venv/bin/python -m src.merge.build_canonical --snapshot-dir $S
@@ -215,8 +215,14 @@ pasos 8 y 10 pertenece a la vía aparcada.
 
 ## Limitaciones del catálogo
 
-- `labels` es provisional: sale de Wikidata, con confianza baja, y mezcla sellos con
-  grupos discográficos. La fase 2 los calculará desde los lanzamientos.
+- `labels` sale de los lanzamientos (código de la fase 2; el catálogo publicado aún es
+  anterior): `release-group` con release oficial en MusicBrainz y masters de Discogs. Un
+  sello de Discogs sin enlace en `mb_label` se identifica por su nombre sin el sufijo
+  ` (n)`, así que dos sellos homónimos de Discogs cuentan como uno. Wikidata (P264, con
+  confianza baja) solo queda para artistas sin sellos por lanzamientos, y en él se
+  mezclan sellos con grupos discográficos. Un snapshot sin `mb_release`, `mb_label` ni
+  `discogs_release` se sigue fundiendo: sin sellos por lanzamientos y con todos los
+  `release-group` contando para las décadas.
 - `language` solo existe donde Wikidata anota idiomas de una persona; las bandas casi
   nunca lo tienen. Lleva siempre confianza baja: no son necesariamente los cantados.
 - `scene` sale casi solo de los tags: de los movimientos de Wikidata solo cuentan los
@@ -297,9 +303,21 @@ aporta 326.783 artistas cruzados uno a uno.
 
 Problemas observados en los datos reales:
 
-- `peak_era` se desvía en artistas con muchas ediciones no oficiales: los
-  `release-group` no indican estado. The Rolling Stones sale con los noventa, marcado
-  con confianza baja.
+- `peak_era` se desvía en artistas con muchas ediciones no oficiales. El código ya
+  descarta los `release-group` sin ningún release oficial (D5); en el snapshot
+  `phase2/2026-12-03` eso cambia las décadas de 57.901 artistas y la época pico de 6.091,
+  y The Rolling Stones pasa de los noventa a los sesenta. Falta reconstruir el catálogo.
+- Los sellos por lanzamientos (medidos sobre el mismo snapshot, sin publicar) dan sellos
+  a 1.018.496 artistas; Wikidata solo queda para 4.178. Los releases de Discogs no se
+  marcan como oficiales o no, así que los sellos pirata cuentan (`Vinyl Gang Product`
+  encabeza The Rolling Stones con 367 masters). Un sello de Discogs enlazado desde
+  varios sellos de MusicBrainz (129 casos, Decca entre ellos) se queda con su nombre y
+  aparece junto al de MusicBrainz (`Decca` y `Decca Records`). Un artista cuyo enlace de
+  Discogs comparte otro MBID no recibe nada de Discogs (Aphex Twin).
+- La fusión usa 8 hilos de DuckDB y construye cada lista por particiones de artistas. Con
+  un límite de 2 GB y los 22 hilos de la máquina, la agregación de sellos llegó a 4,4 GB
+  de memoria residente o se quedó sin memoria; con 8 hilos, la agregación y la lectura
+  de toda la evidencia (3.054.843 artistas) suben a 2,55 GB y tardan 191 s.
 - Mood y rasgos exigen el 5 % de los votos de tags; es estricto y está sin calibrar.
 - Las uniones por nombre pueden equivocarse de homónimo y están sin verificar.
 - Un artista repetido en la biblioteca con dos grafías (`Oh Sees` y `Osees`) queda en
