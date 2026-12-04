@@ -97,6 +97,9 @@ src/catalog/        construcción, validación y publicación de catalog.sqlite
 src/service/        resolución de nombres, consultas de álbumes y tracks y API local
 src/eval/           cobertura, resolución, latencia, precisión e informe de escenas
 src/common/         utilidades compartidas
+src/update/         descarga verificada de volcados y actualización reanudable
+src/publish/        envío del catálogo al servidor y activación allí
+deploy/             compose de ejemplo, temporizador mensual e instrucciones
 src/dataset/        contrato Pydantic y generación de ChatML (vía aparcada)
 src/distillation/   piloto con Gemini (preparado, sin lanzar)
 tests/              pruebas con volcados sintéticos
@@ -526,6 +529,9 @@ data/processed/catalog/catalog.sqlite`. El catálogo llega a `incoming/` y su su
 en el servidor, `src.publish.activate` lo verifica, cambia el enlace, comprueba que la API
 informa de la versión nueva y, si no, vuelve a la anterior. Allí **quedan la versión nueva
 y la anterior; las demás se borran**.
+
+El despliegue en el servidor, la clave limitada y el temporizador mensual están en
+[`deploy/README.md`](deploy/README.md). Nada de eso está instalado ni desplegado.
 
 El estado y el registro de cada etapa quedan en `data/processed/update/<fecha>/`. Wikidata
 solo se actualiza si hay un volcado fechado cubierto por su fichero de sumas. La primera

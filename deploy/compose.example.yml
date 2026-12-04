@@ -1,0 +1,35 @@
+# Catalog service for the server. Merge these services into the stack that consumes
+# them and put them on its private network. The API has no authentication: publish
+# no port.
+services:
+  crate-brain:
+    image: crate-brain:latest
+    restart: unless-stopped
+    volumes:
+      - ${CRATE_BRAIN_CATALOG_DIR:?}:/catalog:ro
+      - crate-brain-state:/state
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8077/v1/health')"]
+      interval: 30s
+      timeout: 10s
+
+  crate-brain-activator:
+    image: crate-brain:latest
+    restart: unless-stopped
+    # The account that receives the files: only their owner may adjust and move them.
+    user: "${CRATE_BRAIN_UID:?}:${CRATE_BRAIN_GID:?}"
+    command: ["python", "-m", "src.publish.activate", "--root", "/catalog", "--health-url", "http://crate-brain:8077/v1/health", "--interval", "30"]
+    volumes:
+      - ${CRATE_BRAIN_CATALOG_DIR:?}:/catalog
+    depends_on:
+      - crate-brain
+    networks:
+      - internal
+
+networks:
+  internal: {}
+
+volumes:
+  crate-brain-state: {}

@@ -22,6 +22,10 @@ lances entrenamientos salvo que se pida.
   `ps -eo pid,etime,args | grep -E 'src[./](etl|merge|catalog)' | grep -v grep`.
 - No detengas, reinicies ni relances una importación sin permiso expreso. Cada permiso
   vale para esa acción.
+- Excepción aprobada con el plan de la fase 2b (2026-12-04): las ejecuciones mensuales
+  del temporizador de actualización (`deploy/`), con sus borrados de volcados sustituidos,
+  snapshots automáticos y catálogos antiguos. Activarlo lo hace el usuario. Reanudar o
+  relanzar una ejecución fallida, o actualizar a mano, sigue necesitando permiso.
 - Antes de decir que algo se puede reanudar, comprueba el checkpoint guardado (tabla o
   manifiesto) y que el proceso en memoria lo esté escribiendo. Un proceso lanzado antes
   de un cambio de código sigue ejecutando el código antiguo. Ya se perdió trabajo por
@@ -112,6 +116,7 @@ lances entrenamientos salvo que se pida.
 | `src/catalog/`, `src/service/` | catálogo SQLite y API local |
 | `src/eval/`, `eval/` | evaluación, informe de escenas y conjunto de referencia |
 | `src/common/` | utilidades compartidas |
+| `src/update/`, `src/publish/`, `deploy/` | actualización con volcados nuevos, envío y activación en el servidor |
 | `src/dataset/` | contrato Pydantic; generadores ChatML aparcados |
 | `src/distillation/` | piloto con Gemini |
 | `data/`, `data/processed/` | volcados y derivados |

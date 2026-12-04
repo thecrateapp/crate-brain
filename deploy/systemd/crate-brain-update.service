@@ -1,0 +1,11 @@
+[Unit]
+Description=Update the crate-brain catalogue from new dumps
+
+[Service]
+Type=oneshot
+# Adjust both paths to where the repository is checked out.
+WorkingDirectory=%h/crate-brain
+# CRATE_BRAIN_PUSH_TARGET lives here, outside the repository.
+EnvironmentFile=-%h/.config/crate-brain/update.env
+ExecStart=/usr/bin/systemd-inhibit --what=sleep:idle --who=crate-brain --why="catalog update" %h/crate-brain/.venv/bin/python -m src.update.run
+Nice=10

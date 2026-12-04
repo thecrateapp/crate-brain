@@ -1,0 +1,11 @@
+[Unit]
+Description=Monthly crate-brain catalogue update
+
+[Timer]
+# After the monthly Discogs dump of the first of the month.
+OnCalendar=*-*-05 03:00
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target
