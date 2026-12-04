@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import pycountry
 import pytest
 
+from src.dataset.schema import GenreTagAnalysis
+from src.merge.demonyms import DEMONYMS
+from src.merge.facets import country_name
 from src.merge.genre_normalizer import analyze_tag, unique_genres
-from src.merge.taxonomy import Taxonomy
+from src.merge.taxonomy import Taxonomy, normalize_text
 
 
 def names(analysis):
@@ -43,9 +47,77 @@ def test_scene_mood_and_trait_facets():
         ["madchester"], ["dark"], ["lo-fi"])
 
 
-@pytest.mark.parametrize("junk", ["0", "0 37117 04321 1", "british", "!!!"])
+@pytest.mark.parametrize("junk", ["0", "0 37117 04321 1", "favourites", "!!!"])
 def test_junk_is_unmapped(junk):
     assert Taxonomy().analyze(junk).status == "unmapped"
+
+
+@pytest.mark.parametrize("tag,genres,countries", [
+    ("spanish rap", ["hip hop"], ["Spain"]),
+    ("rap español", ["hip hop"], ["Spain"]),
+    ("british punk", ["punk"], ["United Kingdom"]),
+    ("Música Española", [], ["Spain"]),
+    ("bandas suecas", [], ["Sweden"]),
+    ("russian rap", ["hip hop"], ["Russian Federation"]),
+    ("french algerian rap", ["hip hop"], ["France", "Algeria"]),
+    ("french french rap", ["hip hop"], ["France"]),
+])
+def test_demonym_names_the_country_of_origin(tag, genres, countries):
+    analysis = Taxonomy(["punk"]).analyze(tag)
+    assert (names(analysis), analysis.origin_countries) == (genres, countries)
+
+
+@pytest.mark.parametrize("tag,country", [("french house", "France"),
+                                         ("british blues", "United Kingdom")])
+def test_a_genre_keeps_its_demonym_and_reports_the_country(tag, country):
+    analysis = Taxonomy([tag]).analyze(tag)
+    assert (names(analysis), analysis.origin_countries) == ([tag], [country])
+
+
+@pytest.mark.parametrize("tag,country", [
+    ("north korean pop", "North Korea"), ("south african house", "South Africa"),
+    ("french canadian folk", "Canada"), ("northern irish punk", "United Kingdom"),
+    ("american indian chant", "United States"),
+])
+def test_the_longest_demonym_wins(tag, country):
+    assert Taxonomy().analyze(tag).origin_countries == [country]
+
+
+@pytest.mark.parametrize("tag", [
+    "rap en español", "rap in spanish", "spanish vocals", "french lyrics",
+    "english language rap", "idioma español",
+])
+def test_a_demonym_naming_a_language_gives_no_country(tag):
+    assert Taxonomy().analyze(tag).origin_countries == []
+
+
+@pytest.mark.parametrize("tag", [
+    "latin rap", "african blues", "latin american folk", "south american rock",
+    "west indian music", "scandinavian metal", "americana", "trap",
+])
+def test_regions_and_look_alikes_name_no_country(tag):
+    assert Taxonomy().analyze(tag).origin_countries == []
+
+
+def test_a_bare_demonym_is_a_partial_analysis():
+    analysis = Taxonomy().analyze("british")
+    assert (analysis.status, analysis.origin_countries) == ("partial", ["United Kingdom"])
+
+
+def test_countries_are_spelled_as_the_catalog_publishes_them():
+    published = {country_name(country.alpha_2) for country in pycountry.countries}
+    assert set(DEMONYMS) <= published
+
+
+def test_no_demonym_belongs_to_two_countries():
+    terms = [normalize_text(term) for terms in DEMONYMS.values() for term in terms]
+    assert sorted(terms) == sorted(set(terms))
+
+
+def test_an_analysis_stored_without_countries_still_validates():
+    stored = Taxonomy().analyze("grunge").model_dump()
+    del stored["origin_countries"]
+    assert GenreTagAnalysis.model_validate(stored).origin_countries == []
 
 
 def test_discogs_top_level_genres():

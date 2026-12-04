@@ -313,7 +313,7 @@ proceso de Python (598 MB como máximo, en `mb_release`). El nombre del director
 | `GET /v1/artists/{mbid}/albums?limit=100&offset=0` | álbumes del artista por primera fecha |
 | `GET /v1/albums?artist={mbid}&q=título` | `found`, `ambiguous` con candidatos, o 404 |
 | `GET /v1/tracks/{recording_mbid o entity_id}` | perfil de un track de la biblioteca |
-| `GET /v1/tags/normalize?q=80s%20hardcore` | era, género canónico y facetas del tag |
+| `GET /v1/tags/normalize?q=80s%20spanish%20rap` | descompone el tag en `genres`, `eras`, `origin_countries`, `scenes`, `moods` y `sonic_traits` |
 | `POST /v1/artists/batch` | hasta 200 artistas por `id` y `name`; cada resultado indica `name_match` |
 | `POST /v1/albums/batch` | hasta 200 álbumes por `id` (`release-group`), `title` y `artist`; indica `title_match` y `artist_match` |
 | `GET /v1/health` | versión, recuentos (artistas, álbumes, tracks) y fuentes ausentes |
@@ -324,6 +324,14 @@ que fuera de esta máquina solo debe ser accesible en una red privada. La imagen
 `requirements-service.txt`, sin datos: arranca en `0.0.0.0:8077` como usuario sin
 privilegios, lee `/catalog/catalog.sqlite` y anota las consultas sin respuesta en
 `/state/misses.jsonl`.
+
+En la normalización de tags, `origin_countries` sale de los gentilicios en inglés y
+español de `src/merge/demonyms.py`, con el país escrito como en `origin.country`. Un
+género que lleva el gentilicio (`french house`) conserva su nombre y da además el país.
+No dan país las regiones (`latin`, `african`, `scandinavian`), `americana` ni un
+gentilicio que nombra el idioma (`rap en español`, `spanish vocals`). Describe el tag y
+no cambia el origen de ningún artista. Todavía no reconoce ciudades, regiones, sellos
+ni décadas escritas en español.
 
 Las rutas por lotes reciben `{"items": [...]}` y devuelven `{"catalog_version",
 "results"}` en el orden pedido, con `status` (`found` o `not_found`), `profile`, `meta` y

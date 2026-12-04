@@ -227,6 +227,12 @@ def test_tag_normalize(client):
     assert body["eras"] == ["1980s"] and [g["name"] for g in body["genres"]] == ["grunge"]
 
 
+def test_tag_normalize_reports_the_country_of_origin(client):
+    body = client.get("/v1/tags/normalize", params={"q": "spanish rap"}).json()
+    assert body["origin_countries"] == ["Spain"]
+    assert [g["name"] for g in body["genres"]] == ["hip hop"]
+
+
 def last_miss(miss_log):
     return json.loads(miss_log.read_text().splitlines()[-1])
 

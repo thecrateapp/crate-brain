@@ -64,6 +64,8 @@ class GenreTagAnalysis(StrictModel):
     raw_tag: str = Field(min_length=1)
     genres: list[GenreMatch]
     eras: list[str]
+    # Named by a demonym in the tag; analyses stored before this field have none.
+    origin_countries: list[str] = Field(default_factory=list)
     scenes: list[str]
     moods: list[str]
     sonic_traits: list[str]

@@ -216,7 +216,11 @@ Los tags de artista y los géneros de álbum de la biblioteca votan género como
 propios, los géneros que MusicBrainz marca como tales y los estilos de Discogs
 `masters`. Los estilos que describen una grabación y no un género (`vocal`, `comedy`,
 `interview`…) quedan fuera; las variantes `&`, `and` y `n` se unifican y se muestra la
-grafía de MusicBrainz. En la fase 3 un modelo frontera clasifica una vez el vocabulario
+grafía de MusicBrainz. La normalización de un tag da además el país que nombra un
+gentilicio en inglés o español (`origin_countries`, decidido el 2026-12-04): también
+cuando forma parte de un género (`french house`), pero no cuando nombra un idioma (`rap
+en español`) o una región (`latin`). No alimenta el origen de los artistas. En la fase 3
+un modelo frontera clasifica una vez el vocabulario
 completo de tags (75.803 análisis distintos en la última construcción de perfiles del
 pipeline anterior) en género canónico, escena, era, mood, rasgo sonoro o ruido. El
 resultado se guarda como tabla versionada y revisable. Enviar peticiones de pago
@@ -258,7 +262,7 @@ alterar esos esquemas. Ejemplo de artista:
 |---|---|---|
 | `GET /v1/artists/{id}` | consulta por MBID | 1 |
 | `GET /v1/artists?q=<nombre>` | resolución por nombre o alias | 1 |
-| `GET /v1/tags/normalize?q=<tag>` | `80s hardcore` → era y género canónico | 1 |
+| `GET /v1/tags/normalize?q=<tag>` | `80s spanish rap` → era, país de origen y género canónico | 1 |
 | `GET /v1/health` | versión, recuentos y fuentes ausentes | 1 |
 | `GET /v1/albums/{rg_mbid}` | álbum por `release-group` | 2 |
 | `GET /v1/artists/{id}/albums?limit=&offset=` | álbumes de un artista por primera fecha | 2 |
