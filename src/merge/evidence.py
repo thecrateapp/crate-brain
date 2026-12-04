@@ -39,7 +39,9 @@ SOURCES[extract_wikidata.TERM_SOURCE] = extract_wikidata.TERM_SCHEMAS
 SPECIAL_MBIDS = ("89ad4ac3-39f7-470e-963a-56509c546377", "125ec42a-7229-4250-afc5-e057484327fe")
 SPECIAL_DISCOGS = (194, 355)
 # Without these a source would silently mean something else (bootlegs counted as labels).
-REQUIRED_COLUMNS = {(extract_discogs_releases.SOURCE, "releases"): ("unofficial",)}
+REQUIRED_COLUMNS = {(extract_discogs_releases.SOURCE, "releases"): ("unofficial",),
+                    (extract_local_library.SOURCE, "artists"): ("entity_uid",),
+                    (extract_local_library.SOURCE, "tracks"): ("entity_uid",)}
 MIN_AUDIO_TRACKS = 3
 MEMORY_LIMIT = "2GB"
 # Memory outside DuckDB's limit grows with threads: on the 2026-12-03 snapshot, with this
@@ -204,16 +206,16 @@ def _local_identities(db: duckdb.DuckDBPyConnection) -> None:
     The MBID when the library has one. Otherwise its name, as a last resort and
     only when exactly one MusicBrainz artist carries it (as name or alias), no
     other library artist wants it, and the countries do not contradict each
-    other. Everything else keeps its own ``local:<id>``. Placeholders are never
+    other. Everything else keeps its own ``local:<entity_uid>``. Placeholders are never
     candidates, so ``placeholders`` must exist already.
     """
     placeholders = {mbid for (mbid,) in db.execute("SELECT mbid FROM placeholders").fetchall()}
     library = db.execute(
-        "SELECT local_id, name, country, mbid FROM local_library__artists ORDER BY local_id"
-    ).fetchall()
-    taken = {mbid for *_, mbid in library if mbid}
+        "SELECT local_id, name, country, mbid, entity_uid FROM local_library__artists "
+        "ORDER BY local_id").fetchall()
+    taken = {mbid for _, _, _, mbid, _ in library if mbid}
     wanted: dict[str, list[int]] = {}
-    for local_id, name, _, mbid in library:
+    for local_id, name, _, mbid, _ in library:
         if not mbid:
             wanted.setdefault(normalize_name(name or ""), []).append(local_id)
     candidates: dict[str, dict[str, str | None]] = {name: {} for name in wanted if name}
@@ -229,10 +231,10 @@ def _local_identities(db: duckdb.DuckDBPyConnection) -> None:
                 if found is not None and mbid not in placeholders:
                     found[mbid] = country
     rows = []
-    for local_id, name, country, mbid in library:
+    for local_id, name, country, mbid, entity_uid in library:
         key, match = mbid, "mbid"
         if not mbid:
-            key, match = f"local:{local_id}", "local"
+            key, match = f"local:{entity_uid}", "local"
             normalized = normalize_name(name or "")
             found = candidates.get(normalized, {})
             if len(wanted.get(normalized, ())) == 1 and len(found) == 1:

@@ -210,7 +210,7 @@ def track_profile(row: Mapping[str, Any], *, artist_mbid: str | None,
     recording_mbid, fingerprint = row["recording_mbid"], row["audio_fingerprint"]
     entity_id = recording_mbid or (
         f"fp:sha256:{hashlib.sha256(fingerprint.encode()).hexdigest()}"
-        if fingerprint else f"local-track:{row['local_id']}")
+        if fingerprint else f"local-track:{row.get('entity_uid') or row['local_id']}")
     features = TrackAudioFeatures(
         bpm=row["bpm"], key=row["audio_key"], scale=row["audio_scale"], energy=row["energy"],
         danceability=row["danceability"], valence=row["valence"],

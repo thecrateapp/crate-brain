@@ -4,8 +4,9 @@ Tracks are deduplicated by recording, fingerprint and local ID with the query of
 the entity profile builder, and streamed in batches. Each one points at the
 library artist carrying its artist name: the exact name, else the only artist with
 that name ignoring case and outer spaces, which the snapshot records. Its release
-MBID is its own, else its album's, and the snapshot records which. A new extraction
-replaces the previous one only once complete.
+MBID is its own, else its album's, and the snapshot records which. Artists and
+tracks carry their entity UID, the identifier that survives a copy of the library
+database. A new extraction replaces the previous one only once complete.
 """
 from __future__ import annotations
 
@@ -31,7 +32,8 @@ TRACK_BATCH = 20_000
 LIBRARY_TRACKS_SQL = f"""
 SELECT base.*, coalesce(exact.id, single.id) AS artist_local_id,
        exact.id IS NULL AND single.id IS NOT NULL AS artist_by_normalised_name,
-       album.musicbrainz_albumid AS album_release_mbid
+       album.musicbrainz_albumid AS album_release_mbid,
+       track.entity_uid::text AS track_entity_uid
 FROM ({TRACKS_SQL}) AS base
 JOIN library_tracks track ON track.id=base.id
 LEFT JOIN library_albums album ON album.id=track.album_id
@@ -46,8 +48,8 @@ _AUDIO_COLUMNS = ("bpm", "audio_key", "audio_scale", "energy", "danceability", "
                   "acousticness", "instrumentalness", "loudness", "dynamic_range")
 SCHEMAS = {
     "artists": pa.schema([
-        ("local_id", pa.int64()), ("name", pa.string()), ("mbid", pa.string()),
-        ("country", pa.string()), ("area", pa.string())]),
+        ("local_id", pa.int64()), ("entity_uid", pa.string()), ("name", pa.string()),
+        ("mbid", pa.string()), ("country", pa.string()), ("area", pa.string())]),
     "audio": pa.schema([
         ("local_id", pa.int64()), ("mbid", pa.string()), ("track_count", pa.int64()),
         ("tempo_profile", pa.string()), ("mood_scores_json", pa.string()),
@@ -59,8 +61,8 @@ SCHEMAS = {
     # The release group is deliberately not exported: it comes from MusicBrainz through
     # release_mbid.
     "tracks": pa.schema([
-        ("local_id", pa.int64()), ("artist_local_id", pa.int64()),
-        ("artist_by_normalised_name", pa.bool_()),
+        ("local_id", pa.int64()), ("entity_uid", pa.string()),
+        ("artist_local_id", pa.int64()), ("artist_by_normalised_name", pa.bool_()),
         ("recording_mbid", pa.string()), ("release_mbid", pa.string()),
         ("release_mbid_from_album", pa.bool_()), ("title", pa.string()),
         ("album", pa.string()), ("artist", pa.string()),
@@ -104,7 +106,9 @@ def audio_rows(profiles: list[dict]) -> list[dict]:
 def track_rows(records: list[dict]) -> list[dict]:
     """Snapshot rows from :data:`LIBRARY_TRACKS_SQL` records."""
     return [{
-        "local_id": r["id"], "artist_local_id": r["artist_local_id"],
+        "local_id": r["id"],
+        "entity_uid": _entity_uid(r["track_entity_uid"], "library track", r["id"]),
+        "artist_local_id": r["artist_local_id"],
         "artist_by_normalised_name": r["artist_by_normalised_name"],
         "recording_mbid": _mbid(r["musicbrainz_trackid"]),
         **_release(r["musicbrainz_albumid"], r["album_release_mbid"]),
@@ -121,6 +125,13 @@ def _mbid(value: str | None) -> str | None:
     return (value or "").strip().lower() or None
 
 
+def _entity_uid(value: str | None, kind: str, local_id: int) -> str:
+    uid = (value or "").strip().lower()
+    if not uid:
+        raise ValueError(f"{kind} {local_id} has no entity_uid")
+    return uid
+
+
 def _release(own: str | None, album: str | None) -> dict:
     """The track's release MBID, else its album's, and which of the two it is."""
     release = _mbid(own)
@@ -132,11 +143,14 @@ def run(dsn: str, root: Path) -> dict:
     with psycopg.connect(dsn) as pg:
         pg.read_only = True
         with pg.cursor() as cur:
-            cur.execute("SELECT id,name,mbid,country,area FROM library_artists ORDER BY id")
-            artists = [{"local_id": local_id, "name": name, "mbid": _mbid(mbid),
+            cur.execute("SELECT id,name,mbid,country,area,entity_uid::text "
+                        "FROM library_artists ORDER BY id")
+            artists = [{"local_id": local_id,
+                        "entity_uid": _entity_uid(uid, "library artist", local_id),
+                        "name": name, "mbid": _mbid(mbid),
                         "country": (country or "").strip() or None,
                         "area": (area or "").strip() or None}
-                       for local_id, name, mbid, country, area in cur.fetchall()]
+                       for local_id, name, mbid, country, area, uid in cur.fetchall()]
             cur.execute("SELECT id,tags_json FROM library_artists WHERE tags_json IS NOT NULL")
             artist_tags = cur.fetchall()
             cur.execute("""SELECT a.id,al.genre FROM library_albums al

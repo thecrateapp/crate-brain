@@ -103,7 +103,7 @@ def test_placeholder_artists_aggregate_nothing(tmp_path):
     assert found["Q"].release_labels == (("United Artists", 1, 0),)
     for mbid in (various, "P"):
         assert (found[mbid].audio, found[mbid].local_genres, found[mbid].name_match) == (None, {}, False)
-    for key in ("local:4", "local:5"):
+    for key in ("local:uid-4", "local:uid-5"):
         assert found[key].audio.tempo_profile == "Fast" and found[key].local_genres == {"emo": 2}
     assert found["L"].audio.sonic_peers == ("Dialogue", "Local A", "[bracketed band]")
 
@@ -149,12 +149,12 @@ def test_unique_name_attaches_local_data_to_the_musicbrainz_artist(library):
     matched = library["D"]
     assert matched.name_match and matched.local_priority and not matched.from_local_only
     assert matched.audio.tempo_profile == "Fast" and matched.local_genres == {"emo": 2}
-    assert "local:3" not in library
+    assert "local:uid-3" not in library
 
 
 def test_unknown_shared_taken_or_conflicting_names_get_their_own_id(library):
-    assert {"local:4", "local:5", "local:6", "local:7"} <= set(library)
-    own = library["local:4"]
+    assert {"local:uid-4", "local:uid-5", "local:uid-6", "local:uid-7"} <= set(library)
+    own = library["local:uid-4"]
     assert own.from_local_only and own.local_priority and not own.name_match
     assert (own.name, own.country_code, own.local_genres) == ("Nobody Knows", "ES", {"screamo": 1})
     assert own.audio.tempo_profile == "Fast"

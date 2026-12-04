@@ -17,6 +17,8 @@ from src.merge.tracks import iter_track_rows, iter_tracks
 from tests.merge.conftest import build_root, sample_tables
 
 FINGERPRINT = "AQADtMmSSlmS"
+ARTIST_UID = "0b0e7d2c-0000-0000-0000-000000000001"
+TRACK_UID = "0b0e7d2c-0000-0000-0000-000000000002"
 
 
 def _track(local_id, recording_mbid, artist_local_id, **fields):
@@ -32,7 +34,7 @@ def track_tables() -> dict[str, dict[str, list[dict]]]:
         {"rg_mbid": "rg1", "tag": "vaporwave", "votes": 1, "is_genre": True})
     library = tables["local_library"]
     library["artists"] += [{"local_id": 3, "name": "Artist B"},
-                           {"local_id": 4, "name": "Nobody Known"}]
+                           {"local_id": 4, "name": "Nobody Known", "entity_uid": ARTIST_UID}]
     library["tracks"] = [
         _track(1, "rec1", 1, release_mbid="r1", title="Baba O'Riley", album="Who's Next",
                artist="Local A", track_number=1, disc_number=1, duration=300.5,
@@ -48,7 +50,7 @@ def track_tables() -> dict[str, dict[str, list[dict]]]:
                mood_json='["sad"]'),
         _track(4, "own", 4),
         _track(5, None, 1, audio_fingerprint=FINGERPRINT, album="Who's Next"),
-        _track(6, None, 4),
+        _track(6, None, 4, entity_uid=TRACK_UID),
         _track(7, "orphan", None),
         _track(8, "untitled", 1, title=""),
         _track(9, "rec1", 1, title="Second Copy"),
@@ -98,7 +100,26 @@ def test_name_matched_artist_lowers_confidence(tracks):
 
 def test_artist_with_local_id_has_no_mbid(tracks, rows):
     assert tracks["own"].artist_mbid is None
-    assert rows["own"][0] == "local:4"
+    assert rows["own"][0] == f"local:{ARTIST_UID}"
+
+
+def test_track_without_recording_or_fingerprint_is_keyed_by_entity_uid(tracks):
+    assert tracks[f"local-track:{TRACK_UID}"].track == "Title 6"
+
+
+def _forget_column(root, table, column):
+    manifest = json.loads((root / "local_library" / "manifest.json").read_text())
+    for part in manifest["parts"][table]:
+        path = root / "local_library" / part
+        pq.write_table(pq.read_table(path).drop_columns([column]), path)
+
+
+@pytest.mark.parametrize("table", ["artists", "tracks"])
+def test_library_without_entity_uid_stops_the_merge(tmp_path, table):
+    root = build_root(tmp_path / "old", track_tables())
+    _forget_column(root, table, "entity_uid")
+    with pytest.raises(SourceError, match="re-extract"):
+        list(iter_tracks(root))
 
 
 def test_artist_key_is_the_local_identity(rows):
@@ -110,7 +131,7 @@ def test_artist_key_is_the_local_identity(rows):
 def test_confidence_follows_the_recording_and_artist_ids(tracks):
     assert tracks["rec1"].confidence == "high"
     assert tracks["own"].confidence == "medium"
-    assert tracks["local-track:6"].confidence == "low"
+    assert tracks[f"local-track:{TRACK_UID}"].confidence == "low"
     assert tracks[f"fp:sha256:{hashlib.sha256(FINGERPRINT.encode()).hexdigest()}"
                   ].confidence == "low"
 
@@ -166,7 +187,7 @@ def test_a_placeholder_artist_is_not_an_identity(tmp_path):
     assert found == {
         "various": (None, "Various Artists", None, "medium", "rg1", False),
         "trad": (None, "[traditional]", None, "medium", None, False),
-        "local-track:12": (None, "Various Artists", None, "low", None, False),
+        "local-track:uid-12": (None, "Various Artists", None, "low", None, False),
     }
 
 
@@ -218,9 +239,9 @@ def test_a_normalised_name_link_lowers_confidence(linked):
             for entity, (key, profile, _) in linked.items()} == {
         "loose": ("A", "A", "low"),
         "exact": ("A", "A", "high"),
-        "loose-local": ("local:4", None, "low"),
+        "loose-local": (f"local:{ARTIST_UID}", None, "low"),
         "loose-matched": ("B", "B", "low"),
-        "local-track:24": ("A", "A", "low"),
+        "local-track:uid-24": ("A", "A", "low"),
     }
 
 
@@ -339,8 +360,8 @@ def test_canonical_tracks_parquet(tmp_path):
     assert manifest["tracks_with_genres"] == 1
     assert (found["rec1"]["recording_mbid"], found["rec1"]["artist_key"],
             found["rec1"]["title_norm"]) == ("rec1", "A", "baba o riley")
-    assert found["own"]["artist_key"] == "local:4"
-    assert found["local-track:6"]["recording_mbid"] is None
+    assert found["own"]["artist_key"] == f"local:{ARTIST_UID}"
+    assert found[f"local-track:{TRACK_UID}"]["recording_mbid"] is None
     TrackProfile.model_validate_json(found["rec1"]["profile_json"])
     assert json.loads(found["rec1"]["facets_json"])["genres"] == _source("medium", "local_library")
     assert json.loads(found["own"]["facets_json"]) == {}

@@ -176,8 +176,17 @@ def release_tables() -> dict[str, dict[str, list[dict]]]:
     return tables
 
 
+def _with_entity_uids(content):
+    """Library artists and tracks always carry an entity UID; fill the ones a test omits."""
+    return {table: ([{"entity_uid": f"uid-{row['local_id']}", **row} for row in rows]
+                    if table in ("artists", "tracks") else rows)
+            for table, rows in content.items()}
+
+
 def build_root(root, tables):
     for source, content in tables.items():
+        if source == extract_local_library.SOURCE:
+            content = _with_entity_uids(content)
         write_source(root, source, content)
     return root
 

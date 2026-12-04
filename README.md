@@ -440,9 +440,12 @@ releases es. `build_canonical` escribe `canonical/tracks.parquet`
 `TrackProfile` por track (`src/merge/tracks.py`); los que no tienen título o artista se
 omiten.
 
-- `artist_key` es la identidad local del artista: MBID o `local:<id>`. `artist_mbid` es
-  ese MBID, o `null` con `local:<id>`. Los dos son `null` sin artista en la biblioteca o
-  si su MBID es el de un artista comodín (el nombre se conserva).
+- `artist_key` es la identidad local del artista: MBID o `local:<entity_uid>`.
+  `artist_mbid` es ese MBID, o `null` con `local:<entity_uid>`. Los dos son `null` sin
+  artista en la biblioteca o si su MBID es el de un artista comodín (el nombre se
+  conserva). Un track sin recording MBID ni huella se identifica como
+  `local-track:<entity_uid>`. Los dos `entity_uid` salen de la base de la biblioteca;
+  un `local_library` extraído sin ellos detiene la fusión.
 - `release_group_mbid` sale solo de `mb_release` por ese release MBID; nunca del título
   ni del `release-group` que guarda la biblioteca.
 - `genres` lee el género del track (o de su álbum), partido por `, ; /`, con la
@@ -692,8 +695,8 @@ reconocía; ninguna definición del diccionario está revisada.
 
 La biblioteca ocupa 1.140 entradas: 1.128 con género, 1.126 con audio local, 1.087 con
 sellos y 15 con escena. Sin género quedan 12. De los artistas sin MBID, 36 se unieron por
-nombre a su ficha de MusicBrainz (marcados `name_match`) y 25 tienen identificador
-`local:<id>`.
+nombre a su ficha de MusicBrainz (marcados `name_match`) y 25 tienen identificador local
+(numérico en ese catálogo; desde la siguiente construcción, `local:<entity_uid>`).
 
 ### Problemas observados y estado en disco
 

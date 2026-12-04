@@ -55,8 +55,18 @@ def _record(local_id, **fields):
              "mood_json", "danceability", "valence", "acousticness", "instrumentalness",
              "loudness", "dynamic_range", "audio_fingerprint", "album_name",
              "musicbrainz_releasegroupid", "artist_name", "artist_mbid", "artist_local_id",
-             "artist_by_normalised_name", "album_release_mbid")
-    return {"id": local_id, **dict.fromkeys(names), **fields}
+             "artist_by_normalised_name", "album_release_mbid", "track_entity_uid")
+    return {"id": local_id, **dict.fromkeys(names), "track_entity_uid": f"track-{local_id}",
+            **fields}
+
+
+def test_track_rows_carry_the_entity_uid():
+    assert track_rows([_record(7, track_entity_uid=" ABC ")])[0]["entity_uid"] == "abc"
+
+
+def test_a_track_without_entity_uid_is_refused():
+    with pytest.raises(ValueError, match="entity_uid"):
+        track_rows([_record(7, track_entity_uid=None)])
 
 
 def test_track_rows_normalise_ids_and_serialise_moods():
@@ -82,7 +92,7 @@ def test_release_id_falls_back_to_the_album(track, album, expected, from_album):
 
 
 _LIBRARY_TABLES = {
-    "library_artists": "id BIGINT, name VARCHAR, mbid VARCHAR",
+    "library_artists": "id BIGINT, name VARCHAR, mbid VARCHAR, entity_uid VARCHAR",
     "library_albums": ("id BIGINT, name VARCHAR, artist VARCHAR, genre VARCHAR, "
                        "musicbrainz_albumid VARCHAR, musicbrainz_releasegroupid VARCHAR"),
     "library_tracks": (
@@ -91,7 +101,8 @@ _LIBRARY_TABLES = {
         "disc_number BIGINT, duration DOUBLE, genre VARCHAR, bpm DOUBLE, audio_key VARCHAR, "
         "audio_scale VARCHAR, energy DOUBLE, mood_json VARCHAR, danceability DOUBLE, "
         "valence DOUBLE, acousticness DOUBLE, instrumentalness DOUBLE, loudness DOUBLE, "
-        "dynamic_range DOUBLE, audio_fingerprint VARCHAR, analysis_completed_at TIMESTAMP"),
+        "dynamic_range DOUBLE, audio_fingerprint VARCHAR, analysis_completed_at TIMESTAMP, "
+        "entity_uid VARCHAR"),
 }
 
 
@@ -123,6 +134,8 @@ def queried_tracks():
     for table, columns in _LIBRARY_TABLES.items():
         db.execute(f"CREATE TABLE {table} ({columns})")
         for row in library[table]:
+            if table != "library_albums":
+                row = {**row, "entity_uid": f"uid-{row['id']}"}
             marks = ",".join("?" for _ in row)
             db.execute(f"INSERT INTO {table} ({','.join(row)}) VALUES ({marks})",
                        list(row.values()))
@@ -131,6 +144,10 @@ def queried_tracks():
     records = [dict(zip(names, values)) for values in cursor.fetchall()]
     db.close()
     return track_rows(records)
+
+
+def test_query_exports_each_track_entity_uid(queried_tracks):
+    assert {row["local_id"]: row["entity_uid"] for row in queried_tracks}[100] == "uid-100"
 
 
 def test_query_gives_one_row_per_deduplicated_track(queried_tracks):
@@ -184,7 +201,7 @@ class _Cursor:
         if "duplicate_rank" in sql:
             self.rows = list(self.tracks)
         elif sql.startswith("SELECT id,name,mbid"):
-            self.rows = [(3, "A", "M", "ES", None)]
+            self.rows = [(3, "A", "M", "ES", None, "AU-3")]
         else:
             self.rows = []
 
@@ -216,7 +233,8 @@ def test_run_streams_tracks_into_the_snapshot(tmp_path, monkeypatch):
     assert len(paths) > 1
     assert [row["local_id"] for path in paths
             for row in pq.read_table(path).to_pylist()] == list(range(1, 8))
-    assert pq.read_table(part_paths(tmp_path, "local_library", "artists")[0]).num_rows == 1
+    artists = pq.read_table(part_paths(tmp_path, "local_library", "artists")[0]).to_pylist()
+    assert [artist["entity_uid"] for artist in artists] == ["au-3"]
 
 
 def test_empty_library_still_writes_a_tracks_part(tmp_path, monkeypatch):

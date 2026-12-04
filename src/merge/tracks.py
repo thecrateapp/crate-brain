@@ -2,7 +2,7 @@
 
 The artist comes from the library's own identity rules
 (:func:`src.merge.evidence._local_identities`): ``artist_mbid`` is the identity's
-MBID, ``None`` for a ``local:<id>`` or a track without a library artist. A name
+MBID, ``None`` for a ``local:<entity_uid>`` or a track without a library artist. A name
 match, of the library artist to MusicBrainz or of the track to the library artist
 ignoring case and outer spaces, forces low confidence. A placeholder MBID is no
 identity: such a track has neither artist key nor ``artist_mbid``.
