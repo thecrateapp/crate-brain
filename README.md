@@ -520,7 +520,8 @@ lo descarga a `data/downloads/` (reanudable) y, **con la suma correcta, sustituy
 para siempre el anterior**. Después extrae en `data/processed/snapshots/auto/<fecha>/`
 (las fuentes sin cambios se enlazan), exporta la biblioteca del Postgres local (si no
 responde, reutiliza la anterior), funde, construye y publica el catálogo con el límite de
-cobertura, y conserva **solo los dos snapshots automáticos más recientes**; los hechos a
+cobertura, y conserva **solo los dos snapshots automáticos completados más recientes**
+(los restos de ejecuciones fallidas se borran al completar una posterior); los hechos a
 mano no se tocan. Si no hay volcados ni extractores nuevos, no construye nada. Si algo
 falla, se detiene, no reintenta y el catálogo servido no cambia.
 

@@ -34,6 +34,8 @@ from src.update.sources import DumpFile, Release
 
 AUTO = "auto"
 KEEP_SNAPSHOTS = 2
+# Written in a snapshot once its run has finished.
+COMPLETED = "completed.json"
 DATED = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -174,13 +176,19 @@ def _link(previous: Path, snapshot: Path, source: str) -> None:
 
 
 def prune_snapshots(directory: Path, keep: int = KEEP_SNAPSHOTS) -> None:
-    """Delete automatic snapshots older than the ``keep`` newest; nothing else."""
+    """Delete every dated automatic snapshot but the ``keep`` newest completed ones.
+
+    Leftovers of failed runs go too; they must never push out a completed one.
+    Anything not named like a date is left alone.
+    """
     dated = sorted((path for path in directory.iterdir()
                     if DATED.fullmatch(path.name) and path.is_dir() and not path.is_symlink()),
                    reverse=True)
-    for path in dated[keep:]:
-        shutil.rmtree(path)
-        print(f"Deleted old snapshot {path}", flush=True)
+    kept = [path for path in dated if (path / COMPLETED).exists()][:keep]
+    for path in dated:
+        if path not in kept:
+            shutil.rmtree(path)
+            print(f"Deleted old snapshot {path}", flush=True)
 
 
 def build_stages(settings: Settings, tools: Tools) -> list[pipeline.Stage]:
@@ -270,9 +278,10 @@ def build_stages(settings: Settings, tools: Tools) -> list[pipeline.Stage]:
         tools.publish(settings.catalog_dir / "catalog.sqlite")
 
     def finish(context: pipeline.Context) -> None:
-        _write_json(settings.last_path, {"digests": context.values["digests"],
-                                         "code": context.values["code"],
-                                         "snapshot": str(snapshot)})
+        built = {"digests": context.values["digests"], "code": context.values["code"],
+                 "snapshot": str(snapshot)}
+        _write_json(snapshot / COMPLETED, built)
+        _write_json(settings.last_path, built)
         prune_snapshots(settings.snapshots)
 
     return [pipeline.Stage("discover", discover),

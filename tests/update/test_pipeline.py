@@ -243,6 +243,26 @@ def test_pruning_keeps_two_auto_snapshots_and_ignores_manual_ones(world):
     assert remaining == {"auto/2027-02-01", "auto/2027-03-01", "auto/notes", "phase2b/2026-12-03"}
 
 
+def test_pruning_never_trades_a_completed_snapshot_for_a_failed_one(world):
+    world.update("2027-01-05")
+    world.new_dumps("second")
+
+    def failing(module, arguments, log):
+        if module == "src.merge.build_canonical":
+            raise RuntimeError("merge broke")
+        World.module(world, module, arguments, log)
+
+    world.module = failing
+    with pytest.raises(RuntimeError, match="merge broke"):
+        world.update("2027-02-01")
+    del world.module
+    assert world.snapshot("2027-02-01").is_dir()
+    world.new_dumps("third")
+    world.update("2027-03-01")
+    snapshots = sorted(path.name for path in world.snapshot("x").parent.iterdir())
+    assert snapshots == ["2027-01-05", "2027-03-01"]
+
+
 def test_check_reports_what_would_be_downloaded_and_touches_nothing(world):
     releases = world.releases()
     world.fetch(releases["wikidata"].files[0])
