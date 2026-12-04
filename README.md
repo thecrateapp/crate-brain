@@ -325,13 +325,18 @@ que fuera de esta máquina solo debe ser accesible en una red privada. La imagen
 privilegios, lee `/catalog/catalog.sqlite` y anota las consultas sin respuesta en
 `/state/misses.jsonl`.
 
-En la normalización de tags, `origin_countries` sale de los gentilicios en inglés y
-español de `src/merge/demonyms.py`, con el país escrito como en `origin.country`. Un
-género que lleva el gentilicio (`french house`) conserva su nombre y da además el país.
-No dan país las regiones (`latin`, `african`, `scandinavian`), `americana` ni un
-gentilicio que nombra el idioma (`rap en español`, `spanish vocals`). Describe el tag y
-no cambia el origen de ningún artista. Todavía no reconoce ciudades, regiones, sellos
-ni décadas escritas en español.
+En la normalización de tags, `origin_countries` sale de `src/merge/demonyms.py`:
+gentilicios en inglés y español, adjetivos y nombres de regiones (`vasco`, `catalan`,
+`andaluz`, `sicilian`) y siglas (`uk`, `usa`, `EE.UU.`), con el país escrito como en
+`origin.country`. Un género que lleva el gentilicio (`french house`) conserva su nombre
+y da además el país. No dan país las regiones de varios países (`latin`, `african`,
+`scandinavian`), `americana`, un adjetivo que nombra el idioma (`rap en español`,
+`spanish vocals`) ni `andalusian classical` y `jungle dutch`, que no vienen de donde
+dice su nombre. Las décadas valen también en español (`años 90`, `de los ochenta`). Una
+escena revisada añade los países de sus lugares y las décadas que tocan sus años (`rock
+radical vasco`, 1980–1990, da Spain, `1980s` y `1990s`); una década escrita en el tag
+tiene preferencia. Todo describe el tag y no cambia ningún artista. No reconoce ciudades
+ni sellos.
 
 Las rutas por lotes reciben `{"items": [...]}` y devuelven `{"catalog_version",
 "results"}` en el orden pedido, con `status` (`found` o `not_found`), `profile`, `meta` y

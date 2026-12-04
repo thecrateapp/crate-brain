@@ -216,10 +216,12 @@ Los tags de artista y los géneros de álbum de la biblioteca votan género como
 propios, los géneros que MusicBrainz marca como tales y los estilos de Discogs
 `masters`. Los estilos que describen una grabación y no un género (`vocal`, `comedy`,
 `interview`…) quedan fuera; las variantes `&`, `and` y `n` se unifican y se muestra la
-grafía de MusicBrainz. La normalización de un tag da además el país que nombra un
-gentilicio en inglés o español (`origin_countries`, decidido el 2026-12-04): también
-cuando forma parte de un género (`french house`), pero no cuando nombra un idioma (`rap
-en español`) o una región (`latin`). No alimenta el origen de los artistas. En la fase 3
+grafía de MusicBrainz. La normalización de un tag da además el país que nombra
+(`origin_countries`, decidido el 2026-12-04) con un gentilicio en inglés o español, una
+región o una sigla: también cuando forma parte de un género (`french house`), pero no
+cuando nombra un idioma (`rap en español`) o una región de varios países (`latin`).
+Reconoce décadas en español, y una escena revisada añade sus países y las décadas de sus
+años. Nada de esto alimenta las facetas de los artistas. En la fase 3
 un modelo frontera clasifica una vez el vocabulario
 completo de tags (75.803 análisis distintos en la última construcción de perfiles del
 pipeline anterior) en género canónico, escena, era, mood, rasgo sonoro o ruido. El

@@ -1,7 +1,7 @@
-"""Demonyms that name a tag's country of origin, in English and Spanish.
+"""Words that name a tag's country of origin: demonyms, regions and abbreviations.
 
 Countries are spelled as the catalog publishes them, so an answer can be matched
-exactly against ``origin.country``. Region words (``latin``, ``african``,
+exactly against ``origin.country``. Multinational regions (``latin``, ``african``,
 ``scandinavian``) name no country, and ``americano`` is left out because
 ``americana`` is a genre.
 """
@@ -31,7 +31,7 @@ DEMONYMS: dict[str, tuple[str, ...]] = {
     "Argentina": ("argentine", "argentinian", "argentinean", *_spanish("argentino")),
     "Australia": ("australian", *_spanish("australiano")),
     "Austria": ("austrian", *_spanish("austriaco")),
-    "Belgium": ("belgian", *_spanish("belga")),
+    "Belgium": ("belgian", "flemish", "walloon", *_spanish("belga")),
     "Bolivia": ("bolivian", *_spanish("boliviano")),
     "Bosnia and Herzegovina": ("bosnian", *_spanish("bosnio")),
     "Brazil": ("brazilian", *_spanish("brasileño", "brasilero")),
@@ -53,8 +53,8 @@ DEMONYMS: dict[str, tuple[str, ...]] = {
     "Estonia": ("estonian", *_spanish("estonio")),
     "Ethiopia": ("ethiopian", *_spanish("etíope")),
     "Finland": ("finnish", *_spanish("finlandés")),
-    "France": ("french", *_spanish("francés")),
-    "Germany": ("german", *_spanish("alemán")),
+    "France": ("french", "breton", *_spanish("francés")),
+    "Germany": ("german", "bavarian", *_spanish("alemán")),
     "Ghana": ("ghanaian", *_spanish("ghanés")),
     "Greece": ("greek", *_spanish("griego")),
     "Guatemala": ("guatemalan", *_spanish("guatemalteco")),
@@ -69,7 +69,7 @@ DEMONYMS: dict[str, tuple[str, ...]] = {
     # The Spanish forms of these two include the English word.
     "Israel": _spanish("israelí"),
     "Pakistan": _spanish("pakistaní"),
-    "Italy": ("italian", *_spanish("italiano")),
+    "Italy": ("italian", "sicilian", "sardinian", *_spanish("italiano")),
     "Jamaica": ("jamaican", *_spanish("jamaicano", "jamaiquino")),
     "Japan": ("japanese", *_spanish("japonés")),
     "Kenya": ("kenyan", *_spanish("keniano")),
@@ -102,7 +102,12 @@ DEMONYMS: dict[str, tuple[str, ...]] = {
     "Slovenia": ("slovenian", *_spanish("esloveno")),
     "South Africa": ("south african", *_spanish("sudafricano")),
     "South Korea": ("korean", "south korean", *_spanish("coreano", "surcoreano")),
-    "Spain": ("spanish", *_spanish("español")),
+    # "catalan" comes with the Spanish forms, which include the English word.
+    "Spain": ("spanish", "basque", "euskal", "catalonian", "andalusian", "galician",
+              "asturian", "valencian", "navarrese", "aragonese",
+              "andaluz", "andaluza", "andaluces", "andaluzas",
+              *_spanish("español", "vasco", "catalán", "valenciano", "gallego", "asturiano",
+                        "navarro", "aragonés")),
     "Sweden": ("swedish", *_spanish("sueco")),
     "Switzerland": ("swiss", *_spanish("suizo")),
     "Taiwan": ("taiwanese", *_spanish("taiwanés")),
@@ -114,14 +119,23 @@ DEMONYMS: dict[str, tuple[str, ...]] = {
     "United Kingdom": ("british", "english", "scottish", "welsh", "northern irish",
                        *_spanish("británico", "inglés", "escocés", "galés", "norirlandés")),
     "United States": ("american", "african american", "native american", "american indian",
-                      *_spanish("estadounidense")),
+                      "texan", "californian", *_spanish("estadounidense")),
     "Uruguay": ("uruguayan", *_spanish("uruguayo")),
     "Venezuela": ("venezuelan", *_spanish("venezolano")),
     "Vietnam": ("vietnamese", *_spanish("vietnamita")),
 }
-# Longer phrases that contain a demonym but name a region.
-REGIONS = ("latin american", "south american", "central american", "north american",
-           "west indian")
+# Region names and abbreviations. Unlike an adjective, they never name a language.
+PLACES: dict[str, tuple[str, ...]] = {
+    "Canada": ("cape breton",),
+    "Spain": ("euskadi", "catalonia", "catalunya", "cataluña", "andalusia", "andalucía",
+              "galicia", "asturias"),
+    "United Kingdom": ("uk", "u k"),
+    "United States": ("usa", "u s a", "eeuu", "ee uu"),
+}
+# Phrases containing a demonym that point to no single country: multinational regions, and
+# styles named after a place they do not come from (Maghrebi andalusian, Indonesian dutch).
+NO_COUNTRY = ("latin american", "south american", "central american", "north american",
+              "west indian", "andalusian classical", "jungle dutch")
 # Neighbouring words that make a demonym name a language, not an origin.
 LANGUAGE_BEFORE = frozenset({"in", "en", "idioma", "lengua"})
 LANGUAGE_AFTER = frozenset({"language", "lyrics", "vocals"})

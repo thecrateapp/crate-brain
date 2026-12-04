@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from datetime import date
 from typing import Iterable, Sequence
 
 from src.dataset.schema import GenreMatch, GenreTagAnalysis
 from src.merge import scenes as scene_dictionary
-from src.merge.demonyms import DEMONYMS, LANGUAGE_AFTER, LANGUAGE_BEFORE, REGIONS
+from src.merge.demonyms import DEMONYMS, LANGUAGE_AFTER, LANGUAGE_BEFORE, NO_COUNTRY, PLACES
 from src.merge.scenes import SceneDefinition
 
 
@@ -127,6 +128,11 @@ MOODS = {
 TRAITS = ("acoustic", "breakbeat", "distorted", "female vocals", "instrumental",
           "lo-fi", "minimalist", "orchestral", "psychedelic", "heavy", "male vocals")
 DECADES = re.compile(r"\b(?:(19|20)?([0-9]{2})\s*['’]?s)\b")
+SPELLED_DECADES = {"veinte": 20, "treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60,
+                   "setenta": 70, "ochenta": 80, "noventa": 90}
+# Matched on normalised text. A bare "los 40" is a radio station, so a preposition is needed.
+SPANISH_DECADES = re.compile(
+    rf"\b(?:anos|de los|en los) (?:(19|20)?([0-9]0)|({'|'.join(SPELLED_DECADES)}))\b")
 
 
 def normalize_text(value: str) -> str:
@@ -140,17 +146,23 @@ def _contains(text: str, phrase: str) -> bool:
     return bool(re.search(rf"(?<!\w){needle}(?!\w)", text))
 
 
+def _decade(century: str, value: int) -> str:
+    base = int(century) * 100 if century else 1900 if value >= 30 else 2000
+    return f"{(base + value) // 10 * 10}s"
+
+
 def _decades(raw: str) -> list[str]:
-    result = []
-    for century, short in DECADES.findall(raw.casefold()):
-        value = int(short)
-        if century:
-            year = int(century + short)
-        else:
-            year = 1900 + value if value >= 30 else 2000 + value
-        decade = year // 10 * 10
-        result.append(f"{decade}s")
+    """Decades a tag states, written as ``80s`` or in Spanish (``años 80``)."""
+    result = [_decade(century, int(short)) for century, short in DECADES.findall(raw.casefold())]
+    result += [_decade(century, int(short) if short else SPELLED_DECADES[word])
+               for century, short, word in SPANISH_DECADES.findall(normalize_text(raw))]
     return list(dict.fromkeys(result))
+
+
+def _scene_decades(scene: SceneDefinition) -> list[str]:
+    """Every decade the scene's years touch; one without an end reaches today."""
+    last = date.today().year if scene.last_year is None else scene.last_year
+    return [f"{decade}s" for decade in range(scene.first_year // 10 * 10, last // 10 * 10 + 1, 10)]
 
 
 # Words whose genre depends on context: curated vocabularies must not claim them.
@@ -188,10 +200,12 @@ class Taxonomy:
         self._scenes = {_tokens(scene): scene for scene in SCENES}
         self._moods = {_tokens(term): mood for mood, terms in MOODS.items() for term in terms}
         self._traits = {_tokens(trait): trait for trait in TRAITS}
-        # A region phrase maps to None: it claims its words and names no country.
-        self._demonyms: dict[tuple[str, ...], str | None] = {
-            _tokens(term): country for country, terms in DEMONYMS.items() for term in terms}
-        self._demonyms.update({_tokens(region): None for region in REGIONS})
+        # A phrase mapped to None claims its words and names no country.
+        self._origins: dict[tuple[str, ...], str | None] = {
+            _tokens(term): country for table in (DEMONYMS, PLACES)
+            for country, terms in table.items() for term in terms}
+        self._origins.update({_tokens(phrase): None for phrase in NO_COUNTRY})
+        self._places = {_tokens(term) for terms in PLACES.values() for term in terms}
         self._names: dict[str, str] = {key: key.replace("_", " ") for key in GENRES}
         reserved = {*self._scenes, *self._moods, *self._traits,
                     *map(_tokens, (*AMBIGUOUS, *NON_GENRES))}
@@ -209,7 +223,7 @@ class Taxonomy:
         self._scenes.update({key: scene.name for scene in self.scene_definitions
                              for term in (scene.name, *scene.aliases)
                              if (key := _tokens(term)) and key not in taken})
-        self._longest = max(map(len, (*self._genres, *reserved, *self._scenes, *self._demonyms)))
+        self._longest = max(map(len, (*self._genres, *reserved, *self._scenes, *self._origins)))
         self._cache: dict[tuple[str, tuple[str, ...]], GenreTagAnalysis] = {}
 
     def analyze(self, raw_tag: str, context: Sequence[str] = ()) -> GenreTagAnalysis:
@@ -269,7 +283,12 @@ class Taxonomy:
         scenes = list(dict.fromkeys(name for key, name in self._scenes.items() if key in present))
         moods = list(dict.fromkeys(name for key, name in self._moods.items() if key in free))
         traits = [name for key, name in self._traits.items() if key in free]
-        countries = self._countries(tokens, grams)
+        # A reviewed scene also says where and when; a decade stated in the tag wins.
+        named = [scene for scene in self.scene_definitions if scene.name in scenes]
+        countries = list(dict.fromkeys(
+            [*self._countries(tokens, grams),
+             *(place.country for scene in named for place in scene.places)]))
+        years = years or sorted({decade for scene in named for decade in _scene_decades(scene)})
         ambiguous = any(match.confidence <= 0.5 for match in matches)
         populated = bool(matches or years or countries or scenes or moods or traits)
         status = "unmapped" if not populated else "ambiguous" if ambiguous else "mapped"
@@ -281,17 +300,18 @@ class Taxonomy:
 
     def _countries(self, tokens: tuple[str, ...],
                    grams: list[tuple[int, int, tuple[str, ...]]]) -> list[str]:
-        """Countries named by demonyms, in tag order; a genre may share their words."""
+        """Countries named by the tag's words, in tag order; a genre may share them."""
         occupied: set[int] = set()
         found: list[tuple[int, str]] = []
         for start, size, gram in grams:
             span = range(start, start + size)
-            if gram not in self._demonyms or occupied.intersection(span):
+            if gram not in self._origins or occupied.intersection(span):
                 continue
             occupied.update(span)
-            country = self._demonyms[gram]
-            names_language = (set(tokens[max(start - 1, 0):start]) & LANGUAGE_BEFORE
-                              or set(tokens[span.stop:span.stop + 1]) & LANGUAGE_AFTER)
+            country = self._origins[gram]
+            names_language = gram not in self._places and (
+                set(tokens[max(start - 1, 0):start]) & LANGUAGE_BEFORE
+                or set(tokens[span.stop:span.stop + 1]) & LANGUAGE_AFTER)
             if country is not None and not names_language:
                 found.append((start, country))
         return list(dict.fromkeys(country for _, country in sorted(found)))

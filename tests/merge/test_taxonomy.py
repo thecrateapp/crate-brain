@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+from dataclasses import replace
+from datetime import date
+
 import pycountry
 import pytest
 
 from src.dataset.schema import GenreTagAnalysis
-from src.merge.demonyms import DEMONYMS
+from src.merge.demonyms import DEMONYMS, PLACES
 from src.merge.facets import country_name
 from src.merge.genre_normalizer import analyze_tag, unique_genres
+from src.merge.scenes import Place, SceneDefinition
 from src.merge.taxonomy import Taxonomy, normalize_text
 
 
@@ -83,9 +87,84 @@ def test_the_longest_demonym_wins(tag, country):
     assert Taxonomy().analyze(tag).origin_countries == [country]
 
 
+@pytest.mark.parametrize("tag,country", [
+    ("punk vasco", "Spain"), ("catalan rumba", "Spain"), ("andalusian rock", "Spain"),
+    ("rock andaluz", "Spain"), ("música gallega", "Spain"), ("euskal rock", "Spain"),
+    ("sicilian folk", "Italy"), ("texan blues", "United States"),
+    ("breton folk", "France"), ("cape breton fiddling", "Canada"),
+])
+def test_a_regional_adjective_names_its_country(tag, country):
+    assert Taxonomy().analyze(tag).origin_countries == [country]
+
+
+@pytest.mark.parametrize("tag,country", [
+    ("uk drill", "United Kingdom"), ("U.K. garage", "United Kingdom"),
+    ("usa hardcore", "United States"), ("rap EE.UU.", "United States"),
+    ("rock made in usa", "United States"), ("punk in euskadi", "Spain"),
+    ("rumba en cataluña", "Spain"),
+])
+def test_a_place_name_or_abbreviation_is_never_a_language(tag, country):
+    assert Taxonomy().analyze(tag).origin_countries == [country]
+
+
+@pytest.mark.parametrize("tag,eras", [
+    ("rap español años 90", ["1990s"]), ("rap español de los 90", ["1990s"]),
+    ("punk de los ochenta", ["1980s"]), ("pop en los 2000", ["2000s"]),
+    ("años '70", ["1970s"]), ("éxitos años 2010", ["2010s"]),
+    ("90s rock de los 90", ["1990s"]),
+])
+def test_a_decade_written_in_spanish_is_an_era(tag, eras):
+    assert Taxonomy().analyze(tag).eras == eras
+
+
+@pytest.mark.parametrize("tag", ["los 40 principales", "años 95", "top 90", "de los 5"])
+def test_a_number_that_is_not_a_spanish_decade_gives_no_era(tag):
+    assert Taxonomy().analyze(tag).eras == []
+
+
+def test_a_spanish_decade_dates_a_bare_hardcore():
+    undated, dated = (Taxonomy().analyze(tag).genres[0] for tag in ("hardcore", "hardcore de los 80"))
+    assert (undated.confidence, dated.confidence) == (0.74, 0.86)
+
+
+HARBOUR = SceneDefinition(
+    name="harbour sound", aliases=("harbour beat",), genres=("punk",),
+    places=(Place("Spain", "Bilbao"), Place("France"), Place("Spain", "Irun")),
+    first_year=1979, last_year=1991, reviewed=True)
+
+
+def test_a_reviewed_scene_gives_its_countries_and_decades():
+    analysis = Taxonomy(scenes=[HARBOUR]).analyze("harbour beat")
+    assert (analysis.scenes, analysis.origin_countries, analysis.eras) == (
+        ["harbour sound"], ["Spain", "France"], ["1970s", "1980s", "1990s"])
+
+
+def test_a_decade_in_the_tag_wins_over_the_scene_years():
+    analysis = Taxonomy(scenes=[HARBOUR]).analyze("00s harbour sound")
+    assert (analysis.eras, analysis.origin_countries) == (["2000s"], ["Spain", "France"])
+
+
+def test_a_scene_without_an_end_reaches_the_current_decade():
+    scene = replace(HARBOUR, first_year=2001, last_year=None)
+    eras = Taxonomy(scenes=[scene]).analyze("harbour sound").eras
+    assert (eras[0], eras[-1]) == ("2000s", f"{date.today().year // 10 * 10}s")
+
+
+@pytest.mark.parametrize("tag,scenes", [("harbour sound", [replace(HARBOUR, reviewed=False)]),
+                                        ("detroit techno", [])])
+def test_only_a_reviewed_scene_gives_origin_and_era(tag, scenes):
+    analysis = Taxonomy(scenes=scenes).analyze(tag)
+    assert (analysis.origin_countries, analysis.eras) == ([], [])
+
+
+def test_rock_radical_vasco_names_spain_and_its_years():
+    analysis = Taxonomy().analyze("rock radical vasco")
+    assert (analysis.origin_countries, analysis.eras) == (["Spain"], ["1980s", "1990s"])
+
+
 @pytest.mark.parametrize("tag", [
     "rap en español", "rap in spanish", "spanish vocals", "french lyrics",
-    "english language rap", "idioma español",
+    "english language rap", "idioma español", "rock en catalán", "sung in basque",
 ])
 def test_a_demonym_naming_a_language_gives_no_country(tag):
     assert Taxonomy().analyze(tag).origin_countries == []
@@ -93,7 +172,8 @@ def test_a_demonym_naming_a_language_gives_no_country(tag):
 
 @pytest.mark.parametrize("tag", [
     "latin rap", "african blues", "latin american folk", "south american rock",
-    "west indian music", "scandinavian metal", "americana", "trap",
+    "west indian music", "scandinavian metal", "americana", "trap", "flamenco", "us rock",
+    "andalusian classical", "jungle dutch",
 ])
 def test_regions_and_look_alikes_name_no_country(tag):
     assert Taxonomy().analyze(tag).origin_countries == []
@@ -106,11 +186,12 @@ def test_a_bare_demonym_is_a_partial_analysis():
 
 def test_countries_are_spelled_as_the_catalog_publishes_them():
     published = {country_name(country.alpha_2) for country in pycountry.countries}
-    assert set(DEMONYMS) <= published
+    assert set(DEMONYMS) | set(PLACES) <= published
 
 
-def test_no_demonym_belongs_to_two_countries():
-    terms = [normalize_text(term) for terms in DEMONYMS.values() for term in terms]
+def test_no_term_belongs_to_two_countries():
+    terms = [normalize_text(term) for table in (DEMONYMS, PLACES)
+             for terms in table.values() for term in terms]
     assert sorted(terms) == sorted(set(terms))
 
 
