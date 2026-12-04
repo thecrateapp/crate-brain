@@ -299,6 +299,13 @@ proceso de Python (598 MB como máximo, en `mb_release`). El nombre del director
 | `GET /v1/albums?artist={mbid}&q=título` | `found`, `ambiguous` con candidatos, o 404 |
 | `GET /v1/tracks/{recording_mbid o entity_id}` | perfil de un track de la biblioteca |
 | `GET /v1/tags/normalize?q=80s%20hardcore` | era, género canónico y facetas del tag |
+| `POST /v1/artists/batch` | hasta 200 artistas por `id` y `name`; cada resultado indica `name_match` |
+| `POST /v1/albums/batch` | hasta 200 álbumes por `id` (`release-group`), `title` y `artist`; indica `title_match` y `artist_match` |
+
+Las rutas por lotes reciben `{"items": [...]}` y devuelven `{"catalog_version",
+"results"}` en el orden pedido, con `status` (`found` o `not_found`), `profile`, `meta` y
+las coincidencias, que son `null` si no se encontró. Un nombre coincide si, normalizado,
+es un nombre o alias del artista. Lo no encontrado va al registro de consultas.
 | `GET /v1/health` | versión, recuentos (artistas, álbumes, tracks) y fuentes ausentes |
 
 Todas las consultas de artistas, álbumes y tracks responden con `status`, `profile`,

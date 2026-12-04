@@ -20,6 +20,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from src.merge.taxonomy import Taxonomy
+from src.service import batch
 from src.service.resolve import (artist_albums, find_album, get_album, get_by_id, get_track,
                                  not_found, resolve)
 
@@ -49,16 +50,41 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
         finally:
             db.close()
 
-    def miss(kind: str, query: str, **context: str) -> JSONResponse:
-        line = json.dumps({"ts": datetime.now().astimezone().isoformat(), "kind": kind,
-                           "q": query, **context}, ensure_ascii=False)
+    def record(entries: list[dict]) -> None:
+        stamp = datetime.now().astimezone().isoformat()
+        lines = "".join(json.dumps({"ts": stamp, **entry}, ensure_ascii=False) + "\n"
+                        for entry in entries)
         try:
             miss_log.parent.mkdir(parents=True, exist_ok=True)
             with miss_log.open("a", encoding="utf-8") as handle:
-                handle.write(line + "\n")
+                handle.write(lines)
         except OSError as error:
             LOGGER.warning("cannot write the miss log %s: %s", miss_log, error)
+
+    def miss(kind: str, query: str, **context: str) -> JSONResponse:
+        record([{"kind": kind, "q": query, **context}])
         return JSONResponse(not_found(), status_code=404)
+
+    def answered(kind: str, body: dict) -> JSONResponse:
+        """A batch answer; what the catalog lacks goes to the miss log."""
+        missing = [{"kind": kind, "q": result["id"]} for result in body["results"]
+                   if result["status"] == "not_found"]
+        if missing:
+            record(missing)
+        # Already plain JSON, and large: answering directly skips re-encoding it.
+        return JSONResponse(body)
+
+    @app.post("/v1/artists/batch")
+    def artist_batch(request: batch.ArtistBatch):
+        with open_catalog() as db:
+            body = batch.artists(db, request.items)
+        return answered("batch_artist", body)
+
+    @app.post("/v1/albums/batch")
+    def album_batch(request: batch.AlbumBatch):
+        with open_catalog() as db:
+            body = batch.albums(db, request.items)
+        return answered("batch_album", body)
 
     def checked(query: str, name: str = "q") -> str:
         if not query.strip():
