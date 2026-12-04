@@ -221,7 +221,9 @@ grafía de MusicBrainz. La normalización de un tag da además el país que nomb
 región o una sigla: también cuando forma parte de un género (`french house`), pero no
 cuando nombra un idioma (`rap en español`) o una región de varios países (`latin`).
 Reconoce décadas en español, y una escena revisada añade sus países y las décadas de sus
-años. Nada de esto alimenta las facetas de los artistas. En la fase 3
+años. Nada de esto alimenta las facetas de los artistas, con una excepción:
+una década en español data un `hardcore` suelto y cambia su voto de género (ningún caso en
+las entradas de la fusión del 2026-12-04). En la fase 3
 un modelo frontera clasifica una vez el vocabulario
 completo de tags (75.803 análisis distintos en la última construcción de perfiles del
 pipeline anterior) en género canónico, escena, era, mood, rasgo sonoro o ruido. El
