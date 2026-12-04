@@ -24,6 +24,8 @@
 
 ## Decisiones que apruebas con el plan
 
+Aprobadas el 2026-12-04: regla D con la lista sin cambios, ejecución directa en `feat/tag-origin-countries`.
+
 | # | Decisión | Motivo | Alternativa |
 |---|---|---|---|
 | L1 | **Cambia la regla que aprobaste.** Una palabra suelta solo nombra un sello sin marca si es el tag entero **y** está en una lista de sellos de una palabra; una frase, solo si es el tag entero | con la aprobada, el 5,37 % de las parejas artista–tag de Last.fm de la biblioteca afirmarían un sello (`favorite`, `amazing`, `best`); con esta, el 0,43 % | **A**, la aprobada: 5,37 % en Last.fm y 0,34 % en los géneros de la biblioteca; a cambio, cualquier sello de una palabra funciona suelto y una frase se reconoce dentro de un tag largo. **C**, sin lista: 0,39 % y 0,19 %, pero `island`, `motown` y `soñua` sueltos no dan sello |

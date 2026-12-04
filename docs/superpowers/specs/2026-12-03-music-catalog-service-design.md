@@ -235,11 +235,10 @@ publica el catálogo. Si un sello tiene varias grafías se devuelven todas, prim
 más artistas (`sub pop` → `Sub Pop Records`, `Sub Pop`). No cambia ninguna faceta de
 artistas, álbumes ni tracks.
 
-Decidido el 2026-12-04: la salida, los sellos reconocidos, la tabla en el catálogo y el
-alcance. **La regla de comparación es una propuesta pendiente de aprobación**: sustituye
-a la aprobada ese día, en la que una palabra suelta nombraba el sello si era el tag
-entero y una frase sin género dentro, en cualquier parte, porque la auditoría con tags de
-Last.fm la desmintió.
+Decidido el 2026-12-04: la salida, los sellos reconocidos, la tabla en el catálogo, el
+alcance y la regla de comparación D. Esta sustituye a una primera, aprobada ese mismo
+día, en la que una palabra suelta nombraba el sello si era el tag entero y una frase sin
+género dentro, en cualquier parte: la auditoría con tags de Last.fm la desmintió.
 
 **Qué sellos se reconocen.** Los de la faceta `labels` de al menos 20 artistas y todos
 los de los artistas de la biblioteca, tanto los de su faceta (que se queda en 5) como
@@ -256,7 +255,7 @@ La faceta de artistas tiene 447.017 nombres distintos. `Soñua` (9 artistas) ent
 biblioteca. `Factory Records` (12 artistas, ninguno local) no entra, aunque
 `factory records` devuelve la grafía `Factory` (59).
 
-**Regla propuesta.** La clave de un sello es su nombre normalizado sin los sufijos
+**Regla (D).** La clave de un sello es su nombre normalizado sin los sufijos
 finales `records`, `record`, `recordings`, `music` y `discos`. Una **marca** es
 `records`, `record`, `recordings`, `discos` o `label`; `music` no lo es. Una clave de
 varias palabras es **corriente** si es un género del vocabulario, un mood, un rasgo, un
@@ -270,7 +269,7 @@ corrientes de `src/merge/labels.py`. Las escenas no cuentan.
 | clave de una palabra, sin marca | solo si es el tag entero y está en la lista de sellos de una palabra |
 | sellos de la lista que se queda con el género (`sub pop`) | en cualquier parte, con o sin marca |
 
-- Lista propuesta de sellos de una palabra: `4ad`, `dischord`, `epitaph`, `factory`,
+- Lista de sellos de una palabra: `4ad`, `dischord`, `epitaph`, `factory`,
   `island`, `motown`, `soñua`, `virgin` y `warp`.
 - Un sello sin género dentro se queda con sus palabras: no dan además mood, rasgo ni país.
 - Un sello con un género dentro devuelve sello y género (`classic metal`); `sub pop` se
@@ -288,7 +287,7 @@ errores: algunas nombran de verdad el sello.
 |---|---:|---:|
 | A, la aprobada, con 122 palabras corrientes salidas de los tags de MusicBrainz | 0,34 % (15 claves) | 5,37 % (1.296 claves) |
 | C, una palabra solo con marca | 0,19 % (7 claves) | 0,39 % (153 claves) |
-| **D, la propuesta: C más la lista de sellos de una palabra** | **0,23 % (9 claves)** | **0,43 % (159 claves)** |
+| **D, la elegida: C más la lista de sellos de una palabra** | **0,23 % (9 claves)** | **0,43 % (159 claves)** |
 
 - Con A, de las 30 claves más frecuentes en Last.fm (`favorite`, `amazing`, `best`,
   `memories`, `nice`, `perfect`…) solo `motown` parece nombrar el sello (lectura manual).
