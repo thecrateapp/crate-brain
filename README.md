@@ -176,6 +176,14 @@ Opciones de `src.catalog.build`, además de `--canonical` (obligatoria):
 | `--min-artists` | 3000000 | con menos artistas cargados no se publica |
 | `--min-albums` | 4000000 | con menos álbumes cargados no se publica ni se borra nada; `0` permite publicar a propósito un canónico sin álbumes |
 | `--keep-previous` | 2 | versiones anteriores que se conservan al publicar; las demás **se borran**. No admite negativos |
+| `--baseline` | el servido en `--out-dir` | catálogo con el que se compara la cobertura |
+| `--no-baseline` | | publica sin comparar |
+| `--allow-drop` | | faceta (`tabla.faceta`, p. ej. `artists.scene`) a la que se permite caer; repetible |
+
+No se publica, ni se borra nada, si una faceta que el catálogo de referencia daba a 1.000
+entidades o más cae más de un 2 %. La cobertura de cada catálogo queda en `meta`
+(`coverage`); la de uno anterior a esta comprobación se mide leyendo sus tablas, lo que
+alarga la primera construcción. En un ensayo con `--out-dir` vacío no hay referencia.
 
 ### Ensayo antes de publicar
 

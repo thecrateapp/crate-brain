@@ -1,6 +1,7 @@
 """Build the read-only SQLite catalog, validate it and publish it atomically.
 
-Albums and library tracks are loaded when the canonical directory has them.
+Albums and library tracks are loaded when the canonical directory has them. Against
+a baseline catalogue, a candidate whose facet coverage drops is not published.
 
 Publishing permanently deletes all but the newest previous versions and the one
 that was being served.
@@ -12,14 +13,15 @@ import json
 import os
 import re
 import sqlite3
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Sequence
 
 import pyarrow.parquet as pq
 
+from src.catalog import coverage
 from src.common.album_order import ALBUM_ORDER
-from src.merge.facets import EARLIEST_RECORDING, _year
 
 BATCH = 20_000
 CURRENT = "catalog.sqlite"
@@ -72,44 +74,6 @@ class Control:
 DEFAULT_CONTROLS = (Control("b071f9fa-14b0-4217-8e97-eb41da73f598", "United Kingdom", "rock"),)
 
 
-def _artist_facets(row: dict, profile: dict) -> set[str]:
-    return _present({
-        "origin.country": profile["origin"]["country"], "origin.city": profile["origin"]["city"],
-        "era": profile["era"]["active_decades"], "era.peak": profile["era"]["peak_era"],
-        "genres": profile["genres"], "scene": profile["scene"], "mood": profile["mood"],
-        "labels": profile["labels"], "language": profile["language"],
-        "rhythm": profile["rhythm"]["tempo_profile"] or profile["rhythm"]["feel"],
-        "sonic_traits": profile["sonic_traits"], "sonic_peers": profile["sonic_peers"]})
-
-
-def _album_facets(row: dict, profile: dict) -> set[str]:
-    editions = profile["editions"]
-    year = _year(row["first_date"])
-    return _present({
-        "genres": profile["genres"],
-        # The decade is read from the first date, which is not part of the profile.
-        "decade": year is not None and year >= EARLIEST_RECORDING,
-        "editions": editions,
-        "discogs_master_id": any(edition["discogs_master_id"] for edition in editions),
-        # The album's labels are those of its first edition.
-        "labels": editions and editions[0]["labels"],
-        "track_count": profile["track_count"] is not None})
-
-
-def _track_facets(row: dict, profile: dict) -> set[str]:
-    audio = dict(profile["audio"])
-    moods = audio.pop("moods")
-    return _present({
-        "genres": profile["genres"], "audio.moods": moods,
-        "audio": any(value is not None for value in audio.values()),
-        "artist_mbid": profile["artist_mbid"],
-        "release_group_mbid": profile["release_group_mbid"]})
-
-
-def _present(values: dict[str, object]) -> set[str]:
-    return {facet for facet, value in values.items() if value}
-
-
 def _check_sources(entity: str, published: set[str], facets: dict) -> None:
     unsourced = [facet for facet in published if not facets.get(facet, {}).get("sources")]
     if unsourced:
@@ -120,13 +84,21 @@ def _check_sources(entity: str, published: set[str], facets: dict) -> None:
 # the identifier first.
 OPTIONAL_TABLES: dict[str, tuple[tuple[str, ...], Callable[[dict, dict], set[str]]]] = {
     "albums": (("rg_mbid", "artist_mbid", "title_norm", "first_date", "official",
-                "profile_json", "facets_json"), _album_facets),
+                "profile_json", "facets_json"), coverage.album_facets),
     "tracks": (("entity_id", "recording_mbid", "artist_key", "title_norm", "profile_json",
-                "facets_json"), _track_facets),
+                "facets_json"), coverage.track_facets),
 }
 
 
-def _load_optional(db: sqlite3.Connection, canonical: Path, table: str) -> None:
+def _checked(counts: Counter[str], table: str, entity: str, published: set[str],
+             facets_json: str) -> None:
+    """Require a source for every published facet, and count it."""
+    _check_sources(entity, published, json.loads(facets_json))
+    counts.update(f"{table}.{facet}" for facet in published)
+
+
+def _load_optional(db: sqlite3.Connection, canonical: Path, table: str,
+                   counts: Counter[str]) -> None:
     """Copy one optional table batch by batch, so memory does not grow with its size."""
     path = canonical / f"{table}.parquet"
     if not path.exists():
@@ -137,20 +109,24 @@ def _load_optional(db: sqlite3.Connection, canonical: Path, table: str) -> None:
     for batch in pq.ParquetFile(path).iter_batches(BATCH, columns=list(columns)):
         rows = []
         for row in batch.to_pylist():
-            _check_sources(row[columns[0]], published(row, json.loads(row["profile_json"])),
-                           json.loads(row["facets_json"]))
+            _checked(counts, table, row[columns[0]],
+                     published(row, json.loads(row["profile_json"])), row["facets_json"])
             rows.append(tuple(row[column] for column in columns))
         db.executemany(insert, rows)
 
 
 def _load(db: sqlite3.Connection, canonical: Path) -> None:
-    """Fill the tables, rejecting any facet published without a source."""
+    """Fill the tables, rejecting any facet published without a source.
+
+    The coverage of what is loaded goes to ``meta``.
+    """
+    counts: Counter[str] = Counter()
     for batch in pq.ParquetFile(canonical / "artists.parquet").iter_batches(BATCH):
         rows = []
         for row in batch.to_pylist():
             profile = json.loads(row["profile_json"])
-            _check_sources(row["mbid"], _artist_facets(row, profile),
-                           json.loads(row["facets_json"]))
+            _checked(counts, "artists", row["mbid"], coverage.artist_facets(row, profile),
+                     row["facets_json"])
             rows.append((row["mbid"], row["name"], row["disambiguation"], row["country"],
                          row["begin_date"], row["end_date"], row["rg_count"],
                          int(row["local_priority"]), int(bool(profile["genres"])),
@@ -168,9 +144,10 @@ def _load(db: sqlite3.Connection, canonical: Path) -> None:
     terms = json.loads((canonical / "vocabulary.json").read_text(encoding="utf-8"))
     db.executemany("INSERT OR IGNORE INTO vocabulary VALUES (?)", [(term,) for term in terms])
     for table in OPTIONAL_TABLES:
-        _load_optional(db, canonical, table)
+        _load_optional(db, canonical, table, counts)
     for index in INDEXES:
         db.execute(index)
+    db.execute("INSERT INTO meta VALUES (?,?)", [coverage.META_KEY, json.dumps(dict(counts))])
 
 
 def _check_integrity(db: sqlite3.Connection) -> None:
@@ -184,6 +161,24 @@ def _check_integrity(db: sqlite3.Connection) -> None:
 
 def _count(db: sqlite3.Connection, table: str) -> int:
     return db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+
+
+def _check_coverage(db: sqlite3.Connection, before: dict[str, int],
+                    allow_drop: Sequence[str]) -> None:
+    after = json.loads(db.execute("SELECT value FROM meta WHERE key=?",
+                                  [coverage.META_KEY]).fetchone()[0])
+    dropped = coverage.regressions(before, after, allow=allow_drop)
+    if dropped:
+        changes = "; ".join(f"{facet} {before[facet]:,} -> {after.get(facet, 0):,}"
+                            for facet in dropped)
+        raise CatalogError(f"coverage dropped by more than {coverage.MAX_DROP:.0%}: {changes}")
+
+
+def _baseline_coverage(baseline: Path) -> dict[str, int]:
+    try:
+        return coverage.of(baseline)
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as error:
+        raise CatalogError(f"cannot read the baseline catalogue {baseline}: {error}") from error
 
 
 def _validate(db: sqlite3.Connection, manifest: dict, min_artists: int,
@@ -242,17 +237,21 @@ def _prune(out_dir: Path, published: Path, served: Path, keep_previous: int) -> 
 
 
 def build(canonical: Path, out_dir: Path, min_artists: int, controls: list[Control],
-          keep_previous: int = KEEP_PREVIOUS, min_albums: int = 0) -> Path:
+          keep_previous: int = KEEP_PREVIOUS, min_albums: int = 0,
+          baseline: Path | None = None, allow_drop: Sequence[str] = ()) -> Path:
     """Publish ``canonical`` as the current catalog.
 
-    A candidate with fewer than ``min_artists`` artists or ``min_albums`` albums is
-    neither published nor followed by any deletion. Once it is published, only the
+    A candidate with fewer than ``min_artists`` artists or ``min_albums`` albums, or
+    losing facet coverage against ``baseline`` outside ``allow_drop``, is neither
+    published nor followed by any deletion. Once it is published, only the
     ``keep_previous`` newest earlier versions stay, plus the one that was being served
     if it is not among them.
     """
     if keep_previous < 0:
         raise ValueError(f"keep_previous must not be negative: {keep_previous}")
     canonical, out_dir = Path(canonical), Path(out_dir)
+    # Read first: an unreadable baseline should not cost a whole load.
+    before = None if baseline is None else _baseline_coverage(Path(baseline))
     out_dir.mkdir(parents=True, exist_ok=True)
     manifest = json.loads((canonical / "manifest.json").read_text(encoding="utf-8"))
     version, target = _free_name(out_dir, manifest["version"])
@@ -271,6 +270,8 @@ def build(canonical: Path, out_dir: Path, min_artists: int, controls: list[Contr
                            [(key, str(value)) for key, value in meta.items()])
             db.commit()
             _validate(db, manifest, min_artists, controls, min_albums)
+            if before is not None:
+                _check_coverage(db, before, allow_drop)
         finally:
             db.close()
         with temporary.open("rb") as handle:
@@ -306,9 +307,21 @@ def main() -> None:
     parser.add_argument("--keep-previous", type=_non_negative, default=KEEP_PREVIOUS,
                         help="earlier versions kept after publishing; older ones are deleted "
                              "(default: %(default)s)")
+    comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--baseline", type=Path,
+                            help="catalogue whose facet coverage must not drop "
+                                 "(default: the one served in --out-dir)")
+    comparison.add_argument("--no-baseline", action="store_true",
+                            help="publish without comparing coverage")
+    parser.add_argument("--allow-drop", action="append", default=[], metavar="TABLE.FACET",
+                        help="a facet allowed to drop; may be repeated")
     args = parser.parse_args()
+    baseline = args.baseline
+    if baseline is None and not args.no_baseline and (args.out_dir / CURRENT).exists():
+        baseline = args.out_dir / CURRENT
     published = build(args.canonical, args.out_dir, args.min_artists, list(DEFAULT_CONTROLS),
-                      keep_previous=args.keep_previous, min_albums=args.min_albums)
+                      keep_previous=args.keep_previous, min_albums=args.min_albums,
+                      baseline=baseline, allow_drop=args.allow_drop)
     print(f"Published {published} ({published.stat().st_size / 1e9:.2f} GB)")
 
 
