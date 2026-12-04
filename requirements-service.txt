@@ -1,0 +1,5 @@
+# What the catalog service and its activator need; bounds as in requirements.txt.
+pydantic>=2.9,<3
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+httpx>=0.27,<1

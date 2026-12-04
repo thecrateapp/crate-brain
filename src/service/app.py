@@ -159,15 +159,21 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
     return app
 
 
+def parser() -> argparse.ArgumentParser:
+    arguments = argparse.ArgumentParser(description=__doc__)
+    arguments.add_argument("--catalog", type=Path,
+                           default=Path("data/processed/catalog/catalog.sqlite"))
+    arguments.add_argument("--miss-log", type=Path,
+                           default=Path("data/processed/service/misses.jsonl"))
+    # The API has no authentication: listen beyond loopback only on a private network.
+    arguments.add_argument("--host", default="127.0.0.1")
+    arguments.add_argument("--port", type=int, default=8077)
+    return arguments
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--catalog", type=Path,
-                        default=Path("data/processed/catalog/catalog.sqlite"))
-    parser.add_argument("--miss-log", type=Path,
-                        default=Path("data/processed/service/misses.jsonl"))
-    parser.add_argument("--port", type=int, default=8077)
-    args = parser.parse_args()
-    uvicorn.run(create_app(args.catalog, args.miss_log), host="127.0.0.1", port=args.port,
+    args = parser().parse_args()
+    uvicorn.run(create_app(args.catalog, args.miss_log), host=args.host, port=args.port,
                 log_level="warning")
 
 

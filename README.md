@@ -303,6 +303,13 @@ proceso de Python (598 MB como máximo, en `mb_release`). El nombre del director
 | `POST /v1/albums/batch` | hasta 200 álbumes por `id` (`release-group`), `title` y `artist`; indica `title_match` y `artist_match` |
 | `GET /v1/health` | versión, recuentos (artistas, álbumes, tracks) y fuentes ausentes |
 
+La API escucha en `127.0.0.1` salvo que se indique `--host`; no tiene autenticación, así
+que fuera de esta máquina solo debe ser accesible en una red privada. La imagen
+(`docker build -t crate-brain:dev .`) lleva el código y las dependencias de
+`requirements-service.txt`, sin datos: arranca en `0.0.0.0:8077` como usuario sin
+privilegios, lee `/catalog/catalog.sqlite` y anota las consultas sin respuesta en
+`/state/misses.jsonl`.
+
 Las rutas por lotes reciben `{"items": [...]}` y devuelven `{"catalog_version",
 "results"}` en el orden pedido, con `status` (`found` o `not_found`), `profile`, `meta` y
 las coincidencias, que son `null` si no se encontró. Un nombre coincide si, normalizado,
