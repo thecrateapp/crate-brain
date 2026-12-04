@@ -367,9 +367,10 @@ Aprobada el 2026-12-03 junto con su plan,
 escenas se añadieron como tarea ese día. El código está implementado y probado con datos
 sintéticos, y el 2026-12-04 se construyó con los datos reales y se publicó
 (`2026-12-03-5`: 3.054.869 artistas, 4.368.882 álbumes y 136.662 tracks, 8,45 GB). En la
-aceptación, `labels` sale de lanzamientos y la memoria y la latencia cumplen; la
-reconstrucción en menos de 12 h solo está estimada. La precisión sigue sin medir y
-ninguna escena del borrador está revisada.
+aceptación, `labels` sale de lanzamientos y la memoria y la latencia cumplen. La
+reconstrucción en menos de 12 h se midió después, en la primera actualización real
+(2 h 52 min, sin descargar Discogs ni Wikidata). La precisión sigue sin medir y del
+borrador de escenas solo hay una definición revisada.
 
 - **Sellos:** lanzamientos oficiales de MusicBrainz y releases de Discogs no marcados
   `Unofficial Release`, por `release-group` o master distinto, unidos por el enlace de
@@ -427,8 +428,9 @@ ninguna escena del borrador está revisada.
 ## 15. Fase 2b: integración con Crate y actualización automática
 
 Estado: la entrega 1 (`crate-brain`) está implementada según su
-[plan](../plans/2026-12-04-catalog-phase-2b-service.md); las demás están pendientes y no
-se ha hecho ninguna actualización real ni despliegue. Confirmado el 2026-12-03: Crate
+[plan](../plans/2026-12-04-catalog-phase-2b-service.md); las demás están pendientes. La
+primera actualización real se hizo el 2026-12-04, solo en local; no hay despliegue ni
+temporizador instalado. Confirmado el 2026-12-03: Crate
 consulta el catálogo bajo demanda y habrá «Infer facets» de álbum con géneros, década y
 sello.
 Confirmado el 2026-12-04: el servicio corre en el servidor de Crate en un contenedor

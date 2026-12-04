@@ -5,14 +5,14 @@ JSON con sus facetas culturales, históricas y acústicas. También sirve perfil
 y de los tracks de la biblioteca local. Aspira a cubrir todo lo que permitan las fuentes
 abiertas disponibles, no solo esa biblioteca.
 
-> **Estado (2026-12-04): fase 2 construida con los datos reales y publicada
-> (`2026-12-03-5`).** Hay extractores, fusión, catálogo SQLite y API local para artistas,
-> álbumes, tracks de la biblioteca y tags. Los sellos salen de lanzamientos, la memoria y
-> la latencia cumplen su objetivo y la reconstrucción en menos de 12 h **no está
-> demostrada de principio a fin** (solo estimada por etapas). La precisión sigue sin
-> medir y solo una definición de escena está revisada. La parte de `crate-brain` de la
-> fase 2b (rutas por lotes, imagen, actualización y publicación) está implementada y
-> probada en local, **sin actualización real ni despliegue**. Ver «Resultados». Diseño:
+> **Estado (2026-12-04): primera actualización real completada; catálogo en servicio en
+> local `2026-12-04`.** Hay extractores, fusión, catálogo SQLite y API local para
+> artistas, álbumes, tracks de la biblioteca y tags. Los sellos salen de lanzamientos, y
+> la memoria, la latencia (medida sobre `2026-12-03-5`) y la reconstrucción en menos de
+> 12 h cumplen su objetivo. La precisión sigue sin medir y solo una definición de escena
+> está revisada. La parte de `crate-brain` de la fase 2b (rutas por lotes, imagen,
+> actualización y publicación) está implementada; **sin despliegue, sin temporizador
+> instalado y sin la parte de Crate**. Ver «Primera actualización real». Diseño:
 > [`docs/superpowers/specs/2026-12-03-music-catalog-service-design.md`](docs/superpowers/specs/2026-12-03-music-catalog-service-design.md);
 > plan de la fase 2:
 > [`docs/superpowers/plans/2026-12-03-catalog-phase-2.md`](docs/superpowers/plans/2026-12-03-catalog-phase-2.md).
@@ -279,14 +279,16 @@ tracks ni ningún otro dato de la biblioteca.
 
 ### Snapshots en disco
 
-Estado de `phase2b` comprobado el 2026-12-04; el de los demás, en sus manifiestos el
-2026-12-03 (`check-local`, el 2026-12-04). Bajo `data/processed/snapshots/`:
+`auto/2026-12-04` es el de la primera actualización. Estado de `phase2b` comprobado el
+2026-12-04; el de los demás, en sus manifiestos el 2026-12-03 (`check-local`, el
+2026-12-04). Bajo `data/processed/snapshots/`:
 
 | Directorio | Contenido | Con el código actual |
 |---|---|---|
+| `auto/2026-12-04` | **el actual**: todas las fuentes y `canonical/`, de la primera actualización (7,8 GB) | origen del catálogo publicado `2026-12-04` |
 | `2026-12-03` | fuentes de la fase 1 y su `canonical/`; origen del catálogo `2026-12-03-4` | no se funde: `mb_artist` sin `begin_area_iso`, `mb_release_group` sin `title` ni `links` y `local_library` sin `tracks` |
 | `phase2/2026-12-03` | primera extracción de la fase 2 | no se funde: `discogs_release` sin la columna `unofficial` |
-| `phase2b/2026-12-03` | **el actual**: como el anterior, con `discogs_release` reextraído y `local_library` extraído el 2026-12-04 | todas las fuentes completas y `canonical/`; origen del catálogo publicado `2026-12-03-5` |
+| `phase2b/2026-12-03` | como el anterior, con `discogs_release` reextraído y `local_library` extraído el 2026-12-04; origen de `2026-12-03-5` | no se funde: `local_library` sin `entity_uid` |
 | `check-local` | solo un `local_library` antiguo, sin la tabla `tracks` | no se funde: falta la tabla `tracks` |
 
 `phase2` y `phase2b` comparten por enlace duro las fuentes que no cambiaron. En
@@ -394,8 +396,8 @@ lectura; de `mb_release` toma el estado oficial y nunca lee `discogs_release`):
 
 ```sh
 .venv/bin/python -m src.eval.scene_report --catalog data/processed/catalog/catalog.sqlite \
-  --snapshot-dir data/processed/snapshots/phase2b/2026-12-03 \
-  --out data/processed/reports/scenes-draft-5.md     # --overwrite para regenerarlo
+  --snapshot-dir data/processed/snapshots/auto/2026-12-04 \
+  --out data/processed/reports/scenes-draft-6.md     # --overwrite para regenerarlo
 ```
 
 El informe a revisar es `data/processed/reports/scenes-draft-5.md`, generado el
@@ -541,7 +543,8 @@ solo se actualiza si hay un volcado fechado cubierto por su fichero de sumas. La
 ejecución calcula la suma de los volcados que ya están en `data/` para no bajarlos de
 nuevo si coinciden. `--no-publish` omite el envío al servidor.
 
-Comprobado el 2026-12-04, sin actualizar de verdad:
+La primera actualización real está en «Resultados». Comprobado antes, el 2026-12-04, sin
+actualizar de verdad:
 
 - `--check` contra los orígenes encontró MusicBrainz `20261202-001001`, Discogs
   `20261201` y Wikidata `20261130`, los tres con suma. Como máximo habría que descargar
@@ -553,8 +556,7 @@ Comprobado el 2026-12-04, sin actualizar de verdad:
 - Rutas por lotes sobre el catálogo publicado, 100 peticiones de 200 elementos: p95 de
   72 ms en artistas y 92 ms en álbumes (objetivo, menos de 500 ms).
 - Una extracción de la biblioteca en un directorio temporal: 136.662 tracks y ningún
-  identificador local numérico. El catálogo publicado todavía usa los antiguos, y
-  `phase2b` necesita volver a extraer `local_library` para fundirse con el código actual.
+  identificador local numérico.
 
 ## Pipeline anterior
 
@@ -621,8 +623,9 @@ pasos 8 y 10 pertenece a la vía aparcada.
   nunca lo tienen. Lleva siempre confianza baja: no son necesariamente los cantados.
 - `scene` sale casi solo de los tags: de los movimientos de Wikidata solo cuentan los
   que la taxonomía reconoce como escena, y su lista de escenas es muy corta. Las reglas
-  de lugar, época y sonido (código de la fase 2) no dan nada hasta que se revise el
-  borrador de `src/merge/scenes.toml`. Comparan por década y por año de debut, así que
+  de lugar, época y sonido solo se aplican a las definiciones revisadas de
+  `src/merge/scenes.toml`: hoy una, `rock radical vasco`, que en `2026-12-04` reciben 36
+  artistas (8 de la biblioteca). Comparan por década y por año de debut, así que
   un grupo que debutó a tiempo y siguió activo después la recibe aunque su obra
   conocida sea posterior. En el catálogo `2026-12-03-5`, el borrador completo daría
   2.192 coincidencias de grupo (65 de la biblioteca), sumadas por definición.
@@ -655,8 +658,8 @@ pasos 8 y 10 pertenece a la vía aparcada.
   primera fecha venga de otro que no lo es.
 - Una copia de un track sin recording MBID no se une con otra que comparta su huella pero
   sí lo tenga: quedan dos entradas.
-- No se ha hecho una reconstrucción de principio a fin desde los volcados: la
-  construcción del 2026-12-04 partió de fuentes ya extraídas (salvo `local_library`).
+- No se ha ejecutado ninguna actualización en la que haya que descargar a la vez
+  volcados nuevos de las tres fuentes; ver «Primera actualización real».
 - Los países históricos se publican con el nombre largo de la norma ISO (por ejemplo,
   `USSR, Union of Soviet Socialist Republics`).
 
@@ -680,9 +683,62 @@ pasos 8 y 10 pertenece a la vía aparcada.
   pueden deducir del nombre. No debe usarse para entrenar tal cual.
 - Los scripts antiguos no tienen pruebas.
 
+## Primera actualización real (2026-12-04)
+
+`src.update.run --no-publish`, de 12:33 a 15:25, sin etapas fallidas ni reanudaciones.
+Descargó MusicBrainz `20261202-001001` (27,4 GB), que sustituyó a los cuatro volcados
+anteriores. Discogs `20261201` y Wikidata `20261130` coincidieron por suma con los que ya
+estaban en `data/` y no se descargaron. No se envió nada a ningún servidor.
+
+| Etapas | Tiempo | Memoria máxima |
+|---|---:|---:|
+| descubrir y descargar MusicBrainz | 2.886 s | no medida |
+| comprobar la suma de Discogs y Wikidata | 111 s | no medida |
+| `mb_label`, `mb_artist`, `mb_release_group` y `mb_release` | 902 s | 1.194 MB |
+| `discogs_artist`, `discogs_master` y `discogs_release` | 1.730 s | 227 MB |
+| `wikidata` | 3.175 s | 485 MB |
+| biblioteca local | 35 s | 705 MB |
+| fusión (`canonical`) | 962 s | 2.591 MB |
+| catálogo: construir, comprobar cobertura y publicar en local | 502 s | 678 MB |
+| **total** | **10.304 s (2 h 52 min)** | 7.307 s (2 h 2 min) sin descargas ni sumas |
+
+**Estimación**, no medida: si además hubiera que descargar Discogs (12,6 GB) y Wikidata
+(104,2 GB), al ritmo observado con MusicBrainz (unos 9,5 MB/s) serían unas 3,4 h más,
+unas 6 h en total. La velocidad de esos dos orígenes no está medida.
+
+El catálogo `2026-12-04` ocupa 8,46 GB, no tiene fuentes ausentes y contiene 3.058.622
+artistas (+3.753 sobre `2026-12-03-5`), 4.377.009 álbumes (+8.127) y 136.662 tracks. Pasó
+el límite de cobertura. La única faceta que baja es `release_group_mbid` en tracks
+(118.185 → 118.176); no se ha investigado la causa.
+
+| Artistas con la faceta | `2026-12-04` | `2026-12-03-5` |
+|---|---:|---:|
+| país | 1.523.421 | 1.521.395 |
+| época | 1.043.968 | 1.042.513 |
+| sellos | 1.022.940 | 1.022.028 |
+| género | 932.468 | 931.731 |
+| ciudad | 439.428 | 438.936 |
+| idioma | 148.405 | 148.401 |
+| época pico | 112.190 | 112.036 |
+| rasgos sonoros | 34.679 | 34.666 |
+| mood | 2.870 | 2.862 |
+| ritmo | 1.126 | 1.126 |
+| similares Bliss | 1.125 | 1.125 |
+| escena | 844 | 807 |
+
+De los álbumes, 1.513.496 tienen géneros y 2.612.533 sellos; de los tracks, 64.770 tienen
+géneros. `rock radical vasco`, la única definición revisada, se publica en 36 artistas, 8
+de la biblioteca. La biblioteca ocupa 1.140 entradas: 1.128 con género, 1.088 con sellos
+y 23 con escena. Los 25 artistas sin MBID y los 14.261 tracks `local-track:` usan ya
+`entity_uid`.
+
+Comprobado sobre el catálogo publicado con la API en proceso: `/v1/health` informa
+`2026-12-04`, un lote de 200 artistas de la biblioteca se encuentra entero y con el
+nombre coincidente, y un track local responde. La latencia no se ha vuelto a medir.
+
 ## Resultados (2026-12-04, fase 2)
 
-Catálogo en servicio (`2026-12-03-5`), construido desde `phase2b/2026-12-03` sin fuentes
+Aceptación sobre `2026-12-03-5`, construido desde `phase2b/2026-12-03` sin fuentes
 ausentes: 3.054.869 artistas (3.054.843 de MusicBrainz y 26 que aporta la biblioteca),
 4.368.882 álbumes y 136.662 tracks. Ocupa 8,45 GB.
 
@@ -698,7 +754,7 @@ del publicado, salvo que se indique otra cosa.
 | Facetas no vacías con fuente | cumplido | el constructor rechaza lo contrario |
 | `labels` sale de lanzamientos | cumplido | 1.022.028 artistas con sellos: 1.017.829 por lanzamientos y 4.199 solo de Wikidata (confianza baja); 2.608.130 álbumes con sellos |
 | Memoria de cada proceso ETL menor de 4 GB | cumplido | máximo observado 2.677 MB (fusión); extracción, 1,2 GB (ver «Snapshots en disco») |
-| Reconstrucción desde los volcados menor de 12 h | **no demostrado** | solo estimada por etapas, ver «Tiempos» |
+| Reconstrucción desde los volcados menor de 12 h | cumplido | 2 h 52 min con la descarga de MusicBrainz, ver «Primera actualización real» |
 | Precisión | **sin medir** | el conjunto de referencia está sin verificar |
 
 Sin objetivo fijado: los 47.802 recording MBID de la biblioteca se resuelven (47.802 de
@@ -734,20 +790,6 @@ pasar de 50 ms.
 | ensayo de `src.catalog.build` (8,45 GB) | 403 s | 604 MB |
 | publicación (8,45 GB) | 416 s | 669 MB |
 
-### Tiempos de una reconstrucción completa
-
-No se ha ejecutado ninguna de principio a fin. **Estimación** de la suma en secuencia,
-a partir de etapas medidas o deducidas en ejecuciones distintas:
-
-| Parte | Tiempo | Origen |
-|---|---:|---|
-| `mb_label`, `mb_artist`, `mb_release_group` y `mb_release` | 6 + 66 + 74 + 746 s | medido el 2026-12-03 |
-| `discogs_release` | 1.503 s | medido el 2026-12-03 |
-| `discogs_artist` y `discogs_master` | unos 215 s | deducido de las marcas de tiempo de sus logs de la fase 1 |
-| `extract_wikidata` | unos 3.600 s | estimación (alrededor de una hora) |
-| `local_library`, fusión y publicación | 44 + 1.004 + 416 s | medido el 2026-12-04 |
-| **Total estimado** | **unas 2 h 10 min** | sin descargas, ensayo ni evaluación |
-
 ### Cobertura
 
 | Faceta | Artistas (`2026-12-03-5`) | Fase 1 (`2026-12-03-4`) |
@@ -782,13 +824,14 @@ nombre a su ficha de MusicBrainz (marcados `name_match`) y 25 tienen identificad
 - Mood y rasgos exigen el 5 % de los votos de tags; es estricto y está sin calibrar.
 - Las uniones por nombre pueden equivocarse de homónimo y están sin verificar.
 - Un artista repetido en la biblioteca con dos grafías queda en dos entradas.
-- En `data/processed/catalog/` quedan tres versiones: `2026-12-03-3` y `-4` (fase 1,
-  2,21 GB cada una) y `2026-12-03-5` (8,45 GB), a la que apunta `catalog.sqlite`. La
-  publicación del 2026-12-04 borró `2026-12-03` y `2026-12-03-2`. Con el
-  `--keep-previous` por defecto, la siguiente publicación de `2026-12-03` borraría `-3`.
+- En `data/processed/catalog/` quedan tres versiones: `2026-12-03-4` (fase 1, 2,21 GB),
+  `2026-12-03-5` (8,45 GB) y `2026-12-04` (8,46 GB), a la que apunta `catalog.sqlite`.
+  Las publicaciones del 2026-12-04 borraron `2026-12-03`, `2026-12-03-2` y
+  `2026-12-03-3`.
 - El ensayo (`data/processed/rehearsal`) se borró el 2026-12-04.
-- Quedaban 176 GB libres (`df -h`) el 2026-12-04 tras borrarlo. Cada versión
-  nueva ocupa unos 8,45 GB y se conservan al menos tres.
+- Quedaban 161 GB libres (`df -h`) tras la primera actualización. Cada versión nueva
+  ocupa unos 8,5 GB, se conservan al menos tres, y cada snapshot automático unos 7,8 GB
+  (se conservan dos).
 
 ## Otros procesos y datos
 
@@ -805,11 +848,11 @@ nombre a su ficha de MusicBrainz (marcados `name_match`) y 25 tienen identificad
 1. Escritura en bloque, cruce correcto con Discogs, catálogo y API de artistas y tags.
    Hecha y publicada; la precisión sigue sin medir.
 2. Releases, sellos, escenas, álbumes y tracks. Construida y publicada el 2026-12-04;
-   faltan demostrar la reconstrucción completa en menos de 12 h y revisar el diccionario
-   de escenas, y la precisión sigue sin medir.
+   falta revisar el diccionario de escenas, y la precisión sigue sin medir.
    - 2b. Integración con Crate y actualización automática (sección 15 del diseño). La
-     entrega de `crate-brain` está implementada; faltan la parte de Crate, la
-     exportación de la biblioteca, la primera actualización real y el despliegue.
+     entrega de `crate-brain` está implementada y la primera actualización real, hecha;
+     faltan la parte de Crate, la exportación de la biblioteca, el despliegue y activar
+     el temporizador.
 3. Taxonomía de tags con un modelo frontera.
 4. Ampliación de Last.fm y artistas que solo están en Discogs (Wikidata, ya hecho).
 5. AcousticBrainz, popularidad y similares por escuchas.
