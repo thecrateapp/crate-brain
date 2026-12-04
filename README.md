@@ -244,6 +244,7 @@ Además de `artists`, `names`, `names_fts`, `vocabulary` y `meta`, el catálogo 
 |---|---|---|
 | `albums` | `rg_mbid` (clave), `artist_mbid`, `title_norm`, `first_date`, `official`, `profile_json`, `facets_json` | `rg_mbid`; `artist_mbid` + orden por fecha; `title_norm` + `artist_mbid` + orden por fecha |
 | `tracks` | `entity_id` (clave), `recording_mbid`, `artist_key`, `title_norm`, `profile_json`, `facets_json` | `entity_id`; `recording_mbid` |
+| `labels` | `name` (clave), `artists`: sellos que puede nombrar un tag; se calcula al construir | `name` |
 
 Un directorio canónico sin `albums.parquet` o `tracks.parquet` (anterior a la fase 2) se
 carga con la tabla vacía; sin álbumes, la orden solo lo publica con `--min-albums 0`. Si
@@ -313,7 +314,7 @@ proceso de Python (598 MB como máximo, en `mb_release`). El nombre del director
 | `GET /v1/artists/{mbid}/albums?limit=100&offset=0` | álbumes del artista por primera fecha |
 | `GET /v1/albums?artist={mbid}&q=título` | `found`, `ambiguous` con candidatos, o 404 |
 | `GET /v1/tracks/{recording_mbid o entity_id}` | perfil de un track de la biblioteca |
-| `GET /v1/tags/normalize?q=80s%20spanish%20rap` | descompone el tag en `genres`, `eras`, `origin_countries`, `scenes`, `moods` y `sonic_traits` |
+| `GET /v1/tags/normalize?q=80s%20spanish%20rap` | descompone el tag en `genres`, `eras`, `origin_countries`, `labels`, `scenes`, `moods` y `sonic_traits` |
 | `POST /v1/artists/batch` | hasta 200 artistas por `id` y `name`; cada resultado indica `name_match` |
 | `POST /v1/albums/batch` | hasta 200 álbumes por `id` (`release-group`), `title` y `artist`; indica `title_match` y `artist_match` |
 | `GET /v1/health` | versión, recuentos (artistas, álbumes, tracks) y fuentes ausentes |
@@ -335,8 +336,28 @@ y da además el país. No dan país las regiones de varios países (`latin`, `af
 dice su nombre. Las décadas valen también en español (`años 90`, `de los ochenta`). Una
 escena revisada añade los países de sus lugares y las décadas que tocan sus años (`rock
 radical vasco`, 1980–1990, da Spain, `1980s` y `1990s`); una década escrita en el tag
-tiene preferencia. Todo describe el tag y no cambia ningún artista. No reconoce ciudades
-ni sellos.
+tiene preferencia. Todo describe el tag y no cambia ningún artista. No reconoce ciudades.
+
+`labels` son los sellos que nombra el tag, con la grafía del catálogo y todas las de un
+mismo sello (`sub pop` → `Sub Pop Records`, `Sub Pop`). Se reconocen los de la faceta de
+al menos 20 artistas y todos los de la biblioteca, ediciones de sus álbumes incluidas
+(23.848 en un ensayo sobre el catálogo `2026-12-04`). Como miles de sellos son también
+palabras corrientes, las reglas de `src/merge/labels.py` exigen una de estas formas:
+
+- una marca (`records`, `recordings`, `record`, `discos` o `label`), en cualquier parte
+  del tag: `indie records`, `factory records` (→ `Factory`);
+- un nombre de varias palabras que sea el tag entero: `ninja tune`, `discos suicidas`;
+- una sola palabra de la lista corta (`4ad`, `dischord`, `epitaph`, `factory`, `island`,
+  `motown`, `soñua`, `virgin`, `warp`) que sea el tag entero. `oihuka` solo, sin marca,
+  no da sello;
+- `sub pop` vale en cualquier parte y se queda con el género (`sub pop grunge` →
+  `grunge`).
+
+En un ensayo del 2026-12-04, se afirmaba un sello sin marca en el 0,23 % de las parejas
+artista–género de la biblioteca y el 0,43 % de sus parejas artista–tag de Last.fm. No
+todas aciertan: frases como `i feel good`, `at ease` o `stand up` se leen como sellos, y
+`field recordings` da `Field Records`. Un catálogo construido antes de que existiera la
+tabla `labels` responde `labels: []`, y hoy el publicado es uno de esos.
 
 Las rutas por lotes reciben `{"items": [...]}` y devuelven `{"catalog_version",
 "results"}` en el orden pedido, con `status` (`found` o `not_found`), `profile`, `meta` y

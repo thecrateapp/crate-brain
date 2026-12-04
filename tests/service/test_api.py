@@ -442,3 +442,23 @@ def test_artist_albums_are_read_in_index_order(out):
     """A page must not sort the whole discography first."""
     plans = query_plans(out / "catalog.sqlite", lambda db: lookups.artist_albums(db, MBID, 1, 2))
     assert not any("TEMP B-TREE" in plan for plan in plans), plans
+
+
+def change_catalog(out, *statements):
+    db = sqlite3.connect((out / "catalog.sqlite").resolve())
+    with db:
+        for statement in statements:
+            db.execute(statement)
+    db.close()
+
+
+def test_tag_normalize_reports_the_labels(out, client):
+    change_catalog(out, "INSERT OR REPLACE INTO labels VALUES ('Harbour Records', 30)")
+    body = client.get("/v1/tags/normalize", params={"q": "harbour records grunge"}).json()
+    assert body["labels"] == ["Harbour Records"]
+
+
+def test_tag_normalize_works_on_a_catalog_without_labels(out, client):
+    change_catalog(out, "DROP TABLE labels")
+    response = client.get("/v1/tags/normalize", params={"q": "grunge"})
+    assert (response.status_code, response.json()["labels"]) == (200, [])

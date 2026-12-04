@@ -21,8 +21,8 @@ from fastapi.responses import JSONResponse
 
 from src.merge.taxonomy import Taxonomy
 from src.service import batch
-from src.service.resolve import (artist_albums, find_album, get_album, get_by_id, get_track,
-                                 not_found, resolve)
+from src.service.resolve import (_has_table, artist_albums, find_album, get_album,
+                                 get_by_id, get_track, not_found, resolve)
 
 MAX_QUERY = 200
 MAX_PAGE = 500
@@ -141,7 +141,10 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
             taxonomy = taxonomies.get(version)
             if taxonomy is None:
                 terms = [row[0] for row in db.execute("SELECT term FROM vocabulary ORDER BY rowid")]
-                taxonomy = Taxonomy(terms)
+                # A catalog built before the labels table names none.
+                labels = (db.execute("SELECT name, artists FROM labels")
+                          if _has_table(db, "labels") else ())
+                taxonomy = Taxonomy(terms, labels=labels)
                 taxonomies.clear()
                 taxonomies[version] = taxonomy
         return taxonomy.analyze(q).model_dump(mode="json")
