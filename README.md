@@ -5,12 +5,12 @@ JSON con sus facetas culturales, históricas y acústicas. También sirve perfil
 y de los tracks de la biblioteca local. Aspira a cubrir todo lo que permitan las fuentes
 abiertas disponibles, no solo esa biblioteca.
 
-> **Estado (2026-12-03): fase 1 construida y publicada; fase 2 implementada, sin
-> construir con los datos reales.** El código tiene extractores, fusión, catálogo SQLite y
-> API local para artistas, álbumes, tracks de la biblioteca y tags, con pruebas sobre
-> datos sintéticos. El catálogo publicado (`2026-12-03-4`) es de la fase 1: no tiene
-> álbumes ni tracks, ni los sellos, épocas y escenas de la fase 2. Faltan la
-> construcción real y su aceptación. Diseño:
+> **Estado (2026-12-04): fase 2 construida con los datos reales y publicada
+> (`2026-12-03-5`).** Hay extractores, fusión, catálogo SQLite y API local para artistas,
+> álbumes, tracks de la biblioteca y tags. Los sellos salen de lanzamientos, la memoria y
+> la latencia cumplen su objetivo y la reconstrucción en menos de 12 h **no está
+> demostrada de principio a fin** (solo estimada por etapas). La precisión sigue sin
+> medir y ninguna definición de escena está revisada. Ver «Resultados». Diseño:
 > [`docs/superpowers/specs/2026-12-03-music-catalog-service-design.md`](docs/superpowers/specs/2026-12-03-music-catalog-service-design.md);
 > plan de la fase 2:
 > [`docs/superpowers/plans/2026-12-03-catalog-phase-2.md`](docs/superpowers/plans/2026-12-03-catalog-phase-2.md).
@@ -55,20 +55,20 @@ volcados + Postgres local → Parquet por fuente → fusión por MBID → catalo
 
 ## Fuentes
 
-En `./data` (unos 173 GB con los derivados el 2026-12-03), fuera del control de
-versiones. «En el catálogo» se refiere al publicado.
+En `./data` (unos 189 GB con los derivados el 2026-12-04, según `du -sh --si`), fuera
+del control de versiones. «En el catálogo» se refiere al publicado.
 
 | Fichero | Tamaño aprox. | Situación |
 |---|---:|---|
-| `artist.tar.xz` (MusicBrainz) | 1,8 GB | en el catálogo; reextraído para la fase 2 |
-| `release.tar.xz` | 23,6 GB | extraído para la fase 2; aún no publicado |
-| `release-group.tar.xz` | 1,3 GB | en el catálogo; reextraído para la fase 2 |
-| `label.tar.xz` | 0,2 GB | extraído para la fase 2; aún no publicado |
+| `artist.tar.xz` (MusicBrainz) | 1,8 GB | en el catálogo |
+| `release.tar.xz` | 23,6 GB | en el catálogo |
+| `release-group.tar.xz` | 1,3 GB | en el catálogo |
+| `label.tar.xz` | 0,2 GB | en el catálogo |
 | `place.tar.xz` | 0,2 GB | sin extractor nuevo (solo importador antiguo) |
 | `discogs_20261201_artists.xml.gz` | 0,5 GB | en el catálogo |
 | `discogs_20261201_labels.xml.gz` | 0,1 GB | no se extrae: cada release ya trae nombre e ID del sello |
 | `discogs_20261201_masters.xml.gz` | 0,6 GB | en el catálogo |
-| `discogs_20261201_releases.xml.gz` | 11,4 GB | extraído para la fase 2; aún no publicado |
+| `discogs_20261201_releases.xml.gz` | 11,4 GB | en el catálogo |
 | `latest-all.json.bz2` (Wikidata) | 104 GB | en el catálogo |
 | `lastfm_tags.db` + `lastfm_subset.zip` | 0,6 GB | fase 4 (solo importador antiguo) |
 | `lastfm_similars.db` | 4,1 GB | sin usar |
@@ -156,7 +156,9 @@ S=data/processed/snapshots/AAAA-MM-DD
 .venv/bin/python -m src.etl.extract_wikidata --snapshot-dir $S        # ~1 h, usa todos los núcleos
 .venv/bin/python -m src.etl.extract_local_library --snapshot-dir $S   # necesita Postgres
 .venv/bin/python -m src.merge.build_canonical --snapshot-dir $S
-.venv/bin/python -m src.catalog.build --canonical $S/canonical        # publica y poda
+# OJO: publica en data/processed/catalog/ y BORRA versiones antiguas. Ensaya antes
+# (ver «Ensayo antes de publicar»).
+.venv/bin/python -m src.catalog.build --canonical $S/canonical
 .venv/bin/python -m src.service.app                                    # 127.0.0.1:8077
 ```
 
@@ -179,18 +181,30 @@ Opciones de `src.catalog.build`, además de `--canonical` (obligatoria):
 
 Construir con `--out-dir` apuntando a un directorio nuevo y vacío publica allí y no borra
 nada fuera de él: `data/processed/catalog/` queda como estaba. El canónico solo se lee.
-Comprueba antes el espacio libre (**estimación**: unos 7 GB por versión) y borra después
-a mano el directorio del ensayo.
+Comprueba antes el espacio libre (la versión del 2026-12-04 ocupa 8,45 GB) y borra
+después a mano el directorio del ensayo. El del 2026-12-04, `data/processed/rehearsal`
+(unos 8 GB), sigue en disco: borrarlo necesita permiso del usuario.
+
+Primera terminal (construye el ensayo y lo sirve):
 
 ```sh
 S=data/processed/snapshots/AAAA-MM-DD      # con canonical/ ya construido
-R=data/processed/rehearsal                 # nuevo y vacío
+R=data/processed/rehearsal-AAAA-MM-DD      # nuevo y vacío
 .venv/bin/python -m src.catalog.build --canonical $S/canonical --out-dir $R
 .venv/bin/python -m src.service.app --catalog $R/catalog.sqlite --port 8078 \
   --miss-log $R/misses.jsonl
-# en otra terminal; necesita Postgres
-.venv/bin/python -m src.eval.run_eval --catalog $R/catalog.sqlite --url http://127.0.0.1:8078
 ```
+
+Segunda terminal, donde `$R` no está definida (necesita Postgres):
+
+```sh
+.venv/bin/python -m src.eval.run_eval --url http://127.0.0.1:8078 \
+  --catalog data/processed/rehearsal-AAAA-MM-DD/catalog.sqlite
+```
+
+Detén la API del ensayo (Ctrl+C en la primera terminal) antes de publicar o de reutilizar
+el puerto 8078: si sigue en marcha, la siguiente instancia no puede abrir el puerto y las
+consultas seguirían yendo al catálogo del ensayo.
 
 Si el ensayo vale, publica **una sola vez** con la orden sin `--out-dir`. Repetir la
 construcción sobre el mismo canónico cuenta como una versión nueva (sufijo `-N`) y vuelve
@@ -253,27 +267,27 @@ tracks ni ningún otro dato de la biblioteca.
 
 ### Snapshots en disco
 
-Estado comprobado en los manifiestos el 2026-12-03 (`check-local`, el 2026-12-04), bajo
-`data/processed/snapshots/`:
+Estado de `phase2b` comprobado el 2026-12-04; el de los demás, en sus manifiestos el
+2026-12-03 (`check-local`, el 2026-12-04). Bajo `data/processed/snapshots/`:
 
 | Directorio | Contenido | Con el código actual |
 |---|---|---|
-| `2026-12-03` | fuentes de la fase 1 y su `canonical/`; origen del catálogo publicado | no se funde: `mb_artist` sin `begin_area_iso`, `mb_release_group` sin `title` ni `links` y `local_library` sin `tracks` |
+| `2026-12-03` | fuentes de la fase 1 y su `canonical/`; origen del catálogo `2026-12-03-4` | no se funde: `mb_artist` sin `begin_area_iso`, `mb_release_group` sin `title` ni `links` y `local_library` sin `tracks` |
 | `phase2/2026-12-03` | primera extracción de la fase 2 | no se funde: `discogs_release` sin la columna `unofficial` |
-| `phase2b/2026-12-03` | **el actual**: como el anterior, con `discogs_release` reextraído | todas las fuentes completas salvo `local_library`, que falta; sin `canonical/` |
+| `phase2b/2026-12-03` | **el actual**: como el anterior, con `discogs_release` reextraído y `local_library` extraído el 2026-12-04 | todas las fuentes completas y `canonical/`; origen del catálogo publicado `2026-12-03-5` |
 | `check-local` | solo un `local_library` antiguo, sin la tabla `tracks` | no se funde: falta la tabla `tracks` |
 
 `phase2` y `phase2b` comparten por enlace duro las fuentes que no cambiaron. En
-`phase2b`: 3.054.843 artistas, 4.673.291 `release-group`, 5.967.375 releases (5.415.003
+`phase2b` (unos 8,4 GB con `canonical/`, de los que `canonical/` son unos 2,3 GB): 3.054.843 artistas, 4.673.291 `release-group`, 5.967.375 releases (5.415.003
 oficiales, 59.265.820 pistas) y 357.542 sellos de MusicBrainz, y 19.658.112 releases de
-Discogs (608.362 marcados `Unofficial Release`); 5,7 GB. Los extractores de `mb_label`,
+Discogs (608.362 marcados `Unofficial Release`). Los extractores de `mb_label`,
 `mb_artist`, `mb_release_group`, `mb_release` y `discogs_release` tardaron en secuencia
 39,6 min, con memoria máxima de 1,2 GB y sin registros erróneos; la repetición de
 `discogs_release`, 1.503 s y 224 MB. Los 1,2 GB se midieron con `os.wait4` sobre cada
 proceso extractor, que en los de MusicBrainz incluye a su hijo `xz`: es la memoria
 residente máxima del mayor de los dos, no la suma. El log de cada extractor solo mide el
 proceso de Python (598 MB como máximo, en `mb_release`). El nombre del directorio
-(`2026-12-03`) es la versión con la que se publicará.
+(`2026-12-03`) es la versión con la que se publica (con sufijo `-N` si ya existe).
 
 ### API
 
@@ -321,7 +335,7 @@ Medido el 2026-12-03 con datos sintéticos (2.000.000 de álbumes y 137.000 trac
 tmpfs; no con los volcados): construcción en 57 s, memoria máxima 696 MB (607 MB con
 500.000 álbumes), catálogo de 3,5 GB. En serie y en proceso, p95 de 3,4 ms por ID,
 título o track, 14 ms para una página de 100 álbumes de un artista con 60.000 y 41 ms
-para una de 500.
+para una de 500. Las medidas con los datos reales están en «Resultados».
 
 `src.merge.build_canonical.changed_artists(anterior, nuevo)` compara dos directorios
 canónicos (`canonical/`) y devuelve los artistas añadidos, cambiados y eliminados.
@@ -346,20 +360,23 @@ el catálogo), `genres` (nombres de la taxonomía), `first_year`, `last_year` op
   solo reciben escenas por tag o P135.
 - Como máximo 5 escenas, primero las de tag o P135.
 
-El borrador actual tiene 104 escenas, ninguna revisada. Para revisarlo contra un
-catálogo publicado y un snapshot con `mb_artist` y `mb_release_group` completos (solo
+El borrador actual tiene 104 escenas, ninguna revisada: en el catálogo publicado hay
+escena en 807 artistas (15 de la biblioteca), y solo con nombres de los nueve que la
+taxonomía ya reconocía. Para revisar el borrador contra un catálogo publicado y un snapshot con `mb_artist` y `mb_release_group` completos (solo
 lectura; de `mb_release` toma el estado oficial y nunca lee `discogs_release`):
 
 ```sh
 .venv/bin/python -m src.eval.scene_report --catalog data/processed/catalog/catalog.sqlite \
   --snapshot-dir data/processed/snapshots/phase2b/2026-12-03 \
-  --out data/processed/reports/scenes-draft-2.md     # --overwrite para regenerarlo
+  --out data/processed/reports/scenes-draft-3.md     # --overwrite para regenerarlo
 ```
 
-El informe vigente, `scenes-draft-2.md`, se generó con `phase2/2026-12-03`, cuyas
-fuentes `mb_artist`, `mb_release_group` y `mb_release` son las mismas que las de
-`phase2b`. Es anterior al texto actual del informe: todavía dice que una definición
-descartada se borra; no lo hagas.
+El informe a revisar es `data/processed/reports/scenes-draft-3.md`, generado el
+2026-12-04 con el catálogo `2026-12-03-5` y `phase2b/2026-12-03`. Sumando las 104
+definiciones, la regla alcanzaría 2.192 coincidencias de grupo, 65 de ellas de grupos de
+la biblioteca; un grupo que cumple varias definiciones cuenta varias veces, así que no
+son grupos distintos. Los anteriores (`scenes-draft.md` y `scenes-draft-2.md`) quedan
+superados; todavía dicen que una definición descartada se borra: no lo hagas.
 
 El informe da por definición, revisada o no, cuántos grupos cumplen la regla, cuántos
 son de la biblioteca, cuántos quedan fuera por debutar tarde y cuántos artistas no son
@@ -406,7 +423,8 @@ Sobre `phase2b/2026-12-03` (solo álbumes, DuckDB a 2 GB y 8 hilos, 2026-12-03):
 o `[unknown]` y el resto por otros artistas comodín. Con géneros, 1.512.722; confianza
 alta 1.420.644, media 2.679.227 y baja 269.011; sin release oficial, 361.089. Por
 empates sin acuerdo, 75.289 `track_count` bajan a media y 47.348 `labels` a baja
-(108.120 álbumes en total). Parquet de 1,5 GB.
+(108.120 álbumes en total). Parquet de 1,5 GB. La construcción real del 2026-12-04 dio
+los mismos totales de álbumes (4.368.882) y de álbumes con géneros (1.512.722).
 
 ### Tracks de la biblioteca
 
@@ -452,6 +470,11 @@ el release del álbum), 133.585 con artist MBID (3.722 con `name_match`: 1.986 u
 nombre a MusicBrainz y 1.736 a la biblioteca; 1.806 son `local:<id>` y 1.271 no tienen
 identidad: 1.117 sin artista en la biblioteca y 154 de comodines), 64.770 con géneros,
 128.550 con moods; confianza alta 44.105, media 1.733 y baja 90.824. Parquet de 33 MB.
+
+En la construcción real del 2026-12-04, `extract_local_library` sobre `phase2b` leyó
+136.682 registros sin errores en 44 s (memoria máxima 704 MB; 136.681 tracks) y el
+canónico tiene 136.662 perfiles de track, 64.770 con géneros. El resto del desglose
+anterior no se ha vuelto a contar.
 
 ## Pipeline anterior
 
@@ -501,8 +524,8 @@ pasos 8 y 10 pertenece a la vía aparcada.
 
 ## Limitaciones del catálogo
 
-- `labels` sale de los lanzamientos (código de la fase 2; el catálogo publicado aún es
-  anterior): `release-group` con release oficial en MusicBrainz y masters de Discogs. Un
+- `labels` sale de los lanzamientos: `release-group` con release oficial en MusicBrainz y
+  masters de Discogs. Un
   sello de Discogs sin enlace en `mb_label` se identifica por su nombre sin el sufijo
   ` (n)`, así que dos sellos homónimos de Discogs cuentan como uno; si lo enlazan varios
   sellos de MusicBrainz, toma el que usa el propio artista en MusicBrainz. Wikidata (P264, con
@@ -521,9 +544,8 @@ pasos 8 y 10 pertenece a la vía aparcada.
   de lugar, época y sonido (código de la fase 2) no dan nada hasta que se revise el
   borrador de `src/merge/scenes.toml`. Comparan por década y por año de debut, así que
   un grupo que debutó a tiempo y siguió activo después la recibe aunque su obra
-  conocida sea posterior. En el catálogo 2026-12-03-4, con el tipo y el debut del
-  snapshot `phase2/2026-12-03`, el borrador alcanzaría a 2.027 grupos, 62 de la
-  biblioteca.
+  conocida sea posterior. En el catálogo `2026-12-03-5`, el borrador completo daría
+  2.192 coincidencias de grupo (65 de la biblioteca), sumadas por definición.
 - Los géneros de Wikidata exigen que la etiqueta entera sea un término conocido, así que
   se pierden variantes compuestas (`traditional folk music`, `French hip-hop`).
 - `sonic_peers`, `rhythm` y el mood de audio solo existen para artistas de la
@@ -538,7 +560,9 @@ pasos 8 y 10 pertenece a la vía aparcada.
 - La búsqueda de álbumes por título admite 200 caracteres como máximo y compara el título
   entero: 386 `release-group` de `phase2b` tienen títulos más largos, y a sus álbumes solo
   se llega por ID o por la lista del artista.
-- La precisión no está medida: `eval/gold_artists.jsonl` está sin verificar.
+- La precisión no está medida: `eval/gold_artists.jsonl`, regenerado el 2026-12-04 sobre
+  la fase 2, tiene 100 candidatos sin verificar (20 por estrato: `popular`, `long_tail`,
+  `homonym`, `person` y `local`) con los valores esperados en blanco.
 - En álbumes, la «primera edición» (su `track_count` y sus sellos) es la oficial con la
   fecha más temprana, contando una fecha parcial como el final de su periodo; si la
   original solo tiene el año, una reedición fechada de ese año va antes que ella. Entre
@@ -551,10 +575,12 @@ pasos 8 y 10 pertenece a la vía aparcada.
   primera fecha venga de otro que no lo es.
 - Una copia de un track sin recording MBID no se une con otra que comparta su huella pero
   sí lo tenga: quedan dos entradas.
-- La fase 2 no se ha construido de principio a fin con los datos reales: están sin medir
-  la fusión completa, el tiempo de reconstrucción, el tamaño del catálogo y su latencia
-  con álbumes y tracks. Lo medido hasta ahora son pasos sueltos sobre `phase2` y
-  `phase2b` y una prueba sintética.
+- No se ha hecho una reconstrucción de principio a fin desde los volcados: la
+  construcción del 2026-12-04 partió de fuentes ya extraídas (salvo `local_library`).
+- El catálogo publicado no se ha vuelto a evaluar con la API: la evaluación es la del
+  ensayo, construido desde el mismo canónico.
+- Los países históricos se publican con el nombre largo de la norma ISO (por ejemplo,
+  `USSR, Union of Soviet Socialist Republics`).
 
 ## Limitaciones del pipeline anterior
 
@@ -576,78 +602,115 @@ pasos 8 y 10 pertenece a la vía aparcada.
   pueden deducir del nombre. No debe usarse para entrenar tal cual.
 - Los scripts antiguos no tienen pruebas.
 
-## Resultados (2026-12-03, fase 1)
+## Resultados (2026-12-04, fase 2)
 
-Catálogo en servicio (`2026-12-03-4`), construido con los volcados reales: 3.054.869
-artistas (3.054.843 de MusicBrainz y 26 que aporta la biblioteca), 2,21 GB. Es de la
-fase 1: no tiene las tablas `albums` ni `tracks`.
+Catálogo en servicio (`2026-12-03-5`), construido desde `phase2b/2026-12-03` sin fuentes
+ausentes: 3.054.869 artistas (3.054.843 de MusicBrainz y 26 que aporta la biblioteca),
+4.368.882 álbumes y 136.662 tracks. Ocupa 8,45 GB.
 
-Las cifras son anteriores a las reglas actuales sobre comodines, sellos, épocas,
-escenas, géneros de Wikidata, idioma, país y ciudad: el catálogo no se ha reconstruido.
-Estimación sobre los Parquet del mismo snapshot: unos 800 artistas con escena en lugar
-de 5.375.
+La evaluación con la API se hizo sobre el catálogo del ensayo, construido desde el mismo
+canónico. Del publicado se comprobaron la versión y los recuentos de filas; no se ha
+vuelto a evaluar con la API. Al documentar, unas consultas de solo lectura sobre el
+publicado dieron los mismos recuentos por faceta que la evaluación del ensayo.
 
-| Objetivo | Resultado |
-|---|---|
-| 700.000 artistas o más con género canónico | cumplido: 754.849 |
-| 100 % de los MBID locales resueltos | cumplido: 1.079 de 1.079 (uno solo existe en la biblioteca) |
-| p95 por MBID o nombre menor de 50 ms | cumplido: 1,3 ms y 1,5 ms (parcial: 1,8 ms) |
-| Facetas no vacías con fuente | cumplido: el constructor rechaza lo contrario |
-| Memoria de cada proceso ETL menor de 4 GB | cumplido: fusión 2,4 GB; extractores menos de 0,5 GB |
-| Precisión | **sin medir**: el conjunto de referencia está sin verificar |
+| Objetivo | Estado | Resultado |
+|---|---|---|
+| 700.000 artistas o más con género canónico | cumplido | 931.731 |
+| 100 % de los MBID locales resueltos | cumplido | 1.079 de 1.079 (ensayo) |
+| p95 por identificador o nombre menor de 50 ms, en artistas, álbumes y tracks | cumplido | tabla siguiente (ensayo) |
+| Facetas no vacías con fuente | cumplido | el constructor rechaza lo contrario |
+| `labels` sale de lanzamientos | cumplido | 1.022.028 artistas con sellos: 1.017.829 por lanzamientos y 4.199 solo de Wikidata (confianza baja); 2.608.130 álbumes con sellos |
+| Memoria de cada proceso ETL menor de 4 GB | cumplido | máximo observado 2.677 MB (fusión); extracción, 1,2 GB (ver «Snapshots en disco») |
+| Reconstrucción desde los volcados menor de 12 h | **no demostrado** | solo estimada por etapas, ver «Tiempos» |
+| Precisión | **sin medir** | el conjunto de referencia está sin verificar |
 
-La latencia se midió en la misma máquina, en serie, sobre 2.000 artistas al azar.
-Sin Wikidata la reconstrucción lleva unos 17 minutos; Wikidata añade alrededor de una
-hora.
+Sin objetivo fijado: los 47.802 recording MBID de la biblioteca se resuelven (47.802 de
+47.802, ensayo) y The Rolling Stones tiene ahora época pico `1960s` (antes `1990s`) y
+sellos Decca Records, London Records, Rolling Stones Records, ABKCO y Virgin.
 
-| Faceta | Artistas |
-|---|---:|
-| país | 1.517.945 |
-| época | 1.084.732 |
-| género | 754.849 |
-| ciudad | 440.110 |
-| idioma | 148.401 |
-| época pico | 117.010 |
-| sellos (provisionales) | 52.635 |
-| rasgos sonoros | 34.667 |
-| escena | 5.375 |
-| mood | 2.863 |
-| ritmo | 1.127 |
-| similares Bliss | 1.126 |
+### Latencia
 
-La biblioteca ocupa 1.140 entradas: 1.128 con género y 1.127 con audio. Sin género
-quedan 12. De los 61 artistas sin MBID, 36 se unieron por nombre a su ficha de
-MusicBrainz (marcados `name_match`) y 25 tienen identificador `local:<id>`. Wikidata
-aporta 326.783 artistas cruzados uno a uno.
+En la misma máquina y en serie, sobre una muestra al azar de 2.000 peticiones por tipo
+(1.416 en la búsqueda parcial):
 
-Problemas observados en los datos reales:
+| Consulta | p50 (ms) | p95 (ms) |
+|---|---:|---:|
+| artista por MBID | 1,56 | 1,92 |
+| artista por nombre | 1,77 | 2,32 |
+| artista, búsqueda parcial | 2,50 | 4,45 |
+| álbum por `release-group` | 1,69 | 2,15 |
+| álbum por artista y título | 1,86 | 2,43 |
+| álbumes de un artista (página por defecto, 100) | 3,80 | 12,99 |
+| track | 1,75 | 2,16 |
 
-- `peak_era` se desvía en artistas con muchas ediciones no oficiales. El código ya
-  descarta los `release-group` sin ningún release oficial (D5); con las fuentes de
-  MusicBrainz de la fase 2 eso cambia las décadas de 57.901 artistas y la época pico de
-  6.091, y The Rolling Stones pasa de los noventa a los sesenta. Falta reconstruir el
-  catálogo.
-- Los sellos por lanzamientos, medidos sobre `phase2b/2026-12-03` sin publicar (DuckDB a
-  2 GB y 8 hilos), dan sellos a 1.017.829 artistas, con memoria máxima de 2,44 GB en
-  229 s. Los piratas que encabezaban Led Zeppelin y The Rolling Stones cuando todos los
-  releases de Discogs contaban como oficiales ya no aparecen. A cuántos artistas les
-  quedan sellos solo de Wikidata no se ha medido desde ese cambio.
+Aparte, una página de 500 álbumes de la discografía más larga (5.829 álbumes), 20
+peticiones: p50 42,3 ms y máximo 72,3 ms. Esa lista puede pasar de 50 ms.
+
+### Construcción
+
+| Paso (2026-12-04) | Tiempo | Memoria máxima |
+|---|---:|---:|
+| `extract_local_library` (136.682 registros, 0 errores) | 44 s | 704 MB |
+| `build_canonical` | 1.004 s | 2.677 MB |
+| ensayo de `src.catalog.build` (8,45 GB) | 403 s | 604 MB |
+| publicación (8,45 GB) | 416 s | 669 MB |
+
+### Tiempos de una reconstrucción completa
+
+No se ha ejecutado ninguna de principio a fin. **Estimación** de la suma en secuencia,
+a partir de etapas medidas o deducidas en ejecuciones distintas:
+
+| Parte | Tiempo | Origen |
+|---|---:|---|
+| `mb_label`, `mb_artist`, `mb_release_group` y `mb_release` | 6 + 66 + 74 + 746 s | medido el 2026-12-03 |
+| `discogs_release` | 1.503 s | medido el 2026-12-03 |
+| `discogs_artist` y `discogs_master` | unos 215 s | deducido de las marcas de tiempo de sus logs de la fase 1 |
+| `extract_wikidata` | unos 3.600 s | estimación (alrededor de una hora) |
+| `local_library`, fusión y publicación | 44 + 1.004 + 416 s | medido el 2026-12-04 |
+| **Total estimado** | **unas 2 h 10 min** | sin descargas, ensayo ni evaluación |
+
+### Cobertura
+
+| Faceta | Artistas (`2026-12-03-5`) | Fase 1 (`2026-12-03-4`) |
+|---|---:|---:|
+| país | 1.521.395 | 1.517.945 |
+| época | 1.042.513 | 1.084.732 |
+| sellos | 1.022.028 | 52.635 |
+| género | 931.731 | 754.849 |
+| ciudad | 438.936 | 440.110 |
+| idioma | 148.401 | 148.401 |
+| época pico | 112.036 | 117.010 |
+| rasgos sonoros | 34.666 | 34.667 |
+| mood | 2.862 | 2.863 |
+| ritmo | 1.126 | 1.127 |
+| similares Bliss | 1.125 | 1.126 |
+| escena | 807 | 5.375 |
+
+De los álbumes, 1.512.722 tienen géneros y 2.608.130 sellos; de los tracks, 64.770 tienen
+géneros. La escena sale solo de tags y P135 con los nombres que la taxonomía ya
+reconocía; ninguna definición del diccionario está revisada.
+
+La biblioteca ocupa 1.140 entradas: 1.128 con género, 1.126 con audio local, 1.087 con
+sellos y 15 con escena. Sin género quedan 12. De los artistas sin MBID, 36 se unieron por
+nombre a su ficha de MusicBrainz (marcados `name_match`) y 25 tienen identificador
+`local:<id>`.
+
+### Problemas observados y estado en disco
+
 - La fusión usa 8 hilos de DuckDB, un límite de memoria de 2 GB y construye cada lista
   por particiones de artistas. Con 2 GB y los 22 hilos de la máquina, la agregación de
   sellos llegó a 4,4 GB de memoria residente o se quedó sin memoria.
 - Mood y rasgos exigen el 5 % de los votos de tags; es estricto y está sin calibrar.
 - Las uniones por nombre pueden equivocarse de homónimo y están sin verificar.
-- Un artista repetido en la biblioteca con dos grafías (`Oh Sees` y `Osees`) queda en
-  dos entradas; la búsqueda devuelve la de MusicBrainz.
-- En el catálogo publicado, los códigos de país históricos (`SU`, `YU`…) salen `null` y
-  unos 1.100 artistas muestran un país como ciudad. El código ya lo corrige y `mb_artist`
-  ya está reextraído en `phase2b`; falta reconstruir.
-- En `data/processed/catalog/` hay cuatro versiones de la fase 1, de unos 2,2 GB cada
-  una. Si la próxima publicación es una nueva `2026-12-03` con el `--keep-previous` por
-  defecto, borrará las dos más antiguas.
-- El tamaño de una versión con álbumes y tracks no se ha medido. **Estimación**: unos
-  7 GB por versión (el JSON de los álbumes mide 3,33 GB; a eso se suman artistas, el
-  resto de columnas, índices y tracks), y por defecto se conservan al menos tres.
+- Un artista repetido en la biblioteca con dos grafías queda en dos entradas.
+- En `data/processed/catalog/` quedan tres versiones: `2026-12-03-3` y `-4` (fase 1,
+  2,21 GB cada una) y `2026-12-03-5` (8,45 GB), a la que apunta `catalog.sqlite`. La
+  publicación del 2026-12-04 borró `2026-12-03` y `2026-12-03-2`. Con el
+  `--keep-previous` por defecto, la siguiente publicación de `2026-12-03` borraría `-3`.
+- `data/processed/rehearsal` (unos 8 GB, el ensayo) sigue en disco; borrarlo necesita
+  permiso del usuario.
+- Quedaban 181 GB libres (`df --si`) el 2026-12-04 tras la construcción. Cada versión
+  nueva ocupa unos 8,45 GB y se conservan al menos tres.
 
 ## Otros procesos y datos
 
@@ -663,8 +726,9 @@ Problemas observados en los datos reales:
 0. Control de versiones y pruebas. Hecha.
 1. Escritura en bloque, cruce correcto con Discogs, catálogo y API de artistas y tags.
    Hecha y publicada; la precisión sigue sin medir.
-2. Releases, sellos, escenas, álbumes y tracks. Implementada; faltan la construcción
-   real, su aceptación y la revisión del diccionario de escenas.
+2. Releases, sellos, escenas, álbumes y tracks. Construida y publicada el 2026-12-04;
+   faltan demostrar la reconstrucción completa en menos de 12 h y revisar el diccionario
+   de escenas, y la precisión sigue sin medir.
    - 2b. Integración con Crate y actualización automática. Propuesta pendiente de
      aprobación (sección 15 del diseño).
 3. Taxonomía de tags con un modelo frontera.

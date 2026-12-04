@@ -1,8 +1,9 @@
 # Diseño: catálogo musical precalculado
 
 Fecha: 2026-12-03. Estado: aprobado el 2026-12-03. Fases 0 y 1 construidas y publicadas
-([plan](../plans/2026-12-03-catalog-phases-0-1.md)); fase 2 aprobada ese día e
-implementada, sin construir con los datos reales
+([plan](../plans/2026-12-03-catalog-phases-0-1.md)); fase 2 aprobada ese día y
+construida y publicada el 2026-12-04 (`2026-12-03-5`), con el objetivo de reconstrucción
+sin demostrar de principio a fin
 ([plan](../plans/2026-12-03-catalog-phase-2.md), sección 14); fase 2b propuesta, sin
 aprobar (sección 15). El estado detallado está en el `README.md` del repositorio.
 
@@ -25,10 +26,10 @@ catálogo.
 
 ### Criterios de éxito
 
-Objetivos fijados antes de implementar. La fase 1 midió los cuatro primeros (artistas,
-resolución, latencia y fuentes) y la memoria, y los cumplió; ver «Resultados» en el
-`README.md`. El tiempo de reconstrucción con la fase 2 y la latencia de álbumes y tracks
-sobre datos reales están sin medir.
+Objetivos fijados antes de implementar. La construcción de la fase 2 (2026-12-04) cumple
+artistas, resolución, fuentes, memoria y la latencia, también la de álbumes y tracks; ver
+«Resultados» en el `README.md`. El tiempo de reconstrucción no está demostrado de
+principio a fin: solo se ha estimado por etapas (unas 2 h 10 min).
 
 | Criterio | Objetivo |
 |---|---|
@@ -351,20 +352,24 @@ guardaba recordings ni pistas, `extract_mb_releases` leyó el volcado de nuevo.
   tipado a 609–723 MB/s, frente a 88–93 MB/s con `json`. Se sigue en Python con
   `msgspec`. Reconsiderar Rust para Wikidata, para las releases de Discogs o si la
   reconstrucción no cumple su objetivo.
-- **Disco:** el catálogo de la fase 1 ocupa 2,21 GB por versión. Con álbumes y tracks no
-  está medido; se estima en unos 7 GB (el JSON de los álbumes mide 3,33 GB), y por
-  defecto al publicar se conservan al menos tres.
+- **Disco:** con álbumes y tracks una versión ocupa 8,45 GB (2026-12-04; las de la fase 1,
+  2,21 GB), y por defecto al publicar se conservan al menos tres.
 - **Popularidad:** sin ella, el desempate de homónimos es aproximado.
 - **Tiempo de reconstrucción:** extraer las fuentes nuevas o ampliadas de la fase 2
-  costó 39,6 min el 2026-12-03. La reconstrucción completa con la fase 2 no se ha medido.
+  costó 39,6 min el 2026-12-03; el 2026-12-04, la fusión 1.004 s y la publicación 416 s.
+  La reconstrucción completa no se ha ejecutado de principio a fin: la estimación por
+  etapas (`README.md`) ronda las 2 h 10 min.
 
 ## 14. Detalle de la fase 2
 
 Aprobada el 2026-12-03 junto con su plan,
 [`../plans/2026-12-03-catalog-phase-2.md`](../plans/2026-12-03-catalog-phase-2.md); las
 escenas se añadieron como tarea ese día. El código está implementado y probado con datos
-sintéticos; algunos pasos se han medido sueltos sobre las fuentes reales (`README.md`).
-La construcción completa, la publicación y la aceptación están pendientes.
+sintéticos, y el 2026-12-04 se construyó con los datos reales y se publicó
+(`2026-12-03-5`: 3.054.869 artistas, 4.368.882 álbumes y 136.662 tracks, 8,45 GB). En la
+aceptación, `labels` sale de lanzamientos y la memoria y la latencia cumplen; la
+reconstrucción en menos de 12 h solo está estimada. La precisión sigue sin medir y
+ninguna escena del borrador está revisada.
 
 - **Sellos:** lanzamientos oficiales de MusicBrainz y releases de Discogs no marcados
   `Unofficial Release`, por `release-group` o master distinto, unidos por el enlace de
@@ -438,16 +443,17 @@ repositorio.
 - Los trabajos periódicos se declaran en `app/crate/scheduler.py`. La exploración no
   encontró un evento de «artista añadido» en el que apoyarse.
 
-Medido sobre la copia local de la biblioteca y el catálogo del 2026-12-03:
+Medido sobre la copia local de la biblioteca, con el catálogo de la fase 1 (2026-12-03)
+y con el de la fase 2 (`2026-12-03-5`, 2026-12-04):
 
-| Artistas locales (1.140) con | Cuántos |
-|---|---|
-| géneros | 1.128 (1.080 con confianza alta o media) |
-| época | 1.101 |
-| país | 1.077 |
-| ciudad | 836 |
-| sellos | 526, todos de confianza baja |
-| escena | 27 |
+| Artistas locales (1.140) con | Fase 1 | Fase 2 |
+|---|---|---|
+| géneros | 1.128 (1.080 con confianza alta o media) | 1.128 (1.080) |
+| época | 1.101 | 1.101 |
+| país | 1.077 | 1.077 |
+| ciudad | 836 | 836 |
+| sellos | 526, todos de confianza baja | 1.087, ninguno de confianza baja |
+| escena | 27 | 15 |
 
 De 11.806 álbumes, 10.306 tienen `release-group` MBID, 10.294 de ellos están en el
 volcado y 8.403 tienen algún tag con votos positivos. Es el máximo de álbumes con
@@ -472,21 +478,21 @@ género antes de aplicar la taxonomía.
 | Catálogo servido | SQLite de solo lectura con FTS5 | consultas de la API |
 | Datos aplicados a la biblioteca | Postgres de Crate | interfaz, radio, mezclas y listas |
 
-Se usa SQLite porque en servicio nadie escribe: es un fichero (2,21 GB el publicado, sin
-álbumes ni tracks; con ellos se estima en unos 7 GB, sin medir), no añade otro servidor
-de base de datos y se publica o se revierte cambiando un enlace. La búsqueda por nombre
-no tolera erratas. La API no tiene autenticación. El p95 de las consultas de artistas
-medido en la estación de trabajo está entre 1,3 y 1,8 ms; en el servidor no se ha
-medido.
+Se usa SQLite porque en servicio nadie escribe: es un fichero (8,45 GB el publicado el
+2026-12-04, con álbumes y tracks), no añade otro servidor de base de datos y se publica o
+se revierte cambiando un enlace. La búsqueda por nombre no tolera erratas. La API no
+tiene autenticación. El p95 de las consultas de artistas por MBID, nombre o búsqueda
+parcial, medido en la estación de trabajo sobre el ensayo del 2026-12-04, está entre 1,9
+y 4,5 ms; en el servidor no se ha medido.
 
 | Ruta | Estado |
 |---|---|
 | `GET /v1/artists/{id}` | existe |
 | `GET /v1/artists?q=` | existe |
-| `GET /v1/albums/{rg_mbid}` | implementada (fase 2); el catálogo publicado no tiene álbumes |
-| `GET /v1/albums?artist=&q=` | implementada (fase 2); igual |
-| `GET /v1/artists/{id}/albums` | implementada (fase 2); igual |
-| `GET /v1/tracks/{recording_mbid o entity_id}` | implementada (fase 2); el catálogo publicado no tiene tracks |
+| `GET /v1/albums/{rg_mbid}` | existe (fase 2) |
+| `GET /v1/albums?artist=&q=` | existe (fase 2) |
+| `GET /v1/artists/{id}/albums` | existe (fase 2) |
+| `GET /v1/tracks/{recording_mbid o entity_id}` | existe (fase 2) |
 | `POST /v1/artists/batch` | fase 2b: hasta 200 artistas con ID y nombre; indica si el nombre coincide con el nombre o un alias |
 | `POST /v1/albums/batch` | fase 2b: hasta 200 álbumes con ID, título y artista; indica si coinciden |
 
@@ -531,7 +537,7 @@ cuatro están cubiertas, no se llama. Los valores de confianza baja se muestran 
 y no cubren la dimensión. Todo sale en el mismo diálogo de revisión con su origen
 (fuentes o modelo) y nada se guarda sin aprobación. Sin catálogo, funciona como hoy.
 
-Con escena en 27 de 1.140 artistas, casi todos seguirán llamando al LLM. La ganancia
+Con escena en 15 de 1.140 artistas, casi todos seguirán llamando al LLM. La ganancia
 inicial es que origen y época llegan con fuente, no hacer menos llamadas. Lo que el
 catálogo no cubra alimenta la decisión de la fase 6.
 

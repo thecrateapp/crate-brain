@@ -246,8 +246,9 @@ def build(canonical: Path, out_dir: Path, min_artists: int, controls: list[Contr
     """Publish ``canonical`` as the current catalog.
 
     A candidate with fewer than ``min_artists`` artists or ``min_albums`` albums is
-    neither published nor followed by any deletion. Once it is published, only the ``keep_previous`` newest earlier versions stay,
-    plus the one that was being served if it is not among them.
+    neither published nor followed by any deletion. Once it is published, only the
+    ``keep_previous`` newest earlier versions stay, plus the one that was being served
+    if it is not among them.
     """
     if keep_previous < 0:
         raise ValueError(f"keep_previous must not be negative: {keep_previous}")

@@ -1,43 +1,43 @@
-{"mbid": "c42e60f4-4520-4954-b6e4-82bbdf532c11", "name": "JPEGMAFIA", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "9f41b731-60a8-4811-a4a3-bdd61ef668af", "name": "Pharmakon", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "dc3dbfc1-f1f1-49c6-9d7c-425fabf3ae12", "name": "Apparat", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "4d86ad4e-28d8-4e9f-8cf4-735c57060fdc", "name": "Squarepusher", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "6b4e962d-3dbc-4bda-82f0-25d35786f076", "name": "Ecca Vandal", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "6b9b48d9-e409-41a2-b007-e58521e17fc5", "name": "Shackleton", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "6cb79cb2-9087-44d4-828b-5c6fdff2c957", "name": "Gary Numan", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "817e532f-2f0f-4559-943a-027ab083e120", "name": "Scotch Rolex", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "bac328b1-c5d6-4e54-b22f-f9dec6edcac9", "name": "Uboa", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "7012ca73-e864-43d2-9879-8cbd0ffae5ba", "name": "Hugh Nicholson", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "82315599-2215-4c3e-a36f-87be58d06ec0", "name": "J Mascis", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "c995a379-60b9-404b-bd97-a7e2de0751d3", "name": "Rob Zombie", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "56abaa47-0101-463b-b37e-e961136fec39", "name": "Venetian Snares", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "a9564e02-c5f6-4f6e-a009-d4f459a9e3fe", "name": "Peverelist", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "f16b6af9-86fb-4f9a-bd7f-a05b8eb25155", "name": "Rufige Kru", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "99524243-dc2e-4bf3-82c0-72395391d21f", "name": "Scott Walker", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "75167b8b-44e4-407b-9d35-effe87b223cf", "name": "Neil Young", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "f77f6e08-504d-4d21-be95-89862bc389e8", "name": "Loke Rahbek", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "847c25b1-cd81-4f6c-87f8-cec822686f32", "name": "N8NOFACE", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "3dd65492-5829-4733-ab6a-d099c822eb51", "name": "Norma Jean", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "ecee7c03-528b-43b4-9b05-5c27199f79d9", "name": "Lowfish", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "3bcff06f-675a-451f-9075-99e8657047e8", "name": "Four Tet", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "7f9a3245-df19-4681-8314-4a4c1281dc74", "name": "Tony Sheridan", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "f226bcd7-114e-418f-8fa5-e24a47a89cf5", "name": "Ceephax Acid Crew", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
 {"mbid": "85faf30e-fb8a-4b0f-8194-95e17a8b978e", "name": "Masonna", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "06fc1189-d7cd-4344-b09a-51cd82cfefe5", "name": "Muslimgauze", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "2aadb587-524c-4b07-b712-0f700526730e", "name": "Anthony Rother", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "675ec992-a8e4-41f8-b28b-1aad0c8a9ad1", "name": "Jets to Brazil", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "db9cbc9e-65b6-4221-a847-75981feb1c6b", "name": "Unsane", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "677e31f1-4035-463c-8ca4-41175440c919", "name": "Ethel Cain", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "16dabc02-90ab-4edf-a6aa-23c3bed096ba", "name": "truck violence", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "f131d1a9-9147-4101-8aa7-6c3f8e033fbf", "name": "Lion’s Law", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "508c8f0f-01c9-4de3-b0da-688b1f0b92b2", "name": "Puce Mary", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "f7afac11-a990-4214-84bc-2415dab4b59f", "name": "Kollaps", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "5e90193b-5183-406b-9f3a-b66bb66daccb", "name": "Zeal & Ardor", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "3d682644-14ed-4844-b897-a91d8401ef02", "name": "State Faults", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "736680eb-da66-4859-bc3a-9e340c570625", "name": "Malevolence", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "33ca29d4-5987-4fa9-8e96-31e6bccd8dc0", "name": "JK Flesh", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "local:12991", "name": "OR", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "d065eef7-3541-4d76-b54b-6ba15cba1554", "name": "Fomies", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "e6ed56ae-c477-48fa-a53b-63f6cbc4a3c3", "name": "Kylesa", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "a9416fb3-4d28-4575-abae-f0d160be83ed", "name": "Neurosis", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "798fb794-e5a4-4d4e-b4e7-e946c2af5775", "name": "Yacøpsæ", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "4a4ee089-93b1-4470-af9a-6ff575d32704", "name": "The Prodigy", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "a59d1fe3-ecd5-4e08-9303-ca8530d19f40", "name": "Exxûl", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "aaba3a0d-d8fb-4975-856c-7fa26a118ef1", "name": "Dut", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "85b374ce-935c-4a56-b40f-107ec8d72b43", "name": "Senser", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "9f41b731-60a8-4811-a4a3-bdd61ef668af", "name": "Pharmakon", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "c5393047-0c44-48eb-b5a8-070759f04371", "name": "Goldie", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "79dc561a-5e4f-459d-804a-13b7fc0e303b", "name": "Matt Uelmen", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "547dcb59-ea49-40e8-89cb-6722741e65f9", "name": "Smoke DZA", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "96d84644-dea7-4429-ba47-bb8b15431bcb", "name": "Elio Toffana", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "fefc8328-4ec3-4616-9303-862e8d4de4c4", "name": "Oscar Mulero", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "d71ba53b-23b0-4870-a429-cce6f345763b", "name": "Alec Empire", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "7012ca73-e864-43d2-9879-8cbd0ffae5ba", "name": "Hugh Nicholson", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "26ac4f78-c858-4700-a001-3ac140738247", "name": "Kevin Richard Martin", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "42a636a0-dbe4-4d0c-abe2-1590fad9531b", "name": "Tom Morello", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "58e5332d-383e-414c-9917-776d7b1493a2", "name": "Tiga", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "bcac38c7-3cde-4248-a9cf-f1a05562be4c", "name": "Erick Hervé", "stratum": "person", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "17d3a219-183f-43e4-bcd4-343a6a98cd83", "name": "Architectural", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "48346ead-4802-41ec-84e6-c2cf191b5ab2", "name": "Spectral Wound", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "0255b7f5-8f9d-4b8d-bfa9-6d3e88385b3f", "name": "Tragedy", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "8dd09378-76ba-40d2-abc2-ec52a0f34c32", "name": "Viva Belgrado", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "3e826fec-6d97-4602-a05b-643edd159ad5", "name": "Pony Bravo", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "3285dc48-9505-469d-ad8a-bdf2d3dba632", "name": "Swans", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "8de1f5b6-d532-4102-86fc-882d7c343124", "name": "Untamed Youth", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "a7d9c5f6-751d-4ea5-bf6d-39f1751d44a1", "name": "Nails", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "f59163ba-1a7a-4349-b0fd-fb9582ebe333", "name": "Extremoduro", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "6fb1e6e6-07ab-434d-8e4c-5b8df0f92cac", "name": "Jejune", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "34b28cd0-350e-40a5-94e3-5bc46610008d", "name": "Blockheads", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "04ef7efd-f54e-49b2-a367-bc4ed6c172f0", "name": "Modestep", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "c0ed4f64-d8c3-48d1-868a-f041953fb92c", "name": "Tenue", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "85e597a1-0ada-428b-a5a0-f72050c18a44", "name": "Haywire 617", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "25b42db3-2be3-47c3-93f5-eeac9695e010", "name": "Inter Arma", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "d31accf3-eda0-4383-b8ef-be0704e61b92", "name": "Camp Blu", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "85d53d76-8191-42b8-8512-88267cffa694", "name": "Prison Affair", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "bd0f9f45-22c2-4566-b2cc-3c255ceb6e76", "name": "DITZ", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "local:12588", "name": "The Contortionist", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "local:378", "name": "John Murphy", "stratum": "local", "expected": {"country": null, "genres": []}, "verified": false}
 {"mbid": "f91e3a88-24ee-4563-8963-fab73d2765ed", "name": "Franz Schubert", "stratum": "homonym", "expected": {"country": null, "genres": []}, "verified": false}
 {"mbid": "3cd3882c-00f8-4362-a0c2-ad89ed248533", "name": "Robert Schumann", "stratum": "homonym", "expected": {"country": null, "genres": []}, "verified": false}
 {"mbid": "38712b4c-0fd4-4c65-8c7a-45676fecc973", "name": "London Symphony Orchestra", "stratum": "homonym", "expected": {"country": null, "genres": []}, "verified": false}
@@ -51,13 +51,13 @@
 {"mbid": "fa37018e-3557-4cb7-973f-555003c30174", "name": "London Philharmonic Orchestra", "stratum": "homonym", "expected": {"country": null, "genres": []}, "verified": false}
 {"mbid": "b5179744-f217-4455-9d8b-17b8d4fdeb93", "name": "Buckethead", "stratum": "homonym", "expected": {"country": null, "genres": []}, "verified": false}
 {"mbid": "10a7f4c7-71dc-4939-ad63-710dd4d8e989", "name": "Sloth", "stratum": "homonym", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "75167b8b-44e4-407b-9d35-effe87b223cf", "name": "Neil Young", "stratum": "homonym", "expected": {"country": null, "genres": []}, "verified": false}
 {"mbid": "2841d983-f8c3-432a-af02-7407a84580a8", "name": "Merzbow", "stratum": "homonym", "expected": {"country": null, "genres": []}, "verified": false}
 {"mbid": "83d91898-7763-47d7-b03b-b92132375c47", "name": "Pink Floyd", "stratum": "homonym", "expected": {"country": null, "genres": []}, "verified": false}
 {"mbid": "070d193a-845c-479f-980e-bef15710653e", "name": "Prince", "stratum": "homonym", "expected": {"country": null, "genres": []}, "verified": false}
 {"mbid": "1f27d918-b658-4918-aa18-80897433e14b", "name": "Peter Alexander", "stratum": "homonym", "expected": {"country": null, "genres": []}, "verified": false}
 {"mbid": "2c05faf7-5cc8-4476-9daa-d177ad75cd34", "name": "Jim Reeves", "stratum": "homonym", "expected": {"country": null, "genres": []}, "verified": false}
 {"mbid": "c7356af9-9ea6-4a78-a55b-c73775716312", "name": "Charlie Parker", "stratum": "homonym", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "2ce02909-598b-44ef-a456-151ba0a3bd70", "name": "Ray Charles", "stratum": "homonym", "expected": {"country": null, "genres": []}, "verified": false}
 {"mbid": "1f9df192-a621-4f54-8850-2c5373b7eac9", "name": "Ludwig van Beethoven", "stratum": "popular", "expected": {"country": null, "genres": []}, "verified": false}
 {"mbid": "24f1766e-9635-4d58-a4d4-9413f9f98a4c", "name": "Johann Sebastian Bach", "stratum": "popular", "expected": {"country": null, "genres": []}, "verified": false}
 {"mbid": "b972f589-fb0e-474e-b64a-803b0364fa75", "name": "Wolfgang Amadeus Mozart", "stratum": "popular", "expected": {"country": null, "genres": []}, "verified": false}
@@ -78,23 +78,23 @@
 {"mbid": "8d610e51-64b4-4654-b8df-064b0fb7a9d9", "name": "Gustav Mahler", "stratum": "popular", "expected": {"country": null, "genres": []}, "verified": false}
 {"mbid": "6fdd3b3e-1ea6-4da9-8d6f-8f8de01c133a", "name": "Maurice Ravel", "stratum": "popular", "expected": {"country": null, "genres": []}, "verified": false}
 {"mbid": "0e85eb79-1c05-44ba-827c-7b259a3d941a", "name": "Felix Mendelssohn", "stratum": "popular", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "68ecc183-3569-44c7-80db-f98fd643cc54", "name": "Aura Level Fountain", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "6b0dd6d3-66aa-48b9-961c-5237a96a515e", "name": "Wartorn", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "4770b5ce-39f5-4526-aa18-9b40d1af523e", "name": "Malpractice Insurance", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "04047129-3f23-4d57-89ce-e6cf27cf6574", "name": "Dany L.", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "01174689-4415-4eff-aebe-c2e38fa1c909", "name": "Benjamin Louis Brody", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "1aead15b-b98a-4fd8-bd30-0ceda919324d", "name": "Stradella Chill Out Music Group", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "baf12b9b-83de-44ff-a1a6-cfde964d68e8", "name": "林依晨", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "05c5f9f6-0d3f-4424-a688-7d3d1e18141f", "name": "Sang Foutre", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "850a7381-6f61-486a-8b05-7b8e350a0138", "name": "Hugues Cuénod", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "2aa5e98e-06f7-42cd-a697-b362d648b1d5", "name": "Pleasure Zone", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "f4ddfb1c-01cd-4794-b9f2-12734859338f", "name": "HYPHA", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "a6455fbb-1224-4016-90ab-65b5bb4fc4d7", "name": "Peter‐Weisheit‐Band", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "4037a366-8af0-490d-9868-971fdeddca32", "name": "Gunnar Underground", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "0a75fa6d-5733-46bd-ac49-bece497b9728", "name": "The Deviant", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "1accd14a-c255-42b1-9224-f0c6023694b1", "name": "Beverly Buff", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "dad76c98-7ea8-4f90-95fc-6e4d8d9eac07", "name": "Eudemonia", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "3b32cb1e-eb3a-423c-896c-6bd95be5d9db", "name": "Our Mother’s Martyr", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "182577d2-1fa0-40ff-8765-5e3e8eb88ed1", "name": "EAT", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "97a6bcab-1cc6-45aa-8636-645200a10bf4", "name": "Joe Buhdha", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
-{"mbid": "7ddbb164-f397-4e8b-b54c-ee3d6fdb7923", "name": "Steve Dansiger", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "15e9c11e-43cf-42c7-ae6a-51475766ca98", "name": "Emergency", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "7f6089aa-3099-4897-b9d7-2fa62b083626", "name": "Pagany", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "96b13027-2396-4db0-8f07-b8aacc49dbe3", "name": "Jovan Karcic", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "7a689945-94cb-42dd-a40e-697413df7e87", "name": "Dian Sorel", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "d4bd5431-2966-4f2a-a8a1-b1386b117836", "name": "Keizhun", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "ee70b0a1-77b2-4833-add6-6edfe6efda54", "name": "Ralf Wadephul", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "0b51662b-f534-4c10-bcb5-83681e3ec162", "name": "Viorel Tajkuna", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "0222a5f5-8536-44b3-8ec1-6b016380e3d7", "name": "Gretel Dowdeswell", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "7450ee6f-201f-4880-995a-aea61b54b8ef", "name": "Town Bizness", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "bead2238-5315-4d13-a2e8-7094659b1f8b", "name": "Reznor", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "8be13844-b657-4bc4-a70f-a25b96473ff0", "name": "Jeff Snyder", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "56eea526-9e35-4374-be79-4d8469366ee6", "name": "Amy", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "9f2215bf-4fef-4de3-9907-bb442b61d3dc", "name": "Them Pulp Criminals", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "345dc1d8-ee57-40b6-b404-dca2dadd740f", "name": "Eviscerated Entrails", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "89a6f797-ed04-4bb8-b6b5-fd5b2c925ec0", "name": "Off Ryine", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "32884087-2fc0-4d0c-8cec-9a1e94246a21", "name": "Shelly Brien", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "8b4f314e-855b-4898-8c17-79f32c94636c", "name": "Loose Heart", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "cac7fe67-38b5-47b1-9208-b5bf7cae8d85", "name": "Ages of Darkness", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "f05f2f29-9e07-4640-85bd-5e63b1f0fe04", "name": "Redbull", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}
+{"mbid": "f28de551-2dcb-4e4b-b3d5-1e20e9f6c9b2", "name": "Dave 'n' Lee", "stratum": "long_tail", "expected": {"country": null, "genres": []}, "verified": false}

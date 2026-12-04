@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Estado (2026-12-03):** aprobado ese día, con la tarea 12 (escenas) añadida por el usuario. Están hechas las tareas 1 a 10 y la 12; la 11 (construcción real y aceptación) está pendiente. Durante la ejecución se enmendaron reglas (entre ellas, las de la tarea 12: solo los grupos reciben escenas por regla y su debut no puede ser posterior al último año; los empates entre ediciones de la tarea 7; `facets_json` en los tracks de la tarea 8). Donde este plan difiera, mandan la sección 14 del diseño y el código.
+**Estado (2026-12-04):** aprobado el 2026-12-03, con la tarea 12 (escenas) añadida por el usuario. Están hechas las tareas 1 a 10 y la 12; la 11 (construcción real y aceptación) se ejecutó el 2026-12-04, con las salvedades anotadas en ella. Durante la ejecución se enmendaron reglas (entre ellas, las de la tarea 12: solo los grupos reciben escenas por regla y su debut no puede ser posterior al último año; los empates entre ediciones de la tarea 7; `facets_json` en los tracks de la tarea 8). Donde este plan difiera, mandan la sección 14 del diseño y el código.
 
 **Goal:** sellos y épocas calculados desde lanzamientos reales, y perfiles de álbum y de track en el catálogo y la API.
 
@@ -372,8 +372,16 @@ def test_catalog_without_releases_still_publishes(canonical_without_releases, ou
 
 ### Task 11: Construcción real y aceptación
 
-- [ ] **Step 1:** exigir 60 GB libres; reexportar `local_library` en `data/processed/snapshots/phase2b/2026-12-03` y construir desde él el canónico (el snapshot de la tarea 5, `phase2/…`, ya no se funde).
-- [ ] **Step 2:** ensayar el catálogo con `--out-dir` en un directorio nuevo y vacío (publica allí y no borra nada fuera de él) y evaluarlo con la API y un `--miss-log` aparte (procedimiento en el `README.md`). Si vale, publicar **una sola vez** en `data/processed/catalog/`: repetir la construcción cuenta como una versión nueva y vuelve a podar.
+- [x] **Step 1:** exigir 60 GB libres; reexportar `local_library` en `data/processed/snapshots/phase2b/2026-12-03` y construir desde él el canónico (el snapshot de la tarea 5, `phase2/…`, ya no se funde).
+- [x] **Step 2:** ensayar el catálogo con `--out-dir` en un directorio nuevo y vacío (publica allí y no borra nada fuera de él) y evaluarlo con la API y un `--miss-log` aparte (procedimiento en el `README.md`). Si vale, publicar **una sola vez** en `data/processed/catalog/`: repetir la construcción cuenta como una versión nueva y vuelve a podar.
 - [ ] **Step 3:** evaluar con la API, de nuevo con un `--miss-log` aparte, e informar de cada objetivo como cumplido o no: sellos procedentes de lanzamientos, memoria menor de 4 GB, reconstrucción menor de 12 h y p95 menor de 50 ms.
-- [ ] **Step 4:** informar, sin objetivo fijado, de artistas con escena (hoy 5.375, de ellos unos 800 por tags) con las definiciones revisadas y, aparte, lo que daría el borrador completo, artistas con sellos (hoy 52.635, desde Wikidata), álbumes, álbumes con género, grabaciones locales resueltas, tamaño del catálogo y `peak_era` de The Rolling Stones (hoy `1990s`).
+- [x] **Step 4:** informar, sin objetivo fijado, de artistas con escena (hoy 5.375, de ellos unos 800 por tags) con las definiciones revisadas y, aparte, lo que daría el borrador completo, artistas con sellos (hoy 52.635, desde Wikidata), álbumes, álbumes con género, grabaciones locales resueltas, tamaño del catálogo y `peak_era` de The Rolling Stones (hoy `1990s`).
 - [ ] **Step 5:** regenerar el borrador de referencia solo si no tiene filas verificadas; commit de resultados. Revisión independiente de la rama.
+
+**Resultado (2026-12-04):**
+
+- Step 1: `local_library` extraído (136.682 registros, 0 errores, 44 s, 704 MB) y canónico construido en `phase2b/2026-12-03` (1.004 s, 2.677 MB; sin fuentes ausentes).
+- Step 2: ensayo en `data/processed/rehearsal` (403 s, 8,45 GB; el directorio sigue en disco) y una sola publicación: `2026-12-03-5` (416 s, 669 MB). Borró `2026-12-03` y `2026-12-03-2`.
+- Step 3 (sin marcar): la evaluación con la API se hizo sobre el ensayo; del publicado se comprobaron la versión y los recuentos, sin volver a evaluarlo. Sellos desde lanzamientos: cumplido. Memoria menor de 4 GB: cumplido. p95 menor de 50 ms por identificador o nombre: cumplido. Reconstrucción menor de 12 h: **no demostrado**, solo estimada por etapas.
+- Step 4: artistas con escena 807 (ninguna definición revisada); el borrador completo daría 2.192 coincidencias de grupo sumadas por definición, 65 de la biblioteca; artistas con sellos 1.022.028; álbumes 4.368.882, 1.512.722 con género; grabaciones locales resueltas 47.802 de 47.802; catálogo 8,45 GB; época pico de The Rolling Stones `1960s`.
+- Step 5 (sin marcar): referencia regenerada (100 candidatos sin verificar; no había filas verificadas) y resultados en commit. La revisión final de la rama se hizo antes de esta tarea; queda revisar los commits posteriores.
