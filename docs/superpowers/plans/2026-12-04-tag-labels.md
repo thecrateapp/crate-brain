@@ -26,19 +26,21 @@
 
 | # | Decisión | Motivo | Alternativa |
 |---|---|---|---|
-| L1 | «Los sellos de la biblioteca» incluye los de las **ediciones** de sus álbumes, no solo los de la faceta del artista | la faceta se queda en 5 y deja fuera sellos como el original de un disco | solo la faceta: 2.489 nombres menos |
-| L2 | Una lista revisada de 122 palabras corrientes (tarea 1) solo nombra un sello seguida de `records`, `recordings`, `record`, `discos` o `label` | sin ella un tag `indie` daría `Indie Recordings`, y `pink floyd`, un sello homónimo | aplicar solo la regla del tag entero |
-| L3 | Además de géneros, moods y gentilicios son corrientes los rasgos, regiones, siglas, términos que no son género y `hardcore`; las escenas no | `motown` tiene que dar escena y sello | solo géneros, moods y gentilicios |
-| L4 | `white label`, `no label`, `independent`, `unknown`, `official` y otros rellenos nunca son sello | son marcadores de falta de sello | devolverlos como cualquier otro |
-| L5 | Un sello sin género dentro se queda sus palabras: `american recordings` no da país | el tag nombra el sello, no un origen | dar sello y país |
-| L6 | `music` no sirve de marca: `happy music` sigue siendo solo un mood | «… music» es habitual en tags | tratarla como `records` |
+| L1 | **Cambia la regla que aprobaste.** Una palabra suelta solo nombra un sello sin marca si es el tag entero **y** está en una lista de sellos de una palabra; una frase, solo si es el tag entero | con la aprobada, el 5,37 % de las parejas artista–tag de Last.fm de la biblioteca afirmarían un sello (`favorite`, `amazing`, `best`); con esta, el 0,43 % | **A**, la aprobada: 5,37 % en Last.fm y 0,34 % en los géneros de la biblioteca; a cambio, cualquier sello de una palabra funciona suelto y una frase se reconoce dentro de un tag largo. **C**, sin lista: 0,39 % y 0,19 %, pero `island`, `motown` y `soñua` sueltos no dan sello |
+| L2 | Lista propuesta de sellos de una palabra: `4ad`, `dischord`, `epitaph`, `factory`, `island`, `motown`, `soñua`, `virgin`, `warp` | son los ejemplos de la conversación y de la auditoría | añade o quita los que quieras |
+| L3 | «Los sellos de la biblioteca» incluye los de las **ediciones** de sus álbumes, no solo los de la faceta del artista | la faceta se queda en 5 y deja fuera sellos como el original de un disco. Coste: 37 de unas 340 apariciones sin marca en Last.fm vienen solo de aquí | solo la faceta: 2.489 nombres menos |
+| L4 | Una lista propuesta de 15 frases corrientes (`a cappella`, `pink floyd`, `working class`…) solo nombra un sello con marca | son tags habituales en MusicBrainz y a la vez sellos | no tener lista |
+| L5 | Son corrientes también los géneros, moods, rasgos, gentilicios, regiones, siglas y términos que no son género; las escenas no | `motown` tiene que dar escena y sello | solo géneros, moods y gentilicios |
+| L6 | `white label`, `no label`, `independent`, `unknown`, `official` y otros rellenos nunca son sello | son marcadores de falta de sello | devolverlos como cualquier otro |
+| L7 | Un sello sin género dentro se queda sus palabras: `american recordings` no da país | el tag nombra el sello, no un origen | dar sello y país |
+| L8 | `music` no es una marca: `happy music` sigue siendo solo un mood | «… music» es habitual en tags | tratarla como `records` |
 
-Con estas reglas siguen siendo sello, aunque también se usan como tag: `warp`, `4ad`, `bbc`, `amiga`, `chillhop`, `motown`, `payner`, `hololive`, `にじさんじ`, `ninja tune`, `rough trade`, `too pure`, `ghost box` y `upset the rhythm`.
+Con la propuesta quedan frases de tags que se leen como sello cuando son el tag entero (`stand up`, `i feel good`, `at ease`). El ensayo de la tarea 4 las lista antes de publicar.
 
 ## Review Focus
 
 1. Catálogo publicado antes de este cambio, sin tabla `labels`: la normalización responde igual que hoy, con `labels: []` (tarea 4).
-2. Tag que es una palabra corriente y a la vez un sello (`indie`, `pink floyd`): no se afirma el sello (tarea 1).
+2. Tag de opinión o palabra corriente que a la vez es un sello (`perfect`, `indie`, `pink floyd`): no se afirma el sello (tarea 1).
 3. Género del vocabulario que coincide con un sello (`capriccio`): el género se mantiene y el sello solo aparece con marca (tarea 2).
 4. Grafías con tildes, `ñ`, `&` o puntuación (`soñua`, `A&M Records`): se reconocen escritas de cualquiera de las dos formas (tarea 1).
 5. Varios sellos o el mismo repetido en un tag: cada uno una vez, en el orden del tag (tareas 1 y 2).
@@ -53,7 +55,7 @@ Con estas reglas siguen siendo sello, aunque también se usan como tag: `warp`, 
 
 **Interfaces:**
 - Produces:
-  - `SUFFIXES: tuple[str, ...]`, `MARKERS: tuple[str, ...]`, `EXCLUDED: tuple[str, ...]`, `ORDINARY: tuple[str, ...]`, `CLAIMING: tuple[str, ...]`
+  - `SUFFIXES`, `MARKERS`, `EXCLUDED`, `BARE`, `ORDINARY`, `CLAIMING`: `tuple[str, ...]`
   - `@dataclass(frozen=True) class LabelMatch: start: int; size: int; names: tuple[str, ...]; takes_genre: bool`, con la propiedad `span -> range`
   - `class LabelIndex: __init__(self, labels: Iterable[tuple[str, int]], tokenize: Callable[[str], tuple[str, ...]], reserved: AbstractSet[tuple[str, ...]] = frozenset())` y `match(self, tokens: tuple[str, ...]) -> list[LabelMatch]`
 
@@ -62,19 +64,21 @@ El módulo no importa `taxonomy`: recibe `tokenize` para evitar el ciclo.
 **Reglas** (`labels` son pares `(nombre, artistas)`):
 
 - Clave: `tokenize(nombre)` quitando del final los `SUFFIXES` mientras quede más de un token. Se ignoran los nombres sin tokens y las claves de `EXCLUDED`.
-- Corriente: clave en `reserved` o en `ORDINARY`.
+- Una clave de varias palabras es corriente si está en `reserved` o en `ORDINARY`.
 - Formas que se registran para una clave:
 
-  | Forma | Corriente | No corriente, 1 token | No corriente, 2 o más |
+  | Forma | 1 token | varios, no corriente | varios, corriente |
   |---|---|---|---|
-  | la clave sola | no | solo si es el tag entero | en cualquier parte |
+  | la clave sola | solo si está en `BARE` y es el tag entero | solo si es el tag entero | no |
   | la clave + un `MARKERS` | en cualquier parte | en cualquier parte | en cualquier parte |
-  | el nombre completo, si difiere de la clave | solo si contiene un `MARKERS` | en cualquier parte | en cualquier parte |
+  | el nombre completo distinto de la clave, con un `MARKERS` dentro | en cualquier parte | en cualquier parte | en cualquier parte |
+  | el nombre completo distinto de la clave, sin marca (solo `music`) | no | solo si es el tag entero | no |
 
-- Una forma compartida por varias claves devuelve la unión de sus nombres, ordenada por `(-artistas, nombre)`. `takes_genre` es cierto si alguna de esas claves está en `CLAIMING`.
+- Para una clave de `CLAIMING`, la clave sola y todos sus nombres completos valen en cualquier parte.
+- Una forma compartida por varias claves devuelve la unión de sus nombres, ordenada por `(-artistas, nombre)`, y vale en cualquier parte si alguna de ellas lo permite. `takes_genre` es cierto si alguna está en `CLAIMING`.
 - `match` elige las formas más largas primero, sin solaparse, y devuelve los resultados ordenados por posición.
 
-**Constantes exactas:**
+**Constantes exactas** (escritas como claves ya normalizadas: `sonua` es `Soñua`):
 
 ```python
 SUFFIXES = ("records", "record", "recordings", "music", "discos")
@@ -83,27 +87,15 @@ MARKERS = ("records", "record", "recordings", "discos", "label")
 EXCLUDED = ("white label", "no label", "not on label", "self released", "independent",
             "independent artist", "unknown", "official", "records", "music", "artist", "dj",
             "mp3 com")
-# Reviewed on 2026-12-04: label keys that are also everyday tags (single words used as a
-# MusicBrainz artist tag 20 times or more, longer ones 5 times or more).
+# Single-word labels a tag may name on its own; any other needs a marker.
+BARE = ("4ad", "dischord", "epitaph", "factory", "island", "motown", "sonua", "virgin", "warp")
+# Longer label keys that are also everyday tags (2026-12-04 MusicBrainz tag audit).
 ORDINARY = (
-    "8bit", "ai", "alto", "and", "art", "awesome", "bedroom", "beats", "berlin", "black",
-    "bms", "boston", "california", "chaos", "christian", "classic", "copenhagen", "cosmic",
-    "cosmos", "criminal", "crossover", "dan", "death", "deep", "digital", "downbeat", "dream",
-    "eclectic", "electric", "engineer", "epic", "fantasy", "fiction", "forest", "fun", "game",
-    "garage", "god", "grind", "groove", "groovy", "hate", "horror", "idol", "india", "indie",
-    "insanity", "international", "italia", "jam", "japan", "life", "live", "lofi", "london",
-    "love", "magic", "major", "melbourne", "mellow", "melodic", "miami", "misanthropy",
-    "moody", "murder", "muse", "narrator", "nashville", "nature", "new", "nintendo",
-    "original", "pagan", "pony", "power", "quartet", "radio", "raw", "relax", "remix",
-    "retro", "ritual", "roots", "scandinavian", "society", "soundscape", "southern", "space",
-    "spiritual", "suicide", "symphonic", "trad", "trash", "tribute", "trio", "tropical",
-    "trumpet", "underground", "urban", "vegan", "vintage", "virginia", "voice", "war",
-    "world", "worldwide", "young",
     "20th century", "21st century", "a and r", "a cappella", "b boy", "black magic",
     "disc jockey", "guitar player", "long island", "massive attack", "new york hardcore",
     "pink floyd", "sesame street", "sound design", "working class",
 )
-# Reviewed labels whose name takes the genre inside it.
+# Labels whose name takes the genre inside it.
 CLAIMING = ("sub pop",)
 ```
 
@@ -114,16 +106,16 @@ from __future__ import annotations
 
 import pytest
 
-from src.merge.labels import EXCLUDED, ORDINARY, LabelIndex
+from src.merge.labels import BARE, EXCLUDED, ORDINARY, LabelIndex
 from src.merge.taxonomy import _tokens
 
 LABELS = (
     ("Sub Pop", 20), ("Sub Pop Records", 361), ("Island", 1102), ("Island Records", 633),
     ("Island House Recordings", 25), ("Ninja Tune", 273), ("Dischord Records", 116),
-    ("Indie Recordings", 300), ("American Recordings", 166), ("Happy Music", 256),
-    ("Acoustic Music Records", 293), ("Universal Music", 900), ("Pink Floyd Records", 30),
-    ("White Label", 56), ("No Label Records", 71), ("Soñua", 9), ("A&M Records", 900),
-    ("---", 40),
+    ("Indie Recordings", 300), ("Perfect", 191), ("American Recordings", 166),
+    ("Happy Music", 256), ("Acoustic Music Records", 293), ("Universal Music", 900),
+    ("Pink Floyd Records", 30), ("White Label", 56), ("No Label Records", 71), ("Soñua", 9),
+    ("A&M Records", 900), ("---", 40),
 )
 INDEX = LabelIndex(LABELS, _tokens,
                    {("pop",), ("american",), ("happy",), ("acoustic",), ("house",)})
@@ -136,19 +128,22 @@ def found(tag):
 @pytest.mark.parametrize("tag,names", [
     ("sub pop", ["Sub Pop Records", "Sub Pop"]),
     ("Sub Pop Records", ["Sub Pop Records", "Sub Pop"]),
+    ("early sub pop stuff", ["Sub Pop Records", "Sub Pop"]),
     ("island", ["Island", "Island Records"]),
     ("island records", ["Island", "Island Records"]),
     ("island label", ["Island", "Island Records"]),
-    ("early ninja tune stuff", ["Ninja Tune"]),
+    ("ninja tune", ["Ninja Tune"]),
+    ("old ninja tune records", ["Ninja Tune"]),
     ("island house recordings", ["Island House Recordings"]),
     ("indie records", ["Indie Recordings"]),
+    ("perfect records", ["Perfect"]),
     ("american recordings", ["American Recordings"]),
     ("happy records", ["Happy Music"]),
     ("acoustic music records", ["Acoustic Music Records"]),
-    ("universal music", ["Universal Music"]),
+    ("universal records", ["Universal Music"]),
     ("pink floyd records", ["Pink Floyd Records"]),
     ("soñua", ["Soñua"]), ("SONUA", ["Soñua"]),
-    ("a&m records", ["A&M Records"]), ("A and M Records", ["A&M Records"]),
+    ("a&m", ["A&M Records"]), ("A and M Records", ["A&M Records"]),
     ("dischord records and sub pop", ["Dischord Records", "Sub Pop Records", "Sub Pop"]),
 ])
 def test_a_tag_names_a_label(tag, names):
@@ -156,32 +151,28 @@ def test_a_tag_names_a_label(tag, names):
 
 
 @pytest.mark.parametrize("tag", [
-    "island vibes", "tropical island", "universal vibes", "indie", "american", "happy",
-    "happy music", "acoustic music", "pink floyd", "white label", "no label records",
-    "records", "",
+    "island vibes", "tropical island", "perfect", "indie", "american", "happy", "happy music",
+    "acoustic music", "universal music", "early ninja tune stuff", "pink floyd",
+    "white label", "no label records", "records", "",
 ])
 def test_a_word_that_does_not_name_a_label(tag):
     assert found(tag) == []
 
 
 def test_only_a_reviewed_label_takes_the_genre():
-    assert [match.takes_genre for match in INDEX.match(_tokens("sub pop ninja tune"))] == [
+    assert [match.takes_genre for match in INDEX.match(_tokens("sub pop ninja tune records"))] == [
         True, False]
 
 
 def test_a_match_says_where_it_is():
-    match, = INDEX.match(_tokens("old ninja tune"))
-    assert list(match.span) == [1, 2]
+    match, = INDEX.match(_tokens("old ninja tune records"))
+    assert list(match.span) == [1, 2, 3]
 
 
-@pytest.mark.parametrize("terms", [ORDINARY, EXCLUDED])
-def test_the_reviewed_lists_are_written_as_keys(terms):
+@pytest.mark.parametrize("terms", [BARE, ORDINARY, EXCLUDED])
+def test_the_lists_are_written_as_keys(terms):
     assert [" ".join(_tokens(term)) for term in terms] == list(terms)
     assert len(set(terms)) == len(terms)
-
-
-def test_the_ordinary_list_has_the_reviewed_size():
-    assert len(ORDINARY) == 122
 ```
 
 - [ ] **Step 2: Run tests to verify they fail**
@@ -258,7 +249,7 @@ def read(taxonomy, tag):
     ("capriccio records", ["capriccio"], ["Capriccio"]),
     ("hardcore records", [], ["Hardcore Records"]),
     ("hardcore", ["hardcore punk"], []),
-    ("ninja tune ninja tune", [], ["Ninja Tune"]),
+    ("ninja tune records ninja tune records", [], ["Ninja Tune"]),
 ])
 def test_genres_and_labels(taxonomy, tag, genres, labels):
     assert read(taxonomy, tag) == (genres, labels)
@@ -277,7 +268,7 @@ def test_a_label_without_a_genre_keeps_its_words(taxonomy):
 
 
 def test_words_outside_the_label_still_count(taxonomy):
-    analysis = taxonomy.analyze("dark french kiss french punk")
+    analysis = taxonomy.analyze("dark french kiss records french punk")
     assert (analysis.moods, analysis.origin_countries, analysis.labels) == (
         ["dark"], ["France"], ["French Kiss Records"])
 
@@ -370,10 +361,8 @@ def test_labels_table_keeps_widely_used_and_library_labels():
 
 
 def test_a_built_catalog_has_its_labels(db):
-    published = {name for name, in db.execute(
-        "SELECT l.value FROM artists a, json_each(a.profile_json, '$.labels') l "
-        "WHERE a.local_priority > 0")}
-    assert published <= {name for name, in db.execute("SELECT name FROM labels")}
+    # The only label of a library artist in the sample tables.
+    assert db.execute("SELECT name, artists FROM labels").fetchall() == [("United Artists", 1)]
 ```
 
 - [ ] **Step 2: Run tests to verify they fail**
@@ -400,13 +389,12 @@ git commit -m "feat: list the recognised labels in the catalog"
 ### Task 4: servicio, ensayo con datos reales y documentación
 
 **Files:**
-- Modify: `src/service/app.py` (`normalize_tag`), `src/service/resolve.py` (`_has_table` pasa a ser `has_table`)
+- Modify: `src/service/app.py` (`normalize_tag`)
 - Modify: `README.md`
 - Test: `tests/service/test_api.py`
 
 **Interfaces:**
-- Consumes: `Taxonomy(terms, labels=rows)` (tarea 2); tabla `labels` y `LABEL_ROWS` (tarea 3).
-- Produces: `has_table(db: sqlite3.Connection, table: str) -> bool` en `src/service/resolve.py`.
+- Consumes: `Taxonomy(terms, labels=rows)` (tarea 2); tabla `labels` y `LABEL_ROWS` (tarea 3); `_has_table(db, table)` de `src/service/resolve.py`, que ya importa `batch.py`.
 
 - [ ] **Step 1: Write the failing tests** en `tests/service/test_api.py`:
 
@@ -436,19 +424,31 @@ def test_tag_normalize_works_on_a_catalog_without_labels(out, client):
 Run: `.venv/bin/pytest -q tests/service/test_api.py -k tag_normalize`
 Expected: `test_tag_normalize_reports_the_labels` falla con `[] != ['Harbour Records']`; la del catálogo sin tabla pasa ya (fija el comportamiento que hay que conservar).
 
-- [ ] **Step 3: Implement:** al construir la taxonomía de una versión, leer `SELECT name, artists FROM labels` si `has_table(db, "labels")`, y `()` si no.
+- [ ] **Step 3: Implement:** al construir la taxonomía de una versión, leer `SELECT name, artists FROM labels` si `_has_table(db, "labels")`, y `()` si no.
 
 - [ ] **Step 4: Run the whole suite**
 
 Run: `.venv/bin/pytest -q`
 Expected: PASS, sin fallos.
 
-- [ ] **Step 5: Ensayo en solo lectura con datos reales.** En un script del directorio temporal, no del repositorio: abrir `data/processed/catalog/catalog.sqlite` en `mode=ro`, construir `Taxonomy(vocabulario, labels=db.execute(catalog_build.LABEL_ROWS))` y analizar los 2.000 tags de artista de MusicBrainz más usados de `data/processed/snapshots/auto/2026-12-04/mb_artist/tags-*.parquet` (leídos por lotes).
+- [ ] **Step 5: Ensayo en solo lectura con datos reales.** En un script del directorio temporal, no del repositorio: abrir `data/processed/catalog/catalog.sqlite` en `mode=ro`, construir `Taxonomy(vocabulario, labels=db.execute(catalog_build.LABEL_ROWS))` y analizar por lotes tres entradas: los 2.000 tags de artista de MusicBrainz más usados (`data/processed/snapshots/auto/2026-12-04/mb_artist/tags-*.parquet`), los géneros de artistas de la biblioteca (`local_library/*/genres-*.parquet` del mismo snapshot) y los tags de `data/processed/lastfm_staging.duckdb`, tabla `lastfm_artist_tags`, abierta con `read_only=True`.
 
 Run: `nice -n 19 ionice -c3 .venv/bin/python <script>`
-Expected: el número de sellos reconocidos ronda 23.848; se imprimen el tiempo de la consulta y de construir la taxonomía, y la lista de tags que ganan sello con el sello que ganan. Esa lista se enseña al usuario antes de la tarea 5. Una palabra corriente de la lista se añade a `ORDINARY` (actualizando la prueba de tamaño) solo si el usuario lo confirma.
+Expected: unos 23.848 sellos reconocidos; se imprimen el tiempo de la consulta y de construir la taxonomía y, por entrada, la proporción de parejas con sello sin marca (orientativo: 0,23 % en la biblioteca y 0,43 % en Last.fm) y la lista de tags que lo ganan. La lista se enseña al usuario antes de la tarea 5; `BARE` y `ORDINARY` solo cambian si lo pide.
 
-- [ ] **Step 6: README.** En el párrafo de normalización de tags, sustituir «No reconoce ciudades ni sellos.» por «No reconoce ciudades.» y la descripción de `labels` (qué sellos se reconocen, marcas, `sub pop`, y que hace falta un catálogo construido con la tabla); añadir `labels` a la fila de `/v1/tags/normalize`.
+- [ ] **Step 5b: La actualización automática no se dispara.**
+
+Run:
+```bash
+.venv/bin/python -c "
+import json; from pathlib import Path
+from src.update.run import EXTRACTORS, fingerprint
+made = json.loads(Path('data/processed/snapshots/auto/2026-12-04/fingerprints.json').read_text())
+print([e.name for e in EXTRACTORS if e.name in made and made[e.name]['code'] != fingerprint(e.module)] or 'unchanged')"
+```
+Expected: `unchanged`. Si sale algún extractor, parar y decirlo: la siguiente ejecución mensual reconstruiría todo.
+
+- [ ] **Step 6: README.** En el párrafo de normalización de tags, sustituir «No reconoce ciudades ni sellos.» por «No reconoce ciudades.» y la descripción de `labels` (qué sellos se reconocen, marcas, sellos de una palabra, `sub pop`, y que hace falta un catálogo construido con la tabla); añadir `labels` a la fila de `/v1/tags/normalize`.
 
 - [ ] **Step 7: Commit**
 
@@ -485,7 +485,9 @@ Run: `systemctl --user restart crate-brain-api-test` y consultar `http://127.0.0
 | `soñua` | sellos incluye `Soñua` |
 | `factory records` | sellos incluye `Factory` |
 | `motown` | escena `motown`; sellos incluye `Motown` |
+| `island` | sellos incluye `Island` |
 | `indie` | sin sellos |
+| `perfect` | sin sellos |
 | `rap español años 90` | `hip hop`, `1990s`, `Spain` |
 
 - [ ] **Step 5: README y commit.** Anotar el catálogo publicado, el recuento real de la tabla (`SELECT count(*) FROM labels`) y los catálogos que quedan.

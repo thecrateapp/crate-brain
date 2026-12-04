@@ -230,10 +230,16 @@ requiere aprobación expresa.
 
 ### Sellos en la normalización de tags
 
-Decidido el 2026-12-04. `GET /v1/tags/normalize` añade `labels`: los sellos que nombra
-el tag, con la grafía que publica el catálogo. Si un sello tiene varias grafías se
-devuelven todas, primero la de más artistas (`sub pop` → `Sub Pop Records`, `Sub Pop`).
-No cambia ninguna faceta de artistas, álbumes ni tracks.
+`GET /v1/tags/normalize` añade `labels`: los sellos que nombra el tag, con la grafía que
+publica el catálogo. Si un sello tiene varias grafías se devuelven todas, primero la de
+más artistas (`sub pop` → `Sub Pop Records`, `Sub Pop`). No cambia ninguna faceta de
+artistas, álbumes ni tracks.
+
+Decidido el 2026-12-04: la salida, los sellos reconocidos, la tabla en el catálogo y el
+alcance. **La regla de comparación es una propuesta pendiente de aprobación**: sustituye
+a la aprobada ese día, en la que una palabra suelta nombraba el sello si era el tag
+entero y una frase sin género dentro, en cualquier parte, porque la auditoría con tags de
+Last.fm la desmintió.
 
 **Qué sellos se reconocen.** Los de la faceta `labels` de al menos 20 artistas y todos
 los de los artistas de la biblioteca, tanto los de su faceta (que se queda en 5) como
@@ -250,41 +256,50 @@ La faceta de artistas tiene 447.017 nombres distintos. `Soñua` (9 artistas) ent
 biblioteca. `Factory Records` (12 artistas, ninguno local) no entra, aunque
 `factory records` devuelve la grafía `Factory` (59).
 
-**Cómo se compara.** La clave de un sello es su nombre normalizado sin los sufijos
-finales `records`, `record`, `recordings`, `music` y `discos`. Una clave es **corriente**
-si es un género del vocabulario, un mood, un rasgo, un gentilicio, región o sigla, un
-término que no es género, `hardcore`, o está en la lista revisada de palabras corrientes
-de `src/merge/labels.py`. Las escenas no cuentan: `motown` da escena y sello.
+**Regla propuesta.** La clave de un sello es su nombre normalizado sin los sufijos
+finales `records`, `record`, `recordings`, `music` y `discos`. Una **marca** es
+`records`, `record`, `recordings`, `discos` o `label`; `music` no lo es. Una clave de
+varias palabras es **corriente** si es un género del vocabulario, un mood, un rasgo, un
+gentilicio, región o sigla, un término que no es género, o está en la lista de frases
+corrientes de `src/merge/labels.py`. Las escenas no cuentan.
 
-| Clave | Cuándo nombra el sello |
+| Forma en el tag | Cuándo nombra el sello |
 |---|---|
-| corriente | solo seguida de `records`, `record`, `recordings`, `discos` o `label`, o con un nombre completo que contenga una de esas palabras |
-| una palabra | cuando es el tag entero, seguida de una de esas palabras o con su nombre completo |
-| varias palabras | en cualquier parte del tag |
+| clave o nombre completo seguidos de una marca, o nombre completo que la contiene | en cualquier parte |
+| clave de varias palabras no corriente, sin marca | solo si es el tag entero |
+| clave de una palabra, sin marca | solo si es el tag entero y está en la lista de sellos de una palabra |
+| sellos de la lista que se queda con el género (`sub pop`) | en cualquier parte, con o sin marca |
 
+- Lista propuesta de sellos de una palabra: `4ad`, `dischord`, `epitaph`, `factory`,
+  `island`, `motown`, `soñua`, `virgin` y `warp`.
 - Un sello sin género dentro se queda con sus palabras: no dan además mood, rasgo ni país.
-- Un sello con un género dentro devuelve sello y género (`classic metal`).
-- Una lista revisada de sellos se queda también con el género; empieza por `sub pop`
-  (`sub pop grunge` ya no da `pop`).
+- Un sello con un género dentro devuelve sello y género (`classic metal`); `sub pop` se
+  queda también con el género (`sub pop grunge` ya no da `pop`).
 - Una lista de nombres de relleno nunca es sello: `white label`, `no label`,
   `independent`, `unknown`, `official`…
 
-**Auditoría de colisiones** (mismos 23.848 nombres, 22.441 claves):
+**Auditoría de colisiones** (23.848 nombres, 22.441 claves: 10.240 de una palabra y
+12.201 de varias, 1.068 de ellas con un género dentro; 123 claves iguales a un género).
 
-| Caso | Claves |
-|---|---:|
-| una palabra / varias palabras | 10.240 / 12.201 |
-| varias palabras con un género dentro | 1.068 |
-| iguales a un género | 123 |
-| iguales a un mood, rasgo, gentilicio, escena o término que no es género | 7, 1, 8, 1 y 2 |
-| una palabra, no reservada, usada como tag de 100 artistas o más en MusicBrainz | 33 |
-| una palabra, no reservada, usada como tag de 20 a 99 artistas | 89 |
-| varias palabras sin género, usadas como tag de 5 artistas o más | 22 |
+Parejas artista–tag en las que se afirmaría un sello **sin marca**. No todas son
+errores: algunas nombran de verdad el sello.
 
-Sin la lista de palabras corrientes, un tag `indie` daría el sello `Indie Recordings`, y
-`a cappella` o `pink floyd` darían sellos homónimos. La lista sale de esta auditoría.
-Por debajo de esos umbrales puede quedar alguna palabra corriente que, como tag entero o
-dentro de un tag, se lea como sello.
+| Regla | Géneros de artistas de la biblioteca (6.859 parejas, 843 tags) | Tags de Last.fm de la biblioteca (79.459 parejas, 33.355 tags) |
+|---|---:|---:|
+| A, la aprobada, con 122 palabras corrientes salidas de los tags de MusicBrainz | 0,34 % (15 claves) | 5,37 % (1.296 claves) |
+| C, una palabra solo con marca | 0,19 % (7 claves) | 0,39 % (153 claves) |
+| **D, la propuesta: C más la lista de sellos de una palabra** | **0,23 % (9 claves)** | **0,43 % (159 claves)** |
+
+- Con A, de las 30 claves más frecuentes en Last.fm (`favorite`, `amazing`, `best`,
+  `memories`, `nice`, `perfect`…) solo `motown` parece nombrar el sello (lectura manual).
+  Ninguna lista de palabras corrientes cubre eso: hay 1.312 sellos de una palabra con
+  100 artistas o más fuera de la lista. Un mínimo de artistas tampoco separa: `King`
+  (1.276) y `Delta` (519) están junto a `Island` (1.102) y `Motown` (530).
+- Con D, de las 30 más frecuentes en Last.fm unas 10 parecen sellos (`motown`,
+  `def jam`, `ninja tune`, `studio one`…) y el resto son frases (`stand up`,
+  `i feel good`, `at ease`). En la biblioteca, 8 de las 9 parecen sellos.
+- Los sellos vistos solo en ediciones de la biblioteca causan 37 de las apariciones sin
+  marca de D en Last.fm (de unas 340) y 1 en los géneros de la biblioteca.
 
 **Dónde vive.** El catálogo gana la tabla `labels(name, artists)`, calculada al
 construirlo; las reglas de comparación viven en el código y cambiarlas no obliga a
