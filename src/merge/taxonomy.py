@@ -268,7 +268,8 @@ class Taxonomy:
         grams = [(start, size, tokens[start:start + size])
                  for size in range(min(len(tokens), self._longest), 0, -1)
                  for start in range(len(tokens) - size + 1)]
-        labels = self._labels.match(tokens)
+        labels = [label for label in self._labels.match(tokens)
+                  if label.takes_genre or not self._cuts_genre(grams, label)]
         found: dict[str, GenreMatch] = {}
         # A label that takes the genre in its name claims its words before genres do.
         occupied = {index for label in labels if label.takes_genre for index in label.span}
@@ -314,6 +315,13 @@ class Taxonomy:
         return GenreTagAnalysis(raw_tag=raw or "?", genres=matches, eras=years,
                                 origin_countries=countries, labels=names, scenes=scenes,
                                 moods=moods, sonic_traits=traits, status=status)
+
+    def _cuts_genre(self, grams: list[tuple[int, int, tuple[str, ...]]],
+                    label: LabelMatch) -> bool:
+        """Whether the label takes only part of a genre's name, as ``hop records`` does."""
+        return any(gram in self._genres
+                   and 0 < len(set(label.span) & set(range(start, start + size))) < size
+                   for start, size, gram in grams)
 
     def _holds_genre(self, tokens: tuple[str, ...], label: LabelMatch) -> bool:
         """Whether a genre fits entirely inside the label's words."""

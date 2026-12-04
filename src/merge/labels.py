@@ -31,6 +31,10 @@ CLAIMING = ("sub pop",)
 Key = tuple[str, ...]
 
 
+def _marked(words: Key) -> bool:
+    return not set(MARKERS).isdisjoint(words)
+
+
 @dataclass(frozen=True)
 class LabelMatch:
     """Labels named by the ``size`` tokens that begin at ``start``."""
@@ -75,17 +79,19 @@ class LabelIndex:
             claims = key in self._claiming
             single = len(key) == 1
             common = not single and (key in reserved or key in ordinary)
-            if claims:
+            # A name of several words that holds a marker says by itself that it is a label.
+            if claims or (not single and _marked(key)):
                 self._add(key, key, anywhere=True)
             elif key in bare if single else not common:
                 self._add(key, key, anywhere=False)
-            for marker in MARKERS:
-                self._add((*key, marker), key, anywhere=True)
             for full in fulls - {key}:
-                if claims or not set(MARKERS).isdisjoint(full):
+                if claims or _marked(full):
                     self._add(full, key, anywhere=True)
                 elif not single and not common:
                     self._add(full, key, anywhere=False)
+            for words in {key, *fulls}:
+                for marker in MARKERS:
+                    self._add((*words, marker), key, anywhere=True)
         self._longest = max(map(len, self._forms), default=0)
 
     def _add(self, words: Key, key: Key, anywhere: bool) -> None:

@@ -11,7 +11,7 @@ LABELS = (
     ("Indie Recordings", 300), ("Perfect", 191), ("American Recordings", 166),
     ("Happy Music", 256), ("Acoustic Music Records", 293), ("Universal Music", 900),
     ("Pink Floyd Records", 30), ("White Label", 56), ("No Label Records", 71), ("Soñua", 9),
-    ("A&M Records", 900), ("---", 40),
+    ("A&M Records", 900), ("Discos Suicidas", 44), ("---", 40),
 )
 INDEX = LabelIndex(LABELS, _tokens,
                    {("pop",), ("american",), ("happy",), ("acoustic",), ("house",)})
@@ -41,6 +41,10 @@ def found(tag):
     ("soñua", ["Soñua"]), ("SONUA", ["Soñua"]),
     ("a&m", ["A&M Records"]), ("A and M Records", ["A&M Records"]),
     ("dischord records and sub pop", ["Dischord Records", "Sub Pop Records", "Sub Pop"]),
+    ("universal music records", ["Universal Music"]),
+    ("old universal music label", ["Universal Music"]),
+    ("happy music records", ["Happy Music"]),
+    ("punk discos suicidas", ["Discos Suicidas"]),
 ])
 def test_a_tag_names_a_label(tag, names):
     assert found(tag) == names
@@ -53,6 +57,10 @@ def test_a_tag_names_a_label(tag, names):
 ])
 def test_a_word_that_does_not_name_a_label(tag):
     assert found(tag) == []
+
+
+def test_a_label_called_like_a_marker_is_not_found_inside_a_tag():
+    assert LabelIndex([("Label", 30)], _tokens).match(_tokens("punk label")) == []
 
 
 def test_only_a_reviewed_label_takes_the_genre():

@@ -138,4 +138,4 @@ NO_COUNTRY = ("latin american", "south american", "central american", "north ame
               "west indian", "andalusian classical", "jungle dutch")
 # Neighbouring words that make a demonym name a language, not an origin.
 LANGUAGE_BEFORE = frozenset({"in", "en", "idioma", "lengua"})
-LANGUAGE_AFTER = frozenset({"language", "lyrics", "vocals"})
+LANGUAGE_AFTER = frozenset({"language", "lyrics", "vocals", "audio", "audiobook", "audiobooks"})

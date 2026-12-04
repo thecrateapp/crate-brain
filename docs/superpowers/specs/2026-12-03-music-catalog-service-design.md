@@ -271,6 +271,8 @@ corrientes de `src/merge/labels.py`. Las escenas no cuentan.
 
 - Lista de sellos de una palabra: `4ad`, `dischord`, `epitaph`, `factory`,
   `island`, `motown`, `soñua`, `virgin` y `warp`.
+- Un sello no puede llevarse solo parte del nombre de un género: `hip hop records` no
+  nombra `Hop Records` (añadido tras la revisión de la rama, el 2026-12-04).
 - Un sello sin género dentro se queda con sus palabras: no dan además mood, rasgo ni país.
 - Un sello con un género dentro devuelve sello y género (`classic metal`); `sub pop` se
   queda también con el género (`sub pop grunge` ya no da `pop`).

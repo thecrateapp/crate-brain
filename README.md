@@ -332,7 +332,7 @@ gentilicios en inglés y español, adjetivos y nombres de regiones (`vasco`, `ca
 `origin.country`. Un género que lleva el gentilicio (`french house`) conserva su nombre
 y da además el país. No dan país las regiones de varios países (`latin`, `african`,
 `scandinavian`), `americana`, un adjetivo que nombra el idioma (`rap en español`,
-`spanish vocals`) ni `andalusian classical` y `jungle dutch`, que no vienen de donde
+`spanish vocals`, `german audiobooks`) ni `andalusian classical` y `jungle dutch`, que no vienen de donde
 dice su nombre. Las décadas valen también en español (`años 90`, `de los ochenta`). Una
 escena revisada añade los países de sus lugares y las décadas que tocan sus años (`rock
 radical vasco`, 1980–1990, da Spain, `1980s` y `1990s`); una década escrita en el tag
@@ -353,10 +353,16 @@ palabras corrientes, las reglas de `src/merge/labels.py` exigen una de estas for
 - `sub pop` vale en cualquier parte y se queda con el género (`sub pop grunge` →
   `grunge`).
 
+Un sello no puede llevarse solo parte del nombre de un género (`hip hop records` no
+nombra `Hop Records`).
+
 En un ensayo del 2026-12-04, se afirmaba un sello sin marca en el 0,23 % de las parejas
 artista–género de la biblioteca y el 0,43 % de sus parejas artista–tag de Last.fm. No
 todas aciertan: frases como `i feel good`, `at ease` o `stand up` se leen como sellos, y
-`field recordings` da `Field Records`. Un catálogo construido antes de que existiera la
+`field recordings` da `Field Records`. La marca también engaña: `record label` da
+`Record Records`, `major label` y `indie label` dan sellos, y dentro de un tag más largo
+suele reconocerse la cola de otro nombre (`steel tiger records` → `Tiger Records`; 93
+tags de artista de MusicBrainz, 107 parejas). Un catálogo construido antes de que existiera la
 tabla `labels` responde `labels: []`, y hoy el publicado es uno de esos.
 
 Las rutas por lotes reciben `{"items": [...]}` y devuelven `{"catalog_version",

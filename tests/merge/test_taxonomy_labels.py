@@ -9,6 +9,7 @@ LABELS = (
     ("Sub Pop Records", 361), ("Sub Pop", 20), ("Classic Metal", 60), ("Motown", 530),
     ("Dark Entries", 120), ("French Kiss Records", 40), ("Capriccio", 930),
     ("American Recordings", 166), ("Hardcore Records", 30), ("Ninja Tune", 273),
+    ("Hop Records", 40), ("Rock Records", 50),
 )
 
 
@@ -31,6 +32,10 @@ def read(taxonomy, tag):
     ("hardcore records", [], ["Hardcore Records"]),
     ("hardcore", ["hardcore punk"], []),
     ("ninja tune records ninja tune records", [], ["Ninja Tune"]),
+    # A label may not take a word out of a genre's name.
+    ("hip hop records", ["hip hop"], []),
+    ("hard rock records", ["hard rock"], []),
+    ("rock records", ["rock"], ["Rock Records"]),
 ])
 def test_genres_and_labels(taxonomy, tag, genres, labels):
     assert read(taxonomy, tag) == (genres, labels)

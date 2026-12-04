@@ -165,6 +165,7 @@ def test_rock_radical_vasco_names_spain_and_its_years():
 @pytest.mark.parametrize("tag", [
     "rap en español", "rap in spanish", "spanish vocals", "french lyrics",
     "english language rap", "idioma español", "rock en catalán", "sung in basque",
+    "has german audiobooks", "german audiobook reader", "has german audio plays",
 ])
 def test_a_demonym_naming_a_language_gives_no_country(tag):
     assert Taxonomy().analyze(tag).origin_countries == []
