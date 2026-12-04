@@ -13,6 +13,7 @@ from typing import Iterable, Sequence
 from src.dataset.schema import GenreMatch, GenreTagAnalysis
 from src.merge import scenes as scene_dictionary
 from src.merge.demonyms import DEMONYMS, LANGUAGE_AFTER, LANGUAGE_BEFORE, NO_COUNTRY, PLACES
+from src.merge.labels import LabelIndex, LabelMatch
 from src.merge.scenes import SceneDefinition
 
 
@@ -188,8 +189,12 @@ def _tokens(value: str) -> tuple[str, ...]:
 
 class Taxonomy:
     def __init__(self, extra_genres: Iterable[str] = (),
-                 scenes: Sequence[SceneDefinition] | None = None) -> None:
-        """``scenes`` defaults to the shipped dictionary; only reviewed entries are used."""
+                 scenes: Sequence[SceneDefinition] | None = None,
+                 labels: Iterable[tuple[str, int]] = ()) -> None:
+        """``scenes`` defaults to the shipped dictionary; only reviewed entries are used.
+
+        ``labels`` are the ``(name, artists)`` record labels a tag may name.
+        """
         definitions = scene_dictionary.load() if scenes is None else tuple(scenes)
         self.scene_definitions = tuple(scene for scene in definitions if scene.reviewed)
         self._scenes_by_country = scene_dictionary.by_country(self.scene_definitions)
@@ -224,10 +229,14 @@ class Taxonomy:
                              for term in (scene.name, *scene.aliases)
                              if (key := _tokens(term)) and key not in taken})
         self._longest = max(map(len, (*self._genres, *reserved, *self._scenes, *self._origins)))
+        # Scenes are not reserved: ``motown`` names both the scene and the label.
+        self._labels = LabelIndex(labels, _tokens, {
+            *self._genres, *self._moods, *self._traits, *self._origins,
+            *map(_tokens, (*AMBIGUOUS, *NON_GENRES))})
         self._cache: dict[tuple[str, tuple[str, ...]], GenreTagAnalysis] = {}
 
     def analyze(self, raw_tag: str, context: Sequence[str] = ()) -> GenreTagAnalysis:
-        """Split a tag into era, origin country, genre, scene, mood and sonic facets.
+        """Split a tag into era, origin country, genre, label, scene, mood and sonic facets.
 
         ``context`` resolves ambiguous shorthand such as ``hardcore`` from the
         neighbouring tags.
@@ -259,8 +268,10 @@ class Taxonomy:
         grams = [(start, size, tokens[start:start + size])
                  for size in range(min(len(tokens), self._longest), 0, -1)
                  for start in range(len(tokens) - size + 1)]
+        labels = self._labels.match(tokens)
         found: dict[str, GenreMatch] = {}
-        occupied: set[int] = set()
+        # A label that takes the genre in its name claims its words before genres do.
+        occupied = {index for label in labels if label.takes_genre for index in label.span}
         for start, size, gram in grams:
             canonical_id = self._genres.get(gram)
             span = range(start, start + size)
@@ -273,35 +284,48 @@ class Taxonomy:
                 confidence=0.99 if exact else 0.94, status="exact" if exact else "alias"))
         matches = list(found.values())
         years = _decades(raw)
-        if not matches and "hardcore" in tokens:
+        # Words of a label say nothing else, unless a genre is part of its name.
+        claimed = {index for label in labels
+                   if label.takes_genre or not self._holds_genre(tokens, label)
+                   for index in label.span}
+        if not matches and any(token == "hardcore" and index not in claimed
+                               for index, token in enumerate(tokens)):
             matches = _resolve_hardcore(text, context_tags, bool(years))
 
         present = {gram for _, _, gram in grams}
         # "heavy metal" names a genre; it does not also assert a "heavy" trait.
         free = {gram for start, size, gram in grams
-                if not occupied.intersection(range(start, start + size))}
+                if not (occupied | claimed).intersection(range(start, start + size))}
         scenes = list(dict.fromkeys(name for key, name in self._scenes.items() if key in present))
         moods = list(dict.fromkeys(name for key, name in self._moods.items() if key in free))
         traits = [name for key, name in self._traits.items() if key in free]
         # A reviewed scene also says where and when; a decade stated in the tag wins.
         named = [scene for scene in self.scene_definitions if scene.name in scenes]
         countries = list(dict.fromkeys(
-            [*self._countries(tokens, grams),
+            [*self._countries(tokens, grams, claimed),
              *(place.country for scene in named for place in scene.places)]))
         years = years or sorted({decade for scene in named for decade in _scene_decades(scene)})
+        names = list(dict.fromkeys(name for label in labels for name in label.names))
         ambiguous = any(match.confidence <= 0.5 for match in matches)
-        populated = bool(matches or years or countries or scenes or moods or traits)
+        populated = bool(matches or years or countries or names or scenes or moods or traits)
         status = "unmapped" if not populated else "ambiguous" if ambiguous else "mapped"
         if status == "mapped" and not matches:
             status = "partial"
         return GenreTagAnalysis(raw_tag=raw or "?", genres=matches, eras=years,
-                                origin_countries=countries, scenes=scenes,
+                                origin_countries=countries, labels=names, scenes=scenes,
                                 moods=moods, sonic_traits=traits, status=status)
 
+    def _holds_genre(self, tokens: tuple[str, ...], label: LabelMatch) -> bool:
+        """Whether a genre fits entirely inside the label's words."""
+        return any(tokens[start:stop] in self._genres
+                   for start in label.span
+                   for stop in range(start + 1, label.span.stop + 1))
+
     def _countries(self, tokens: tuple[str, ...],
-                   grams: list[tuple[int, int, tuple[str, ...]]]) -> list[str]:
-        """Countries named by the tag's words, in tag order; a genre may share them."""
-        occupied: set[int] = set()
+                   grams: list[tuple[int, int, tuple[str, ...]]],
+                   claimed: set[int]) -> list[str]:
+        """Countries named by the tag's unclaimed words, in tag order; a genre may share them."""
+        occupied = set(claimed)
         found: list[tuple[int, str]] = []
         for start, size, gram in grams:
             span = range(start, start + size)
