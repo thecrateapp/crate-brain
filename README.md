@@ -6,7 +6,7 @@ y de los tracks de la biblioteca local. Aspira a cubrir todo lo que permitan las
 abiertas disponibles, no solo esa biblioteca.
 
 > **Estado (2026-12-04): primera actualización real completada; catálogo en servicio en
-> local `2026-12-04`.** Hay extractores, fusión, catálogo SQLite y API local para
+> local `2026-12-04-2`.** Hay extractores, fusión, catálogo SQLite y API local para
 > artistas, álbumes, tracks de la biblioteca y tags. Los sellos salen de lanzamientos, y
 > la memoria, la latencia (medida sobre `2026-12-03-5`) y la reconstrucción en menos de
 > 12 h cumplen su objetivo. La precisión sigue sin medir y solo una definición de escena
@@ -57,7 +57,7 @@ volcados + Postgres local → Parquet por fuente → fusión por MBID → catalo
 
 ## Fuentes
 
-En `./data` (unos 189 GB con los derivados el 2026-12-04, según `du -sh --si`), fuera
+En `./data` (unos 202 GB con los derivados el 2026-12-04, según `du -sh --si`), fuera
 del control de versiones. «En el catálogo» se refiere al publicado.
 
 | Fichero | Tamaño aprox. | Situación |
@@ -286,8 +286,8 @@ tracks ni ningún otro dato de la biblioteca.
 
 | Directorio | Contenido | Con el código actual |
 |---|---|---|
-| `auto/2026-12-04` | **el actual**: todas las fuentes y `canonical/`, de la primera actualización (7,8 GB) | origen del catálogo publicado `2026-12-04` |
-| `2026-12-03` | fuentes de la fase 1 y su `canonical/`; origen del catálogo `2026-12-03-4` | no se funde: `mb_artist` sin `begin_area_iso`, `mb_release_group` sin `title` ni `links` y `local_library` sin `tracks` |
+| `auto/2026-12-04` | **el actual**: todas las fuentes y `canonical/`, de la primera actualización (7,8 GB) | origen de los catálogos `2026-12-04` y `2026-12-04-2` (el publicado) |
+| `2026-12-03` | fuentes de la fase 1 y su `canonical/`; origen del catálogo `2026-12-03-4`, ya borrado | no se funde: `mb_artist` sin `begin_area_iso`, `mb_release_group` sin `title` ni `links` y `local_library` sin `tracks` |
 | `phase2/2026-12-03` | primera extracción de la fase 2 | no se funde: `discogs_release` sin la columna `unofficial` |
 | `phase2b/2026-12-03` | como el anterior, con `discogs_release` reextraído y `local_library` extraído el 2026-12-04; origen de `2026-12-03-5` | no se funde: `local_library` sin `entity_uid` |
 | `check-local` | solo un `local_library` antiguo, sin la tabla `tracks` | no se funde: falta la tabla `tracks` |
@@ -341,7 +341,7 @@ tiene preferencia. Todo describe el tag y no cambia ningún artista. No reconoce
 `labels` son los sellos que nombra el tag, con la grafía del catálogo y todas las de un
 mismo sello (`sub pop` → `Sub Pop Records`, `Sub Pop`). Se reconocen los de la faceta de
 al menos 20 artistas y todos los de la biblioteca, ediciones de sus álbumes incluidas
-(23.848 en un ensayo sobre el catálogo `2026-12-04`). Como miles de sellos son también
+(23.848 en el catálogo publicado `2026-12-04-2`). Como miles de sellos son también
 palabras corrientes, las reglas de `src/merge/labels.py` exigen una de estas formas:
 
 - una marca (`records`, `recordings`, `record`, `discos` o `label`), en cualquier parte
@@ -363,7 +363,7 @@ todas aciertan: frases como `i feel good`, `at ease` o `stand up` se leen como s
 `Record Records`, `major label` y `indie label` dan sellos, y dentro de un tag más largo
 suele reconocerse la cola de otro nombre (`steel tiger records` → `Tiger Records`; 93
 tags de artista de MusicBrainz, 107 parejas). Un catálogo construido antes de que existiera la
-tabla `labels` responde `labels: []`, y hoy el publicado es uno de esos.
+tabla `labels` (`2026-12-04` o anterior) responde `labels: []`.
 
 Las rutas por lotes reciben `{"items": [...]}` y devuelven `{"catalog_version",
 "results"}` en el orden pedido, con `status` (`found` o `not_found`), `profile`, `meta` y
@@ -428,10 +428,9 @@ el catálogo), `genres` (nombres de la taxonomía), `first_year`, `last_year` op
   solo reciben escenas por tag o P135.
 - Como máximo 5 escenas, primero las de tag o P135.
 
-El borrador actual tiene 105 escenas y una revisada, el rock radical vasco. El catálogo
-publicado es anterior a esa aprobación: hay escena en 807 artistas (15 de la
-biblioteca), y solo con nombres de los nueve que la taxonomía ya reconocía. La escena
-aprobada entrará en la siguiente publicación. Para revisar el borrador contra un catálogo publicado y un snapshot con `mb_artist` y `mb_release_group` completos (solo
+El borrador actual tiene 105 escenas y una revisada, el rock radical vasco. En el
+catálogo publicado hay escena en 844 artistas (23 de la biblioteca): la revisada en 36 (8
+de la biblioteca) y, el resto, por tags y P135. Para revisar el borrador contra un catálogo publicado y un snapshot con `mb_artist` y `mb_release_group` completos (solo
 lectura; de `mb_release` toma el estado oficial y nunca lee `discogs_release`):
 
 ```sh
@@ -779,6 +778,14 @@ Comprobado sobre el catálogo publicado con la API en proceso: `/v1/health` info
 `2026-12-04`, un lote de 200 artistas de la biblioteca se encuentra entero y con el
 nombre coincidente, y un track local responde. La latencia no se ha vuelto a medir.
 
+### Reconstrucción con la tabla de sellos
+
+El 2026-12-04, de 19:02 a 19:13 (unos 11 min), `src.catalog.build` volvió a construir y
+publicar el canónico de `auto/2026-12-04` con el código que calcula `labels`: catálogo
+`2026-12-04-2`, 8,47 GB. Mismos artistas, álbumes y tracks que `2026-12-04` y la misma
+cobertura por faceta, más 23.848 sellos. La publicación borró `2026-12-03-4`. Memoria
+máxima no medida. Reiniciada la API local, ocho tags de ejemplo dieron lo esperado.
+
 ## Resultados (2026-12-04, fase 2)
 
 Aceptación sobre `2026-12-03-5`, construido desde `phase2b/2026-12-03` sin fuentes
@@ -867,12 +874,13 @@ nombre a su ficha de MusicBrainz (marcados `name_match`) y 25 tienen identificad
 - Mood y rasgos exigen el 5 % de los votos de tags; es estricto y está sin calibrar.
 - Las uniones por nombre pueden equivocarse de homónimo y están sin verificar.
 - Un artista repetido en la biblioteca con dos grafías queda en dos entradas.
-- En `data/processed/catalog/` quedan tres versiones: `2026-12-03-4` (fase 1, 2,21 GB),
-  `2026-12-03-5` (8,45 GB) y `2026-12-04` (8,46 GB), a la que apunta `catalog.sqlite`.
-  Las publicaciones del 2026-12-04 borraron `2026-12-03`, `2026-12-03-2` y
-  `2026-12-03-3`.
+- En `data/processed/catalog/` quedan tres versiones: `2026-12-03-5` (8,45 GB),
+  `2026-12-04` (8,46 GB) y `2026-12-04-2` (8,47 GB), a la que apunta `catalog.sqlite`.
+  Las publicaciones del 2026-12-04 borraron `2026-12-03`, `2026-12-03-2`,
+  `2026-12-03-3` y `2026-12-03-4`.
 - El ensayo (`data/processed/rehearsal`) se borró el 2026-12-04.
-- Quedaban 161 GB libres (`df -h`) tras la primera actualización. Cada versión nueva
+- Quedaban 161 GB libres (`df -h`) tras la primera actualización y 153 GB tras publicar
+  `2026-12-04-2`. Cada versión nueva
   ocupa unos 8,5 GB, se conservan al menos tres, y cada snapshot automático unos 7,8 GB
   (se conservan dos).
 
