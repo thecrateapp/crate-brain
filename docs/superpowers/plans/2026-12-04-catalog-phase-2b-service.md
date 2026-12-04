@@ -376,6 +376,13 @@ def test_no_server_addresses_in_deploy_files(deploy_text):
 - [ ] **Step 4:** medir las dos rutas por lotes con 200 elementos sobre el catálogo publicado: p95 menor de 500 ms (objetivo nuevo).
 - [ ] **Step 5:** actualizar la documentación; commit; revisión independiente de la rama.
 
+**Resultado (2026-12-04):**
+
+- Step 1: `--check` encontró MusicBrainz `20261202-001001`, Discogs `20261201` y Wikidata `20261130`, los tres con suma (la consulta previa solo había mirado el directorio del día 2, sin el volcado completo). Como máximo 144,2 GB; 188,7 GB libres. No escribió nada en `data/`.
+- Step 2: con los contenedores en local, sin catálogo la API responde 503; dos publicaciones activas (21 y 31 s) y una rota deshecha a los 60 s.
+- Step 3: extracción temporal de la biblioteca: 136.662 tracks, 1.806 con clave de artista local y 14.261 identificados como `local-track`, todos UUID; datos borrados después.
+- Step 4: 100 peticiones de 200 elementos sobre el catálogo publicado: p95 72 ms (artistas) y 92 ms (álbumes). Cumplido.
+
 ## Fuera de este plan
 
 - La primera actualización real (descarga unos 145 GB y borra los volcados actuales) y el primer despliegue en el servidor: cada uno con tu permiso expreso.

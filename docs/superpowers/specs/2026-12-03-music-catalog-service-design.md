@@ -426,8 +426,11 @@ ninguna escena del borrador está revisada.
 
 ## 15. Fase 2b: integración con Crate y actualización automática
 
-Estado: propuesta pendiente de aprobación. Confirmado el 2026-12-03: Crate consulta el
-catálogo bajo demanda y habrá «Infer facets» de álbum con géneros, década y sello.
+Estado: la entrega 1 (`crate-brain`) está implementada según su
+[plan](../plans/2026-12-04-catalog-phase-2b-service.md); las demás están pendientes y no
+se ha hecho ninguna actualización real ni despliegue. Confirmado el 2026-12-03: Crate
+consulta el catálogo bajo demanda y habrá «Infer facets» de álbum con géneros, década y
+sello.
 Confirmado el 2026-12-04: el servicio corre en el servidor de Crate en un contenedor
 propio, las facetas de confianza baja se ocultan, la publicación en el servidor es
 automática, «Infer facets» de álbum tiene respaldo con LLM y Crate habla con el
@@ -599,8 +602,9 @@ géneros y tracks. Así `crate-brain` deja de necesitar Postgres y el volcado co
 
 - Un comando único: comprobar volcados nuevos, descargar y verificar, extraer en un
   snapshot nuevo, fundir, construir, validar y publicar en local.
-- La validación exige los casos de control y que ninguna cobertura caiga más de un 2 %.
-  Si algo falla, sigue en servicio el catálogo anterior.
+- La validación exige los casos de control y que ninguna faceta que el catálogo servido
+  daba a 1.000 entidades o más caiga más de un 2 %; una caída buscada se permite faceta
+  a faceta. Si algo falla, sigue en servicio el catálogo anterior.
 - Cada etapa se reanuda. Un temporizador de usuario de `systemd` lo lanza una vez al
   mes e impide la suspensión mientras corre (una suspensión detuvo tres horas la
   extracción de Wikidata).
@@ -608,9 +612,10 @@ géneros y tracks. Así `crate-brain` deja de necesitar Postgres y el volcado co
   verificar su descarga; se conservan dos snapshots. Este borrado se aprueba con el
   plan.
 - La publicación en el servidor es automática: tras construir y validar, el mismo
-  comando envía el catálogo desde la estación de trabajo, verifica la suma, cambia el
-  enlace, comprueba la salud del servicio y, si falla, vuelve al anterior. Usa una
-  credencial limitada al directorio del catálogo, guardada fuera del repositorio.
+  comando envía por `rsync` el catálogo y, después, su suma. Un proceso del servidor lo
+  verifica, cambia el enlace, comprueba la salud del servicio y, si falla, vuelve al
+  anterior; la estación lee el resultado. La credencial solo transfiere ficheros al
+  directorio del catálogo y se guarda fuera del repositorio.
 - En el servidor se conservan la versión nueva y la anterior. Con 8,45 GB por versión
   hacen falta unos 25 GB libres mientras se copia (estimación).
 

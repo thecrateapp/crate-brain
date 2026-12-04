@@ -10,7 +10,9 @@ abiertas disponibles, no solo esa biblioteca.
 > álbumes, tracks de la biblioteca y tags. Los sellos salen de lanzamientos, la memoria y
 > la latencia cumplen su objetivo y la reconstrucción en menos de 12 h **no está
 > demostrada de principio a fin** (solo estimada por etapas). La precisión sigue sin
-> medir y ninguna definición de escena está revisada. Ver «Resultados». Diseño:
+> medir y solo una definición de escena está revisada. La parte de `crate-brain` de la
+> fase 2b (rutas por lotes, imagen, actualización y publicación) está implementada y
+> probada en local, **sin actualización real ni despliegue**. Ver «Resultados». Diseño:
 > [`docs/superpowers/specs/2026-12-03-music-catalog-service-design.md`](docs/superpowers/specs/2026-12-03-music-catalog-service-design.md);
 > plan de la fase 2:
 > [`docs/superpowers/plans/2026-12-03-catalog-phase-2.md`](docs/superpowers/plans/2026-12-03-catalog-phase-2.md).
@@ -538,6 +540,21 @@ solo se actualiza si hay un volcado fechado cubierto por su fichero de sumas. La
 ejecución calcula la suma de los volcados que ya están en `data/` para no bajarlos de
 nuevo si coinciden. `--no-publish` omite el envío al servidor.
 
+Comprobado el 2026-12-04, sin actualizar de verdad:
+
+- `--check` contra los orígenes encontró MusicBrainz `20261202-001001`, Discogs
+  `20261201` y Wikidata `20261130`, los tres con suma. Como máximo habría que descargar
+  144,2 GB, con 188,7 GB libres; los ficheros que ya están se comprueban antes por su
+  suma (ese tiempo no está medido).
+- Con los dos contenedores en local y catálogos sintéticos: sin catálogo la API
+  responde 503; dos envíos quedaron en servicio en 21 y 31 s; un fichero roto se deshizo
+  a los 60 s, sin dejar de servir la versión anterior.
+- Rutas por lotes sobre el catálogo publicado, 100 peticiones de 200 elementos: p95 de
+  72 ms en artistas y 92 ms en álbumes (objetivo, menos de 500 ms).
+- Una extracción de la biblioteca en un directorio temporal: 136.662 tracks y ningún
+  identificador local numérico. El catálogo publicado todavía usa los antiguos, y
+  `phase2b` necesita volver a extraer `local_library` para fundirse con el código actual.
+
 ## Pipeline anterior
 
 Los scripts siguientes preceden al catálogo, que no lee sus salidas. Están sustituidos,
@@ -789,8 +806,9 @@ nombre a su ficha de MusicBrainz (marcados `name_match`) y 25 tienen identificad
 2. Releases, sellos, escenas, álbumes y tracks. Construida y publicada el 2026-12-04;
    faltan demostrar la reconstrucción completa en menos de 12 h y revisar el diccionario
    de escenas, y la precisión sigue sin medir.
-   - 2b. Integración con Crate y actualización automática. Propuesta pendiente de
-     aprobación (sección 15 del diseño).
+   - 2b. Integración con Crate y actualización automática (sección 15 del diseño). La
+     entrega de `crate-brain` está implementada; faltan la parte de Crate, la
+     exportación de la biblioteca, la primera actualización real y el despliegue.
 3. Taxonomía de tags con un modelo frontera.
 4. Ampliación de Last.fm y artistas que solo están en Discogs (Wikidata, ya hecho).
 5. AcousticBrainz, popularidad y similares por escuchas.
