@@ -577,8 +577,6 @@ pasos 8 y 10 pertenece a la vía aparcada.
   sí lo tenga: quedan dos entradas.
 - No se ha hecho una reconstrucción de principio a fin desde los volcados: la
   construcción del 2026-12-04 partió de fuentes ya extraídas (salvo `local_library`).
-- El catálogo publicado no se ha vuelto a evaluar con la API: la evaluación es la del
-  ensayo, construido desde el mismo canónico.
 - Los países históricos se publican con el nombre largo de la norma ISO (por ejemplo,
   `USSR, Union of Soviet Socialist Republics`).
 
@@ -608,16 +606,15 @@ Catálogo en servicio (`2026-12-03-5`), construido desde `phase2b/2026-12-03` si
 ausentes: 3.054.869 artistas (3.054.843 de MusicBrainz y 26 que aporta la biblioteca),
 4.368.882 álbumes y 136.662 tracks. Ocupa 8,45 GB.
 
-La evaluación con la API se hizo sobre el catálogo del ensayo, construido desde el mismo
-canónico. Del publicado se comprobaron la versión y los recuentos de filas; no se ha
-vuelto a evaluar con la API. Al documentar, unas consultas de solo lectura sobre el
-publicado dieron los mismos recuentos por faceta que la evaluación del ensayo.
+La evaluación con la API se hizo primero sobre el catálogo del ensayo, construido desde
+el mismo canónico, y se repitió sobre el publicado. Las cifras de esta sección son las
+del publicado, salvo que se indique otra cosa.
 
 | Objetivo | Estado | Resultado |
 |---|---|---|
 | 700.000 artistas o más con género canónico | cumplido | 931.731 |
-| 100 % de los MBID locales resueltos | cumplido | 1.079 de 1.079 (ensayo) |
-| p95 por identificador o nombre menor de 50 ms, en artistas, álbumes y tracks | cumplido | tabla siguiente (ensayo) |
+| 100 % de los MBID locales resueltos | cumplido | 1.079 de 1.079 |
+| p95 por identificador o nombre menor de 50 ms, en artistas, álbumes y tracks | cumplido | tabla siguiente |
 | Facetas no vacías con fuente | cumplido | el constructor rechaza lo contrario |
 | `labels` sale de lanzamientos | cumplido | 1.022.028 artistas con sellos: 1.017.829 por lanzamientos y 4.199 solo de Wikidata (confianza baja); 2.608.130 álbumes con sellos |
 | Memoria de cada proceso ETL menor de 4 GB | cumplido | máximo observado 2.677 MB (fusión); extracción, 1,2 GB (ver «Snapshots en disco») |
@@ -625,26 +622,28 @@ publicado dieron los mismos recuentos por faceta que la evaluación del ensayo.
 | Precisión | **sin medir** | el conjunto de referencia está sin verificar |
 
 Sin objetivo fijado: los 47.802 recording MBID de la biblioteca se resuelven (47.802 de
-47.802, ensayo) y The Rolling Stones tiene ahora época pico `1960s` (antes `1990s`) y
+47.802) y The Rolling Stones tiene ahora época pico `1960s` (antes `1990s`) y
 sellos Decca Records, London Records, Rolling Stones Records, ABKCO y Virgin.
 
 ### Latencia
 
 En la misma máquina y en serie, sobre una muestra al azar de 2.000 peticiones por tipo
-(1.416 en la búsqueda parcial):
+(1.438 en la búsqueda parcial):
 
 | Consulta | p50 (ms) | p95 (ms) |
 |---|---:|---:|
-| artista por MBID | 1,56 | 1,92 |
-| artista por nombre | 1,77 | 2,32 |
-| artista, búsqueda parcial | 2,50 | 4,45 |
-| álbum por `release-group` | 1,69 | 2,15 |
-| álbum por artista y título | 1,86 | 2,43 |
-| álbumes de un artista (página por defecto, 100) | 3,80 | 12,99 |
-| track | 1,75 | 2,16 |
+| artista por MBID | 0,74 | 1,04 |
+| artista por nombre | 0,88 | 1,26 |
+| artista, búsqueda parcial | 1,14 | 2,63 |
+| álbum por `release-group` | 0,77 | 1,01 |
+| álbum por artista y título | 0,90 | 1,19 |
+| álbumes de un artista (página por defecto, 100) | 1,12 | 2,67 |
+| track | 0,85 | 1,18 |
 
-Aparte, una página de 500 álbumes de la discografía más larga (5.829 álbumes), 20
-peticiones: p50 42,3 ms y máximo 72,3 ms. Esa lista puede pasar de 50 ms.
+En el ensayo, evaluado justo después de construirlo, los p95 fueron algo mayores (entre
+1,9 y 13 ms). Aparte, también en el ensayo, una página de 500 álbumes de la discografía
+más larga (5.829 álbumes), 20 peticiones: p50 42,3 ms y máximo 72,3 ms. Esa lista puede
+pasar de 50 ms.
 
 ### Construcción
 

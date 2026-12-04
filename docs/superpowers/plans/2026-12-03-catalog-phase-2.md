@@ -374,7 +374,7 @@ def test_catalog_without_releases_still_publishes(canonical_without_releases, ou
 
 - [x] **Step 1:** exigir 60 GB libres; reexportar `local_library` en `data/processed/snapshots/phase2b/2026-12-03` y construir desde él el canónico (el snapshot de la tarea 5, `phase2/…`, ya no se funde).
 - [x] **Step 2:** ensayar el catálogo con `--out-dir` en un directorio nuevo y vacío (publica allí y no borra nada fuera de él) y evaluarlo con la API y un `--miss-log` aparte (procedimiento en el `README.md`). Si vale, publicar **una sola vez** en `data/processed/catalog/`: repetir la construcción cuenta como una versión nueva y vuelve a podar.
-- [ ] **Step 3:** evaluar con la API, de nuevo con un `--miss-log` aparte, e informar de cada objetivo como cumplido o no: sellos procedentes de lanzamientos, memoria menor de 4 GB, reconstrucción menor de 12 h y p95 menor de 50 ms.
+- [x] **Step 3:** evaluar con la API, de nuevo con un `--miss-log` aparte, e informar de cada objetivo como cumplido o no: sellos procedentes de lanzamientos, memoria menor de 4 GB, reconstrucción menor de 12 h y p95 menor de 50 ms.
 - [x] **Step 4:** informar, sin objetivo fijado, de artistas con escena (hoy 5.375, de ellos unos 800 por tags) con las definiciones revisadas y, aparte, lo que daría el borrador completo, artistas con sellos (hoy 52.635, desde Wikidata), álbumes, álbumes con género, grabaciones locales resueltas, tamaño del catálogo y `peak_era` de The Rolling Stones (hoy `1990s`).
 - [ ] **Step 5:** regenerar el borrador de referencia solo si no tiene filas verificadas; commit de resultados. Revisión independiente de la rama.
 
@@ -382,6 +382,6 @@ def test_catalog_without_releases_still_publishes(canonical_without_releases, ou
 
 - Step 1: `local_library` extraído (136.682 registros, 0 errores, 44 s, 704 MB) y canónico construido en `phase2b/2026-12-03` (1.004 s, 2.677 MB; sin fuentes ausentes).
 - Step 2: ensayo en `data/processed/rehearsal` (403 s, 8,45 GB; el directorio sigue en disco) y una sola publicación: `2026-12-03-5` (416 s, 669 MB). Borró `2026-12-03` y `2026-12-03-2`.
-- Step 3 (sin marcar): la evaluación con la API se hizo sobre el ensayo; del publicado se comprobaron la versión y los recuentos, sin volver a evaluarlo. Sellos desde lanzamientos: cumplido. Memoria menor de 4 GB: cumplido. p95 menor de 50 ms por identificador o nombre: cumplido. Reconstrucción menor de 12 h: **no demostrado**, solo estimada por etapas.
+- Step 3: evaluación con la API sobre el ensayo y repetida sobre el publicado (p95 por identificador o nombre entre 1,0 y 1,3 ms). Sellos desde lanzamientos: cumplido. Memoria menor de 4 GB: cumplido. p95 menor de 50 ms por identificador o nombre: cumplido. Reconstrucción menor de 12 h: **no demostrado**, solo estimada por etapas.
 - Step 4: artistas con escena 807 (ninguna definición revisada); el borrador completo daría 2.192 coincidencias de grupo sumadas por definición, 65 de la biblioteca; artistas con sellos 1.022.028; álbumes 4.368.882, 1.512.722 con género; grabaciones locales resueltas 47.802 de 47.802; catálogo 8,45 GB; época pico de The Rolling Stones `1960s`.
 - Step 5 (sin marcar): referencia regenerada (100 candidatos sin verificar; no había filas verificadas) y resultados en commit. La revisión final de la rama se hizo antes de esta tarea; queda revisar los commits posteriores.
