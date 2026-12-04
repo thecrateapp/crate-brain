@@ -228,6 +228,74 @@ pipeline anterior) en género canónico, escena, era, mood, rasgo sonoro o ruido
 resultado se guarda como tabla versionada y revisable. Enviar peticiones de pago
 requiere aprobación expresa.
 
+### Sellos en la normalización de tags
+
+Decidido el 2026-12-04. `GET /v1/tags/normalize` añade `labels`: los sellos que nombra
+el tag, con la grafía que publica el catálogo. Si un sello tiene varias grafías se
+devuelven todas, primero la de más artistas (`sub pop` → `Sub Pop Records`, `Sub Pop`).
+No cambia ninguna faceta de artistas, álbumes ni tracks.
+
+**Qué sellos se reconocen.** Los de la faceta `labels` de al menos 20 artistas y todos
+los de los artistas de la biblioteca, tanto los de su faceta (que se queda en 5) como
+los de las ediciones de sus álbumes. Medido el 2026-12-04 sobre el catálogo `2026-12-04`:
+
+| Origen | Nombres |
+|---|---:|
+| faceta de 20 artistas o más | 20.011 |
+| añadidos por la faceta de artistas de la biblioteca | 1.348 |
+| añadidos por ediciones de álbumes de la biblioteca | 2.489 |
+| **total** | **23.848** |
+
+La faceta de artistas tiene 447.017 nombres distintos. `Soñua` (9 artistas) entra por la
+biblioteca. `Factory Records` (12 artistas, ninguno local) no entra, aunque
+`factory records` devuelve la grafía `Factory` (59).
+
+**Cómo se compara.** La clave de un sello es su nombre normalizado sin los sufijos
+finales `records`, `record`, `recordings`, `music` y `discos`. Una clave es **corriente**
+si es un género del vocabulario, un mood, un rasgo, un gentilicio, región o sigla, un
+término que no es género, `hardcore`, o está en la lista revisada de palabras corrientes
+de `src/merge/labels.py`. Las escenas no cuentan: `motown` da escena y sello.
+
+| Clave | Cuándo nombra el sello |
+|---|---|
+| corriente | solo seguida de `records`, `record`, `recordings`, `discos` o `label`, o con un nombre completo que contenga una de esas palabras |
+| una palabra | cuando es el tag entero, seguida de una de esas palabras o con su nombre completo |
+| varias palabras | en cualquier parte del tag |
+
+- Un sello sin género dentro se queda con sus palabras: no dan además mood, rasgo ni país.
+- Un sello con un género dentro devuelve sello y género (`classic metal`).
+- Una lista revisada de sellos se queda también con el género; empieza por `sub pop`
+  (`sub pop grunge` ya no da `pop`).
+- Una lista de nombres de relleno nunca es sello: `white label`, `no label`,
+  `independent`, `unknown`, `official`…
+
+**Auditoría de colisiones** (mismos 23.848 nombres, 22.441 claves):
+
+| Caso | Claves |
+|---|---:|
+| una palabra / varias palabras | 10.240 / 12.201 |
+| varias palabras con un género dentro | 1.068 |
+| iguales a un género | 123 |
+| iguales a un mood, rasgo, gentilicio, escena o término que no es género | 7, 1, 8, 1 y 2 |
+| una palabra, no reservada, usada como tag de 100 artistas o más en MusicBrainz | 33 |
+| una palabra, no reservada, usada como tag de 20 a 99 artistas | 89 |
+| varias palabras sin género, usadas como tag de 5 artistas o más | 22 |
+
+Sin la lista de palabras corrientes, un tag `indie` daría el sello `Indie Recordings`, y
+`a cappella` o `pink floyd` darían sellos homónimos. La lista sale de esta auditoría.
+Por debajo de esos umbrales puede quedar alguna palabra corriente que, como tag entero o
+dentro de un tag, se lea como sello.
+
+**Dónde vive.** El catálogo gana la tabla `labels(name, artists)`, calculada al
+construirlo; las reglas de comparación viven en el código y cambiarlas no obliga a
+reconstruir. Un catálogo sin la tabla sirve `labels: []`. La fusión no usa sellos al
+normalizar tags.
+
+**Alcance.** Solo la normalización de tags. Los géneros de artistas no cambian: los tags
+que coinciden con los 282 sellos de 50 artistas o más con un género dentro aparecen en
+43 artistas y 56 `release-group` (48 tags distintos, como `classic metal`,
+`a state of trance` o `grand piano`).
+
 ## 7. Contrato de salida y API
 
 `profile` cumple exactamente `ArtistProfile` de `src/dataset/schema.py` (`AlbumProfile`
@@ -264,7 +332,7 @@ alterar esos esquemas. Ejemplo de artista:
 |---|---|---|
 | `GET /v1/artists/{id}` | consulta por MBID | 1 |
 | `GET /v1/artists?q=<nombre>` | resolución por nombre o alias | 1 |
-| `GET /v1/tags/normalize?q=<tag>` | `80s spanish rap` → era, país de origen y género canónico | 1 |
+| `GET /v1/tags/normalize?q=<tag>` | `80s spanish rap` → era, país de origen y género canónico; `sub pop grunge` → sello y género | 1 |
 | `GET /v1/health` | versión, recuentos y fuentes ausentes | 1 |
 | `GET /v1/albums/{rg_mbid}` | álbum por `release-group` | 2 |
 | `GET /v1/artists/{id}/albums?limit=&offset=` | álbumes de un artista por primera fecha | 2 |
