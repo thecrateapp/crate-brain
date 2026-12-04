@@ -383,6 +383,15 @@ def test_no_server_addresses_in_deploy_files(deploy_text):
 - Step 3: extracción temporal de la biblioteca: 136.662 tracks, 1.806 con clave de artista local y 14.261 identificados como `local-track`, todos UUID; datos borrados después.
 - Step 4: 100 peticiones de 200 elementos sobre el catálogo publicado: p95 72 ms (artistas) y 92 ms (álbumes). Cumplido.
 
+**Autorrevisión de la rama** (sin subagentes, a petición del usuario): un fallo importante corregido (los restos de una ejecución fallida desplazaban en la poda al último snapshot completado).
+
+## Menores aplazados
+
+- Un fichero de señal que no sea texto hace caer en bucle al activador en vez de rechazarlo.
+- Si el activador muere entre el cambio de enlace y la poda, queda un catálogo antiguo de más en el servidor.
+- Una ejecución terminada sin destino de publicación cuenta como hecha: configurar el destino después no envía nada hasta que haya volcados nuevos, salvo con `src.publish.push` a mano.
+- La primera publicación compara con un catálogo sin cobertura guardada y la mide de sus tablas, lo que añade minutos.
+
 ## Fuera de este plan
 
 - La primera actualización real (descarga unos 145 GB y borra los volcados actuales) y el primer despliegue en el servidor: cada uno con tu permiso expreso.
