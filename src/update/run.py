@@ -28,6 +28,7 @@ import httpx
 
 from src.etl import extract_local_library
 from src.etl.snapshot import read_manifest
+from src.publish import push
 from src.update import download, pipeline, sources
 from src.update.sources import DumpFile, Release
 
@@ -262,7 +263,9 @@ def build_stages(settings: Settings, tools: Tools) -> list[pipeline.Stage]:
 
     def publish(context: pipeline.Context) -> None:
         if not settings.publish or tools.publish is None:
-            print("not publishing to the server", flush=True)
+            reason = ("--no-publish" if not settings.publish
+                      else f"{push.TARGET_VARIABLE} is not set")
+            print(f"not publishing to the server: {reason}", flush=True)
             return
         tools.publish(settings.catalog_dir / "catalog.sqlite")
 
@@ -347,6 +350,12 @@ def library_available(dsn: str) -> bool:
     return True
 
 
+def server_publisher(environment: dict[str, str]) -> Callable[[Path], object] | None:
+    """Send to the server named in the environment; without one, publication stays local."""
+    target = environment.get(push.TARGET_VARIABLE)
+    return (lambda catalog: push.push(catalog, target)) if target else None
+
+
 def parser() -> argparse.ArgumentParser:
     arguments = argparse.ArgumentParser(description=__doc__)
     arguments.add_argument("--data", type=Path, default=Path("data"))
@@ -378,7 +387,8 @@ def main() -> None:
         tools = Tools(
             discover=lambda: discover_all(client, date.today()),
             download=lambda item: download.fetch_file(item, settings.data, client),
-            run_module=run_module, library_available=lambda: library_available(dsn))
+            run_module=run_module, library_available=lambda: library_available(dsn),
+            publish=server_publisher(dict(os.environ)))
         pipeline.execute(build_stages(settings, tools), settings.state_path)
 
 

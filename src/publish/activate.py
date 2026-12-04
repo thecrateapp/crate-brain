@@ -89,6 +89,12 @@ def _prune(root: Path, keep: set[str]) -> None:
             LOGGER.info("deleted old catalog %s", path.name)
 
 
+def prepare(root: Path) -> None:
+    """Create the directories the sender writes to and reads from."""
+    for directory in (Path(root) / INCOMING, Path(root) / STATUS.parent):
+        directory.mkdir(parents=True, exist_ok=True)
+
+
 def activate_once(root: Path, health: Callable[[], str], *,
                   timeout_s: float = 60) -> Status | None:
     """Handle the first completely received catalogue, if there is one."""
@@ -152,6 +158,7 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     health = health_of(args.health_url)
+    prepare(args.root)
     while True:
         try:
             activate_once(args.root, health, timeout_s=args.timeout)

@@ -519,6 +519,14 @@ cobertura, y conserva **solo los dos snapshots automáticos más recientes**; lo
 mano no se tocan. Si no hay volcados ni extractores nuevos, no construye nada. Si algo
 falla, se detiene, no reintenta y el catálogo servido no cambia.
 
+Con `CRATE_BRAIN_PUSH_TARGET` (un destino de `rsync`, fuera del repositorio) la última
+etapa envía el catálogo al servidor y espera a que quede en servicio; sin la variable, la
+publicación es solo local. A mano: `.venv/bin/python -m src.publish.push --catalog
+data/processed/catalog/catalog.sqlite`. El catálogo llega a `incoming/` y su suma después;
+en el servidor, `src.publish.activate` lo verifica, cambia el enlace, comprueba que la API
+informa de la versión nueva y, si no, vuelve a la anterior. Allí **quedan la versión nueva
+y la anterior; las demás se borran**.
+
 El estado y el registro de cada etapa quedan en `data/processed/update/<fecha>/`. Wikidata
 solo se actualiza si hay un volcado fechado cubierto por su fichero de sumas. La primera
 ejecución calcula la suma de los volcados que ya están en `data/` para no bajarlos de

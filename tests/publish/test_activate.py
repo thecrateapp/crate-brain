@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from src.publish.activate import activate_once
+from src.publish.activate import activate_once, prepare
 
 OLDER, OLD, NEW = "2027-01-01", "2027-02-01", "2027-03-01"
 
@@ -67,6 +67,11 @@ def test_file_without_checksum_is_left_alone(root):
     receive(root, NEW, with_checksum=False)
     assert activate_once(root, healthy(root)) is None
     assert (root / "incoming" / name(NEW)).exists() and served(root) == name(OLD)
+
+
+def test_preparing_creates_the_directories_the_sender_writes_to(tmp_path):
+    prepare(tmp_path)
+    assert (tmp_path / "incoming").is_dir() and (tmp_path / "status").is_dir()
 
 
 def test_nothing_received_does_nothing(root):
