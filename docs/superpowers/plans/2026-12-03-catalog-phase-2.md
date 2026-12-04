@@ -384,4 +384,36 @@ def test_catalog_without_releases_still_publishes(canonical_without_releases, ou
 - Step 2: ensayo en `data/processed/rehearsal` (403 s, 8,45 GB; el directorio sigue en disco) y una sola publicación: `2026-12-03-5` (416 s, 669 MB). Borró `2026-12-03` y `2026-12-03-2`.
 - Step 3: evaluación con la API sobre el ensayo y repetida sobre el publicado (p95 por identificador o nombre entre 1,0 y 1,3 ms). Sellos desde lanzamientos: cumplido. Memoria menor de 4 GB: cumplido. p95 menor de 50 ms por identificador o nombre: cumplido. Reconstrucción menor de 12 h: **no demostrado**, solo estimada por etapas.
 - Step 4: artistas con escena 807 (ninguna definición revisada); el borrador completo daría 2.192 coincidencias de grupo sumadas por definición, 65 de la biblioteca; artistas con sellos 1.022.028; álbumes 4.368.882, 1.512.722 con género; grabaciones locales resueltas 47.802 de 47.802; catálogo 8,45 GB; época pico de The Rolling Stones `1960s`.
-- Step 5 (sin marcar): referencia regenerada (100 candidatos sin verificar; no había filas verificadas) y resultados en commit. La revisión final de la rama se hizo antes de esta tarea; queda revisar los commits posteriores.
+- Step 5: referencia regenerada (100 candidatos sin verificar; no había filas verificadas; los nombres de la biblioteca se quedan, por decisión del usuario) y resultados en commit. La revisión final de la rama se hizo antes de esta tarea y los commits posteriores tuvieron una revisión acotada, aprobada.
+
+## Menores aplazados (anotados al cerrar la fase 2)
+
+Artistas, fuentes y merge:
+
+- Con `name_match`, una faceta baja de confianza aunque sus otras fuentes la sostengan sin esa unión.
+- Wikidata: P740 se extrae y no se lee; las afirmaciones de rango normal conviven con las preferentes; faltan pruebas de reanudación y de dos artistas locales que piden el mismo nombre.
+- Comodines: los vecinos retirados no se sustituyen y `build_peers` sigue puntuándolos; sus alias no se detectan en filas sin MBID; una fila con MBID comodín marca prioridad local; un nombre ambiguo solo entre un comodín y un artista real se resuelve al real.
+- `DD` y `XG` dan dos nombres a Alemania Oriental.
+- Los enlaces de Discogs compartidos por varios artistas no aportan evidencia de Discogs.
+
+Extractores:
+
+- Los antiguos no protegen identificadores numéricos desbordados; un master de Discogs desbordado en `mb_release_group` abortaría al escribir.
+- Un `mb_release_group` antiguo a medias se reanudaría sin `title` ni `links`.
+- Faltan pruebas de reanudación y de entidades XML en los extractores de la fase 2; el año máximo de Discogs depende de la fecha de ejecución.
+- `local_library`: el directorio de partes se crea con permisos `0700`; los pasos del cambio quedan fuera del `try`; una extracción durante una fusión podría leerse a medias; artistas y tracks se leen con aislamiento `read committed`.
+
+Álbumes y tracks:
+
+- La década puede salir con confianza alta desde la fecha de un pirata, no tiene límite superior y las fechas con `??` se ordenan mal.
+- Falta una prueba aislada del desempate por número de pistas.
+- Una copia sin recording MBID no se une con otra de la misma huella que sí lo tiene (hasta 1.884 entradas de más).
+- Un valor inválido en la biblioteca detiene toda la fusión.
+
+Catálogo, API y escenas:
+
+- La búsqueda de álbum admite 200 caracteres y corta en 10 los resultados ambiguos sin avisar.
+- `--min-albums` y un Parquet declarado y ausente fallan al final de la carga.
+- Poda: los nombres que no son fecha no se podan; un error al borrar hace parecer fallida una publicación correcta; no se hace `fsync` del directorio antes de borrar; publicar sobre un `catalog.sqlite` que sea un fichero normal no protege su origen.
+- Escenas: nombres de ciudad ambiguos en EE. UU.; el servicio relee `scenes.toml` sin reconstruir y el catálogo no guarda su huella; el validador no ve los nueve nombres fijos.
+- Módulos que importan funciones privadas de otros y pruebas acopladas.

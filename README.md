@@ -182,8 +182,7 @@ Opciones de `src.catalog.build`, además de `--canonical` (obligatoria):
 Construir con `--out-dir` apuntando a un directorio nuevo y vacío publica allí y no borra
 nada fuera de él: `data/processed/catalog/` queda como estaba. El canónico solo se lee.
 Comprueba antes el espacio libre (la versión del 2026-12-04 ocupa 8,45 GB) y borra
-después a mano el directorio del ensayo. El del 2026-12-04, `data/processed/rehearsal`
-(unos 8 GB), sigue en disco: borrarlo necesita permiso del usuario.
+después a mano el directorio del ensayo, con permiso del usuario si está bajo `data/`.
 
 Primera terminal (construye el ensayo y lo sirve):
 
@@ -360,7 +359,7 @@ el catálogo), `genres` (nombres de la taxonomía), `first_year`, `last_year` op
   solo reciben escenas por tag o P135.
 - Como máximo 5 escenas, primero las de tag o P135.
 
-El borrador actual tiene 104 escenas, ninguna revisada: en el catálogo publicado hay
+El borrador actual tiene 105 escenas, ninguna revisada: en el catálogo publicado hay
 escena en 807 artistas (15 de la biblioteca), y solo con nombres de los nueve que la
 taxonomía ya reconocía. Para revisar el borrador contra un catálogo publicado y un snapshot con `mb_artist` y `mb_release_group` completos (solo
 lectura; de `mb_release` toma el estado oficial y nunca lee `discogs_release`):
@@ -368,15 +367,16 @@ lectura; de `mb_release` toma el estado oficial y nunca lee `discogs_release`):
 ```sh
 .venv/bin/python -m src.eval.scene_report --catalog data/processed/catalog/catalog.sqlite \
   --snapshot-dir data/processed/snapshots/phase2b/2026-12-03 \
-  --out data/processed/reports/scenes-draft-3.md     # --overwrite para regenerarlo
+  --out data/processed/reports/scenes-draft-5.md     # --overwrite para regenerarlo
 ```
 
-El informe a revisar es `data/processed/reports/scenes-draft-3.md`, generado el
-2026-12-04 con el catálogo `2026-12-03-5` y `phase2b/2026-12-03`. Sumando las 104
-definiciones, la regla alcanzaría 2.192 coincidencias de grupo, 65 de ellas de grupos de
+El informe a revisar es `data/processed/reports/scenes-draft-5.md`, generado el
+2026-12-04 con el catálogo `2026-12-03-5` y `phase2b/2026-12-03`. Sumando las 105
+definiciones, la regla alcanzaría 2.228 coincidencias de grupo, 73 de ellas de grupos de
 la biblioteca; un grupo que cumple varias definiciones cuenta varias veces, así que no
-son grupos distintos. Los anteriores (`scenes-draft.md` y `scenes-draft-2.md`) quedan
-superados; todavía dicen que una definición descartada se borra: no lo hagas.
+son grupos distintos. Los anteriores (`scenes-draft.md` a `scenes-draft-4.md`) quedan
+superados; los dos primeros todavía dicen que una definición descartada se borra: no lo
+hagas.
 
 El informe da por definición, revisada o no, cuántos grupos cumplen la regla, cuántos
 son de la biblioteca, cuántos quedan fuera por debutar tarde y cuántos artistas no son
@@ -386,7 +386,7 @@ publica y de nombres que hoy son un género. Con un catálogo sin álbumes avisa
 que puede ser anterior a las reglas de la fase 2. Para aprobar una escena, pon
 `reviewed = true` en su entrada; se aplica en la siguiente fusión. Para descartarla,
 **déjala con `reviewed = false`**, que no tiene ningún efecto, y no borres la entrada:
-una prueba exige entre 100 y 150 definiciones y hay 104.
+una prueba exige entre 100 y 150 definiciones y hay 105.
 
 ### Álbumes
 
@@ -706,9 +706,8 @@ nombre a su ficha de MusicBrainz (marcados `name_match`) y 25 tienen identificad
   2,21 GB cada una) y `2026-12-03-5` (8,45 GB), a la que apunta `catalog.sqlite`. La
   publicación del 2026-12-04 borró `2026-12-03` y `2026-12-03-2`. Con el
   `--keep-previous` por defecto, la siguiente publicación de `2026-12-03` borraría `-3`.
-- `data/processed/rehearsal` (unos 8 GB, el ensayo) sigue en disco; borrarlo necesita
-  permiso del usuario.
-- Quedaban 181 GB libres (`df --si`) el 2026-12-04 tras la construcción. Cada versión
+- El ensayo (`data/processed/rehearsal`) se borró el 2026-12-04.
+- Quedaban 176 GB libres (`df -h`) el 2026-12-04 tras borrarlo. Cada versión
   nueva ocupa unos 8,45 GB y se conservan al menos tres.
 
 ## Otros procesos y datos

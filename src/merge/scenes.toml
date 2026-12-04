@@ -760,6 +760,37 @@ last_year = 1982
 reviewed = false
 
 [[scene]]
+name = "rock radical vasco"
+places = [
+  { country = "Spain", city = "Bilbao" },
+  { country = "Spain", city = "San Sebastián" },
+  { country = "Spain", city = "Vitoria-Gasteiz" },
+  { country = "Spain", city = "Pamplona" },
+  { country = "Spain", city = "Irun" },
+  { country = "Spain", city = "Barakaldo" },
+  { country = "Spain", city = "Santurtzi" },
+  { country = "Spain", city = "Sestao" },
+  { country = "Spain", city = "Errenteria" },
+  { country = "Spain", city = "Salvatierra/Agurain" },
+  { country = "Spain", city = "Tolosa" },
+  { country = "Spain", city = "Eibar" },
+  { country = "Spain", city = "Beasain" },
+  { country = "Spain", city = "Ordizia" },
+  { country = "Spain", city = "Zarautz" },
+  { country = "Spain", city = "Lasarte-Oria" },
+  { country = "Spain", city = "Guipúzcoa" },
+  { country = "Spain", city = "Azkoitia" },
+  { country = "Spain", city = "Mutriku" },
+  { country = "Spain", city = "Guernica" },
+  { country = "Spain", city = "Lekeitio" },
+  { country = "Spain", city = "Zaldibar" },
+]
+genres = ["punk", "punk rock", "hardcore punk", "ska punk"]
+first_year = 1980
+last_year = 1990
+reviewed = false
+
+[[scene]]
 name = "leningrad rock club"
 places = [{ country = "Russian Federation", city = "Sankt-Peterburg" }]
 genres = ["post punk", "new wave", "rock"]

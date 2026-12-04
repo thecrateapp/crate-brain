@@ -387,8 +387,10 @@ ninguna escena del borrador está revisada.
   y un debut no posterior al último año. El debut es el menor entre el año de formación
   y el primer lanzamiento que cuenta para la época. Las personas y los demás tipos solo
   reciben escenas por tag o P135: su ciudad es la de nacimiento. Como máximo 5
-  escenas, primero las de tag o P135. El borrador (`src/merge/scenes.toml`, 104
-  escenas, ninguna revisada) se revisa con `src.eval.scene_report`, que cuenta solo
+  escenas, primero las de tag o P135. El rock radical vasco cuenta como escena aunque
+  tenga identidad política (decidido el 2026-12-04). El borrador
+  (`src/merge/scenes.toml`, 105 escenas, ninguna revisada) se revisa con
+  `src.eval.scene_report`, que cuenta solo
   grupos con el tipo y el debut de un snapshot. Una definición descartada se deja con
   `reviewed = false`: una prueba exige entre 100 y 150 entradas.
 - **Álbumes:** un `AlbumProfile` por `release-group` con título y un primer crédito
@@ -425,9 +427,12 @@ ninguna escena del borrador está revisada.
 ## 15. Fase 2b: integración con Crate y actualización automática
 
 Estado: propuesta pendiente de aprobación. Confirmado el 2026-12-03: Crate consulta el
-catálogo bajo demanda y habrá «Infer facets» de álbum con géneros, década y sello. Se
-ejecuta después de la fase 2 y antes de las fases 3 a 5. Requiere un plan por
-repositorio.
+catálogo bajo demanda y habrá «Infer facets» de álbum con géneros, década y sello.
+Confirmado el 2026-12-04: el servicio corre en el servidor de Crate en un contenedor
+propio, las facetas de confianza baja se ocultan, la publicación en el servidor es
+automática y «Infer facets» de álbum tiene respaldo con LLM. Queda por elegir el canal
+(15.4). Se ejecuta después de la fase 2 y antes de las fases 3 a 5. Requiere un plan
+por repositorio.
 
 ### 15.1 Punto de partida en Crate (comprobado el 2026-12-03)
 
@@ -435,9 +440,11 @@ repositorio.
   diario y al entrar contenido nuevo.
 - El MBID se toma del primero de cinco resultados de búsqueda por nombre con similitud
   de 80 o más (`app/crate/musicbrainz_ext.py`), así que puede ser erróneo.
-- El PR #487, abierto sobre `main`, añade facetas de artista (`scene`, `era`, `origin`,
-  `label`) con confianza y procedencia, e inferencia con LLM solo para revisión. Las
-  consumen radio, mezclas y listas. Añade migraciones.
+- El PR #487, fusionado en `main` el 2026-12-03 (`ca057d8e1`), deja que un tag crudo se
+  traduzca en un género y una faceta (`80s hardcore` → `hardcore punk` y época 1980s),
+  añade facetas de artista (`scene`, `era`, `origin`, `label`) con confianza y
+  procedencia, la acción «Infer facets» solo para revisión y su consumo en listas
+  inteligentes, radio, Paths y mezclas de inicio. Añade las migraciones 173 a 178.
 - «Infer facets» existe solo para artistas (tarea `infer_artist_facets`). Los álbumes
   tienen «Enrich» (`process_new_content`), sin inferencia de facetas.
 - Los trabajos periódicos se declaran en `app/crate/scheduler.py`. La exploración no
@@ -482,8 +489,8 @@ Se usa SQLite porque en servicio nadie escribe: es un fichero (8,45 GB el public
 2026-12-04, con álbumes y tracks), no añade otro servidor de base de datos y se publica o
 se revierte cambiando un enlace. La búsqueda por nombre no tolera erratas. La API no
 tiene autenticación. El p95 de las consultas de artistas por MBID, nombre o búsqueda
-parcial, medido en la estación de trabajo sobre el ensayo del 2026-12-04, está entre 1,9
-y 4,5 ms; en el servidor no se ha medido.
+parcial, medido en la estación de trabajo sobre el catálogo publicado el 2026-12-04,
+está entre 1,0 y 2,6 ms; en el servidor no se ha medido.
 
 | Ruta | Estado |
 |---|---|
@@ -510,6 +517,15 @@ y sello.
   `127.0.0.1`) y una imagen solo con las dependencias del servicio.
 - La publicación copia a un temporal, verifica una suma y cambia el enlace. La API ya
   recoge el catálogo nuevo sin reiniciar.
+
+**Canal (por elegir).** Se recomienda la API REST.
+
+| Canal | A favor | En contra |
+|---|---|---|
+| API REST por HTTP en la red interna | ya existe; Crate habla así con otros de sus contenedores; el catálogo cambia sin tocar Crate | un cliente HTTP y un salto de red |
+| Fichero SQLite montado en los trabajadores de Crate | sin servicio ni red | Crate dependería del esquema, la resolución de nombres habría que moverla o duplicarla y cada cambio de fichero afecta a varios contenedores |
+| Cola en Redis | reutiliza los trabajadores | pregunta y respuesta por cola es más compleja y no aporta nada con este volumen |
+| gRPC | contrato tipado | herramientas nuevas sin beneficio a este volumen |
 
 ### 15.5 Consulta desde Crate
 
@@ -550,7 +566,10 @@ catálogo no cubra alimenta la decisión de la fase 6.
 - No hay escena.
 - Sin `release-group` MBID se busca por MBID de artista y título; solo vale un
   candidato único y nunca se aplica sin revisión.
-- Sin dato en el catálogo, la dimensión queda vacía.
+- Respaldo con LLM, como en artistas: solo para las dimensiones sin valor de confianza
+  alta o media, con los valores del catálogo como datos de partida y siempre para
+  revisión. Si las tres están cubiertas, no se llama. El enriquecimiento automático no
+  llama al LLM.
 
 ### 15.7 Almacenamiento, precedencia e identidad
 
@@ -587,22 +606,25 @@ géneros y tracks. Así `crate-brain` deja de necesitar Postgres y el volcado co
 - Disco: no caben dos juegos completos de volcados. Cada fuente se sustituye después de
   verificar su descarga; se conservan dos snapshots. Este borrado se aprueba con el
   plan.
-- La publicación en el servidor es un paso aparte y manual.
+- La publicación en el servidor es automática: tras construir y validar, el mismo
+  comando envía el catálogo desde la estación de trabajo, verifica la suma, cambia el
+  enlace, comprueba la salud del servicio y, si falla, vuelve al anterior. Usa una
+  credencial limitada al directorio del catálogo, guardada fuera del repositorio.
+- En el servidor se conservan la versión nueva y la anterior. Con 8,45 GB por versión
+  hacen falta unos 25 GB libres mientras se copia (estimación).
 
 ### 15.10 Entregas
 
 1. `crate-brain`: rutas por lotes, opción de escucha, imagen, comando de actualización
-   y temporizador. El `meta` de álbum ya lo dio la fase 2.
+   con publicación en el servidor y temporizador. El `meta` de álbum ya lo dio la
+   fase 2.
 2. Crate, artistas: tabla, cliente, consulta en el enriquecimiento y en «Infer facets»,
-   sincronización y vista de administración de solo lectura.
-3. Crate, álbumes: consulta en el enriquecimiento y «Infer facets» de álbum.
+   sincronización y vista de administración de solo lectura. Parte del modelo de facetas
+   del PR #487; sus migraciones van después de la 178.
+3. Crate, álbumes: consulta en el enriquecimiento y «Infer facets» de álbum con
+   respaldo LLM.
 4. Crate y `crate-brain`: exportación de la biblioteca.
 
 ### 15.11 Por confirmar
 
-- Servidor de Crate como destino del servicio.
-- Esperar a que se fusione el PR #487 antes de la entrega 2, para no chocar en
-  migraciones ni duplicar el modelo de facetas.
-- Ocultar las facetas de confianza baja.
-- Publicación en el servidor manual y no automática.
-- Si «Infer facets» de álbum tendrá respaldo con LLM. De entrada, no.
+- Canal entre Crate y el servicio (15.4); se recomienda la API REST.
