@@ -502,6 +502,28 @@ En la construcción real del 2026-12-04, `extract_local_library` sobre `phase2b`
 canónico tiene 136.662 perfiles de track, 64.770 con géneros. El resto del desglose
 anterior no se ha vuelto a contar.
 
+## Actualizar con volcados nuevos
+
+```sh
+.venv/bin/python -m src.update.run --check          # solo informa: no descarga nada
+.venv/bin/python -m src.update.run                  # actualiza
+.venv/bin/python -m src.update.run --resume AAAA-MM-DD   # continúa la ejecución fallida
+```
+
+La orden busca el volcado verificable más reciente de MusicBrainz, Discogs y Wikidata,
+lo descarga a `data/downloads/` (reanudable) y, **con la suma correcta, sustituye y borra
+para siempre el anterior**. Después extrae en `data/processed/snapshots/auto/<fecha>/`
+(las fuentes sin cambios se enlazan), exporta la biblioteca del Postgres local (si no
+responde, reutiliza la anterior), funde, construye y publica el catálogo con el límite de
+cobertura, y conserva **solo los dos snapshots automáticos más recientes**; los hechos a
+mano no se tocan. Si no hay volcados ni extractores nuevos, no construye nada. Si algo
+falla, se detiene, no reintenta y el catálogo servido no cambia.
+
+El estado y el registro de cada etapa quedan en `data/processed/update/<fecha>/`. Wikidata
+solo se actualiza si hay un volcado fechado cubierto por su fichero de sumas. La primera
+ejecución calcula la suma de los volcados que ya están en `data/` para no bajarlos de
+nuevo si coinciden. `--no-publish` omite el envío al servidor.
+
 ## Pipeline anterior
 
 Los scripts siguientes preceden al catálogo, que no lee sus salidas. Están sustituidos,
