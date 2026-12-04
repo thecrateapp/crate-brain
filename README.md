@@ -396,8 +396,8 @@ lectura; de `mb_release` toma el estado oficial y nunca lee `discogs_release`):
 
 ```sh
 .venv/bin/python -m src.eval.scene_report --catalog data/processed/catalog/catalog.sqlite \
-  --snapshot-dir data/processed/snapshots/auto/2026-12-04 \
-  --out data/processed/reports/scenes-draft-6.md     # --overwrite para regenerarlo
+  --snapshot-dir data/processed/snapshots/phase2b/2026-12-03 \
+  --out data/processed/reports/scenes-draft-5.md     # --overwrite para regenerarlo
 ```
 
 El informe a revisar es `data/processed/reports/scenes-draft-5.md`, generado el
@@ -530,7 +530,10 @@ falla, se detiene, no reintenta y el catálogo servido no cambia.
 Con `CRATE_BRAIN_PUSH_TARGET` (un destino de `rsync`, fuera del repositorio) la última
 etapa envía el catálogo al servidor y espera a que quede en servicio; sin la variable, la
 publicación es solo local. A mano: `.venv/bin/python -m src.publish.push --catalog
-data/processed/catalog/catalog.sqlite`. El catálogo llega a `incoming/` y su suma después;
+data/processed/catalog/catalog.sqlite`. Una ejecución completada, también con
+`--no-publish`, queda anotada en `data/processed/update/last.json`: las siguientes no
+construyen ni envían nada hasta que cambie un volcado o un extractor, así que el catálogo
+`2026-12-04` solo llegará a un servidor con ese envío a mano. El catálogo llega a `incoming/` y su suma después;
 en el servidor, `src.publish.activate` lo verifica, cambia el enlace, comprueba que la API
 informa de la versión nueva y, si no, vuelve a la anterior. Allí **quedan la versión nueva
 y la anterior; las demás se borran**.
