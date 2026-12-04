@@ -357,7 +357,7 @@ def test_track_meta_has_sourced_facets(client):
     assert all(facet["sources"] for facet in body["meta"]["facets"].values())
 
 
-@pytest.mark.parametrize("entity,title", [(FP_TRACK, "Polly"), ("local-track:3", "Breed")])
+@pytest.mark.parametrize("entity,title", [(FP_TRACK, "Polly"), ("local-track:uid-3", "Breed")])
 def test_track_by_entity_id(client, entity, title):
     assert client.get(f"/v1/tracks/{entity}").json()["profile"]["track"] == title
 
@@ -365,11 +365,11 @@ def test_track_by_entity_id(client, entity, title):
 def test_track_is_found_by_a_recording_id_that_is_not_its_entity_id(client, out):
     db = sqlite3.connect(out / "catalog.sqlite")
     db.execute("UPDATE tracks SET recording_mbid='merged-recording' "
-               "WHERE entity_id='local-track:3'")
+               "WHERE entity_id='local-track:uid-3'")
     db.commit()
     db.close()
     body = client.get("/v1/tracks/merged-recording").json()
-    assert body["meta"]["id"] == "local-track:3"
+    assert body["meta"]["id"] == "local-track:uid-3"
 
 
 def test_unknown_track_is_404_and_logged(client, miss_log):
