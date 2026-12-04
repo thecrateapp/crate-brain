@@ -381,7 +381,7 @@ def test_catalog_without_releases_still_publishes(canonical_without_releases, ou
 **Resultado (2026-12-04):**
 
 - Step 1: `local_library` extraído (136.682 registros, 0 errores, 44 s, 704 MB) y canónico construido en `phase2b/2026-12-03` (1.004 s, 2.677 MB; sin fuentes ausentes).
-- Step 2: ensayo en `data/processed/rehearsal` (403 s, 8,45 GB; el directorio sigue en disco) y una sola publicación: `2026-12-03-5` (416 s, 669 MB). Borró `2026-12-03` y `2026-12-03-2`.
+- Step 2: ensayo en `data/processed/rehearsal` (403 s, 8,45 GB; borrado después con permiso) y una sola publicación: `2026-12-03-5` (416 s, 669 MB). Borró `2026-12-03` y `2026-12-03-2`.
 - Step 3: evaluación con la API sobre el ensayo y repetida sobre el publicado (p95 por identificador o nombre entre 1,0 y 1,3 ms). Sellos desde lanzamientos: cumplido. Memoria menor de 4 GB: cumplido. p95 menor de 50 ms por identificador o nombre: cumplido. Reconstrucción menor de 12 h: **no demostrado**, solo estimada por etapas.
 - Step 4: artistas con escena 807 (ninguna definición revisada); el borrador completo daría 2.192 coincidencias de grupo sumadas por definición, 65 de la biblioteca; artistas con sellos 1.022.028; álbumes 4.368.882, 1.512.722 con género; grabaciones locales resueltas 47.802 de 47.802; catálogo 8,45 GB; época pico de The Rolling Stones `1960s`.
 - Step 5: referencia regenerada (100 candidatos sin verificar; no había filas verificadas; los nombres de la biblioteca se quedan, por decisión del usuario) y resultados en commit. La revisión final de la rama se hizo antes de esta tarea y los commits posteriores tuvieron una revisión acotada, aprobada.
