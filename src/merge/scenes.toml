@@ -788,7 +788,7 @@ places = [
 genres = ["punk", "punk rock", "hardcore punk", "ska punk"]
 first_year = 1980
 last_year = 1990
-reviewed = false
+reviewed = true
 
 [[scene]]
 name = "leningrad rock club"

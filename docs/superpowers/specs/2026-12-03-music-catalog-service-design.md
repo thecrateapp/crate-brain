@@ -388,8 +388,8 @@ ninguna escena del borrador está revisada.
   y el primer lanzamiento que cuenta para la época. Las personas y los demás tipos solo
   reciben escenas por tag o P135: su ciudad es la de nacimiento. Como máximo 5
   escenas, primero las de tag o P135. El rock radical vasco cuenta como escena aunque
-  tenga identidad política (decidido el 2026-12-04). El borrador
-  (`src/merge/scenes.toml`, 105 escenas, ninguna revisada) se revisa con
+  tenga identidad política (decidido el 2026-12-04) y es la primera definición revisada.
+  El borrador (`src/merge/scenes.toml`, 105 escenas, 1 revisada) se revisa con
   `src.eval.scene_report`, que cuenta solo
   grupos con el tipo y el debut de un snapshot. Una definición descartada se deja con
   `reviewed = false`: una prueba exige entre 100 y 150 entradas.
@@ -430,9 +430,9 @@ Estado: propuesta pendiente de aprobación. Confirmado el 2026-12-03: Crate cons
 catálogo bajo demanda y habrá «Infer facets» de álbum con géneros, década y sello.
 Confirmado el 2026-12-04: el servicio corre en el servidor de Crate en un contenedor
 propio, las facetas de confianza baja se ocultan, la publicación en el servidor es
-automática y «Infer facets» de álbum tiene respaldo con LLM. Queda por elegir el canal
-(15.4). Se ejecuta después de la fase 2 y antes de las fases 3 a 5. Requiere un plan
-por repositorio.
+automática, «Infer facets» de álbum tiene respaldo con LLM y Crate habla con el
+servicio por API REST. Se ejecuta después de la fase 2 y antes de las fases 3 a 5.
+Requiere un plan por repositorio.
 
 ### 15.1 Punto de partida en Crate (comprobado el 2026-12-03)
 
@@ -518,7 +518,8 @@ y sello.
 - La publicación copia a un temporal, verifica una suma y cambia el enlace. La API ya
   recoge el catálogo nuevo sin reiniciar.
 
-**Canal (por elegir).** Se recomienda la API REST.
+**Canal:** API REST por HTTP en la red interna (decidido el 2026-12-04). Alternativas
+consideradas:
 
 | Canal | A favor | En contra |
 |---|---|---|
@@ -624,7 +625,3 @@ géneros y tracks. Así `crate-brain` deja de necesitar Postgres y el volcado co
 3. Crate, álbumes: consulta en el enriquecimiento y «Infer facets» de álbum con
    respaldo LLM.
 4. Crate y `crate-brain`: exportación de la biblioteca.
-
-### 15.11 Por confirmar
-
-- Canal entre Crate y el servicio (15.4); se recomienda la API REST.

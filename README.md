@@ -359,9 +359,10 @@ el catálogo), `genres` (nombres de la taxonomía), `first_year`, `last_year` op
   solo reciben escenas por tag o P135.
 - Como máximo 5 escenas, primero las de tag o P135.
 
-El borrador actual tiene 105 escenas, ninguna revisada: en el catálogo publicado hay
-escena en 807 artistas (15 de la biblioteca), y solo con nombres de los nueve que la
-taxonomía ya reconocía. Para revisar el borrador contra un catálogo publicado y un snapshot con `mb_artist` y `mb_release_group` completos (solo
+El borrador actual tiene 105 escenas y una revisada, el rock radical vasco. El catálogo
+publicado es anterior a esa aprobación: hay escena en 807 artistas (15 de la
+biblioteca), y solo con nombres de los nueve que la taxonomía ya reconocía. La escena
+aprobada entrará en la siguiente publicación. Para revisar el borrador contra un catálogo publicado y un snapshot con `mb_artist` y `mb_release_group` completos (solo
 lectura; de `mb_release` toma el estado oficial y nunca lee `discogs_release`):
 
 ```sh
