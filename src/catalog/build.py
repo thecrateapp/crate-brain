@@ -21,18 +21,14 @@ from typing import Callable, Sequence
 import pyarrow.parquet as pq
 
 from src.catalog import coverage
+from src.catalog.names import CURRENT, DATED, SUFFIX
 from src.common.album_order import ALBUM_ORDER
 
 BATCH = 20_000
-CURRENT = "catalog.sqlite"
 KEEP_PREVIOUS = 2
 # Floors of a real build, from the command line; ``build`` itself asks for no albums.
 MIN_ARTISTS = 3_000_000
 MIN_ALBUMS = 4_000_000
-# The unsuffixed name is the first publication of its version; later ones count from 2.
-SUFFIX = r"(?:-([2-9]|[1-9]\d+))?\.sqlite"
-# Only dated versions can be ordered, so only they are ever deleted.
-DATED = re.compile(r"catalog-(\d{4}-\d{2}-\d{2})" + SUFFIX)
 SCHEMA = """
 CREATE TABLE artists(
   mbid TEXT PRIMARY KEY, name TEXT, disambiguation TEXT, country TEXT, begin_date TEXT,

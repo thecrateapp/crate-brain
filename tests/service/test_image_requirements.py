@@ -69,7 +69,7 @@ def test_service_requirements_are_a_subset_with_the_same_bounds():
     assert lines("requirements-service.txt") <= lines("requirements.txt")
 
 
-@pytest.mark.parametrize("module", ["src.service.app"])
+@pytest.mark.parametrize("module", ["src.service.app", "src.publish.activate"])
 def test_service_imports_with_only_what_the_image_installs(module):
     result = import_with_only(module, installed_closure("requirements-service.txt"))
     assert result.returncode == 0, result.stderr[-1500:]
