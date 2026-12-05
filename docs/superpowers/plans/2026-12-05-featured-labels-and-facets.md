@@ -25,6 +25,8 @@
 - Reconstruir canónico o catálogo, publicar, fusionar y subir necesitan permiso del usuario en ese momento.
 - Código, identificadores y mensajes en inglés; documentación en español.
 - Rama de trabajo `feat/featured-labels`, creada desde `docs/facets-and-labels-2`. No se fusiona `fix/tag-label-rules`.
+- Se ejecuta en un worktree (superpowers:using-git-worktrees): el servicio de prueba corre desde el checkout principal y, si se reinicia, serviría código a medio hacer. En el worktree, `.venv/bin/…` significa `"$MAIN/.venv/bin/…"` y los datos reales se leen de `"$MAIN/data/…"`, con `MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")`.
+- Las pruebas construyen `FeaturedLabel` directamente (con MBIDs cortos como `L1` o `L-UA`), sin pasar por `load()`. Las que pasan un TOML, como la orden del informe con `--labels`, usan UUIDs.
 
 ## Decisiones que apruebas con el plan
 
@@ -36,7 +38,7 @@ El diseño no las fijaba.
 | P2 | El actualizador **no** detecta cambios del registro ni del código de fusión: aplicarlos exige reconstruir a mano, con tu permiso, o esperar a la siguiente ejecución con volcados nuevos | hoy pasa igual con `scenes.toml` | ampliar la huella: marcar una entrada bastaría para que la siguiente ejecución reconstruya y publique |
 | P3 | El «primer año» de un disco es el de la edición oficial fechada más antigua de MusicBrainz **o** Discogs | si MusicBrainz solo conoce la reedición, Discogs evita contarla como original. A cambio, un año erróneo y temprano convierte originales en reedición | solo MusicBrainz |
 | P4 | La mayoría para confianza alta se cuenta sobre las ediciones de MusicBrainz del primer año. Si solo Discogs sostiene el original, baja | sumar las dos fuentes cuenta dos veces la misma edición física | sumar ambas |
-| P5 | En un sello `marked` de una palabra, la marca solo vale al principio del tag (`sun records` sí, `blue sun records` no). Un nombre de varias palabras sin marca, solo como tag entero | es el arreglo de falsos positivos que aprobaste en la rama anterior | marca en cualquier posición |
+| P5 | En un sello `marked`, una marca tras un nombre de una palabra solo vale al principio del tag (`sun records` sí, `blue sun records` no). El tag entero (`sun`, `factory`) lo sigue nombrando, como dice el diseño | es el arreglo de falsos positivos que aprobaste en la rama anterior | marca en cualquier posición |
 | P6 | El catálogo gana `release_years` con todas las ediciones oficiales fechadas, para saber si tu copia es posterior | el catálogo solo guarda 20 ediciones por álbum. Coste estimado, sin medir: unos 450 MB | usar solo esas 20: 320 de tus copias presentes en el volcado no salen en ellas (no medido cuántas son oficiales con fecha) |
 | P7 | `GET /v1/labels/{slug}/albums` devuelve por defecto `role=original` | coincide con la radio | todos los roles |
 | P8 | La edición de tu copia solo se pide por el lote de álbumes (`release_mbid`) | es la vía que usará Crate | parámetro también en `GET` |
@@ -404,12 +406,13 @@ def test_title_marks(title, marks):
 **Reglas:**
 - Grafías de una entrada: `facet` y `aliases`. `names` devuelve esas grafías sin repetir, `facet` primero.
 - `anywhere`: cada grafía, sola o seguida de un marcador, en cualquier posición.
-- `marked`: el núcleo de una grafía es ella sin los marcadores finales. Núcleo de una palabra: solo con marcador y abriendo el tag. Núcleo de varias: con marcador (propio o añadido) en cualquier posición; sin marcador, solo como tag entero.
+- `marked`: lo nombran (a) el tag entero igual a una de sus grafías y (b) una forma marcada dentro del tag: una grafía seguida de un marcador, o una grafía que ya termina en marcador. Si esa forma, sin sus marcadores finales, es una sola palabra, solo cuenta cuando abre el tag (P5).
 - Se conservan el orden (las más largas primero, sin solaparse, resultado en orden del tag) y las reglas de géneros de `taxonomy` (`_cuts_genre`, `_holds_genre`, `takes_genre`).
 - Se eliminan `SUFFIXES`, `BARE`, `ORDINARY`, `EXCLUDED`, `CLAIMING`, el parámetro `reserved`, y en el catálogo `LABEL_ROWS`, `MIN_LABEL_ARTISTS`, `_load_labels` y la tabla `labels`.
 - El servicio construye la taxonomía con las filas de `featured_labels` como entradas revisadas; sin esa tabla, sin sellos.
+- Comprobado el 2026-12-05: nada en `src/publish`, `src/update`, `src/eval` ni `deploy` lee la tabla `labels` (`run_eval.py` cuenta la faceta `labels` de los perfiles, que no cambia).
 
-- [ ] **Step 1: reescribe las pruebas.** Registro de prueba: `sub pop` (anywhere, takes_genre, alias `sub pop records`), `oihuka`, `motown`, `metal blade` (alias `metal blade records`) en anywhere; `sun` (alias `sun records`), `2 tone records` (alias `two tone records`), `bcore` (alias `bcore disc`) en marked; `rephlex` sin revisar. `Taxonomy(["punk", "grunge"], labels=…)`.
+- [ ] **Step 1: reescribe las pruebas.** Registro de prueba: `sub pop` (anywhere, takes_genre, alias `sub pop records`), `oihuka`, `motown`, `metal blade` (alias `metal blade records`) en anywhere; `sun` (alias `sun records`), `2 tone records` (alias `two tone records`), `bcore` (alias `bcore disc`), `factory` y `epitaph` en marked; `rephlex` sin revisar. `Taxonomy(["punk", "grunge"], labels=…)`.
 
 | Tag | Géneros | Sellos (primer nombre) |
 |---|---|---|
@@ -417,12 +420,15 @@ def test_title_marks(title, marks):
 | `sub pop grunge` | `grunge` | `sub pop` |
 | `sub pop` | ninguno | `sub pop` |
 | `motown` | ninguno | `motown`, y escena `motown` |
-| `sun records`, `sun records rockabilly` | — | `sun` |
-| `sun`, `sun is shining`, `blue sun records` | — | ninguno |
+| `sun`, `sun records`, `sun records rockabilly` | — | `sun` |
+| `sun is shining`, `blue sun`, `blue sun records` | — | ninguno |
+| `factory`, `factory records` | — | `factory` |
+| `epitaph` | — | `epitaph` |
+| `factory floor`, `epitaph metal` | — | ninguno |
 | `2 tone records`, `ska two tone records` | — | `2 tone records` |
 | `2 tone`, `two tone` | — | ninguno |
-| `bcore disc`, `bcore records` | — | `bcore` |
-| `punk bcore disc`, `bcore` | — | ninguno |
+| `bcore`, `bcore disc`, `bcore records` | — | `bcore` |
+| `punk bcore`, `punk bcore disc` | — | ninguno |
 | `metal blade records` | `heavy metal` | `metal blade` |
 | `heavy metal blade records` | `heavy metal` | ninguno |
 | `rephlex`, `bad boy records`, `black label society`, `field recordings` | — | ninguno |
@@ -458,7 +464,8 @@ def test_title_marks(title, marks):
 - [ ] **Step 3: implementa.**
 - [ ] **Step 4:** la misma orden → PASS.
 - [ ] **Step 5: informe sobre datos reales, solo lectura.** Comprueba antes que no corre ningún ETL (`ps -eo pid,etime,args | grep -E 'src[./](etl|merge|catalog)' | grep -v grep`) y que `OUT` es un directorio temporal:
-  `nice -n 19 ionice -c3 .venv/bin/python -m src.eval.label_report --snapshot-dir data/processed/snapshots/auto/2026-12-04 --out "$OUT/label-report.md"`
+  `nice -n 19 ionice -c3 "$MAIN/.venv/bin/python" -m src.eval.label_report --snapshot-dir "$MAIN/data/processed/snapshots/auto/2026-12-04" --out "$OUT/label-report.md"`
+  (desde el worktree, con `MAIN` como en las restricciones globales)
   → una sección por cada una de las 77 entradas; `relapse` con más de 100 álbumes `original` en la biblioteca (la medida previa, solo MusicBrainz y ese identificador, fue 140). Apunta tiempo y memoria. El informe nombra artistas de la biblioteca: no se versiona.
 - [ ] **Step 6: commit** `feat: report featured label candidates and sample accuracy`
 
