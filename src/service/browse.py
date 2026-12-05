@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 
 from src.common.album_order import ALBUM_ORDER
 from src.common.names import normalize_name
+from src.merge.facet_values import RANK
 from src.service import facets
 from src.service.db import _key, _marks, _rows
 from src.service.resolve import ALBUM_COLUMNS, _albums, _version
@@ -24,6 +25,7 @@ MAX_PAGE = 500
 # Far beyond any discography, and well within what SQLite accepts.
 MAX_OFFSET = 10_000_000
 Role = Literal["original", "reissue", "undated"]
+Confidence = Literal["low", "medium", "high"]
 LABEL_COLUMNS = ("slug, name, aliases_json, mbids_json, discogs_ids_json, albums_original, "
                  "albums_reissue, albums_undated, artists")
 SCENE_COLUMNS = "slug, name, first_year, last_year, artists"
@@ -89,36 +91,58 @@ def _album_page(db: sqlite3.Connection, condition: str, parameters: list, limit:
     return _page(db, limit, offset, total, "albums", _albums(db, rows, _version(db)))
 
 
+def _confident(minimum: str) -> tuple[str, list[str]]:
+    """The condition on a relation's confidence, and its parameters; none for the lowest."""
+    wanted = [name for name, rank in RANK.items() if rank >= RANK[minimum]]
+    if len(wanted) == len(RANK):
+        return "", []
+    return f" AND confidence IN ({_marks(wanted)})", wanted
+
+
 def label_albums(db: sqlite3.Connection, slug: str, roles: list[str], limit: int,
-                 offset: int) -> dict | None:
+                 offset: int, minimum: str = "low") -> dict | None:
     row = _find(db, "featured_labels", "slug", slug)
     if row is None:
         return None
+    confident, wanted = _confident(minimum)
     # A subquery rather than a join, in which ``rg_mbid`` would be ambiguous.
     condition = ("rg_mbid IN (SELECT rg_mbid FROM album_labels "
-                 f"WHERE slug=? AND role IN ({_marks(roles)}))")
-    return _album_page(db, condition, [row["slug"], *roles], limit, offset)
+                 f"WHERE slug=? AND role IN ({_marks(roles)}){confident})")
+    return _album_page(db, condition, [row["slug"], *roles, *wanted], limit, offset)
 
 
 def _artist_entry(row: sqlite3.Row, albums: int) -> dict:
     return {"id": row["mbid"], "name": row["name"], "country": row["country"], "albums": albums}
 
 
-def label_artists(db: sqlite3.Connection, slug: str, limit: int, offset: int) -> dict | None:
-    """The artists with original discs on a label, the one with most first."""
+def label_artists(db: sqlite3.Connection, slug: str, limit: int, offset: int,
+                  minimum: str = "low") -> dict | None:
+    """The artists with original discs on a label, the one with most first.
+
+    Only discs of at least ``minimum`` confidence count, and each artist has the best
+    confidence among them.
+    """
     row = _find(db, "featured_labels", "slug, artists", slug)
     if row is None:
         return None
+    confident, wanted = _confident(minimum)
+    originals = f"FROM album_labels WHERE slug=? AND role='original'{confident}"
+    parameters = [row["slug"], *wanted]
+    total = row["artists"] if not wanted else db.execute(
+        f"SELECT count(DISTINCT artist_mbid) {originals}", parameters).fetchone()[0]
+    rank = " ".join(f"WHEN '{name}' THEN {value}" for name, value in RANK.items())
     # CROSS JOIN: the label's rows lead, never the millions of artists.
-    rows = _rows(db, """
-      SELECT a.mbid, a.name, a.country, n.albums
-      FROM (SELECT artist_mbid, count(*) AS albums FROM album_labels
-            WHERE slug=? AND role='original' GROUP BY artist_mbid) n
+    rows = _rows(db, f"""
+      SELECT a.mbid, a.name, a.country, n.albums, n.best
+      FROM (SELECT artist_mbid, count(*) AS albums, max(CASE confidence {rank} END) AS best
+            {originals} GROUP BY artist_mbid) n
       CROSS JOIN artists a ON a.mbid = n.artist_mbid
       ORDER BY n.albums DESC, a.mbid LIMIT ? OFFSET ?
-    """, [row["slug"], limit, offset])
-    return _page(db, limit, offset, row["artists"], "artists",
-                 [_artist_entry(found, found["albums"]) for found in rows])
+    """, [*parameters, limit, offset])
+    names = {value: name for name, value in RANK.items()}
+    return _page(db, limit, offset, total, "artists",
+                 [{**_artist_entry(found, found["albums"]), "confidence": names[found["best"]]}
+                  for found in rows])
 
 
 def _scene_summary(row: sqlite3.Row) -> dict:
@@ -202,12 +226,15 @@ def router(open_catalog: Callable[[], ContextManager[sqlite3.Connection]],
 
     @routes.get("/v1/labels/{slug}/albums")
     def albums_of_label(slug: str, role: list[Role] = Query(["original"]),
-                        limit: int = limit, offset: int = offset):
-        return answer("label", slug, label_albums, list(dict.fromkeys(role)), limit, offset)
+                        limit: int = limit, offset: int = offset,
+                        min_confidence: Confidence = "low"):
+        return answer("label", slug, label_albums, list(dict.fromkeys(role)), limit, offset,
+                      min_confidence)
 
     @routes.get("/v1/labels/{slug}/artists")
-    def artists_of_label(slug: str, limit: int = limit, offset: int = offset):
-        return answer("label", slug, label_artists, limit, offset)
+    def artists_of_label(slug: str, limit: int = limit, offset: int = offset,
+                         min_confidence: Confidence = "low"):
+        return answer("label", slug, label_artists, limit, offset, min_confidence)
 
     @routes.get("/v1/scenes")
     def scene_list(q: str = query):

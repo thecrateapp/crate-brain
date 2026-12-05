@@ -333,8 +333,8 @@ proceso de Python (598 MB como máximo, en `mb_release`). El nombre del director
 | `GET /v1/tags/normalize?q=80s%20spanish%20rap` | descompone el tag en `genres`, `eras`, `origin_countries`, `labels`, `scenes`, `moods` y `sonic_traits` |
 | `GET /v1/labels?q=` | sellos destacados con nombre o alias que contiene `q`, con discos por rol y artistas |
 | `GET /v1/labels/{slug}` | un sello, con sus MBID e IDs de Discogs |
-| `GET /v1/labels/{slug}/albums?role=original&limit=100&offset=0` | sus álbumes por primera fecha; `role` es `original` (por defecto), `reissue` o `undated`, repetible |
-| `GET /v1/labels/{slug}/artists?limit=100&offset=0` | artistas con algún disco `original`, primero el que más tiene |
+| `GET /v1/labels/{slug}/albums?role=original&limit=100&offset=0` | sus álbumes por primera fecha; `role` es `original` (por defecto), `reissue` o `undated`, repetible; `min_confidence` (`low` por defecto, `medium`, `high`) filtra por la confianza de la relación |
+| `GET /v1/labels/{slug}/artists?limit=100&offset=0` | artistas con algún disco `original`, primero el que más tiene, cada uno con la mejor confianza de esos discos; con `min_confidence` solo cuentan los que la alcanzan |
 | `GET /v1/scenes?q=` y `GET /v1/scenes/{slug}` | escenas, con sus años (solo las revisadas) y artistas |
 | `GET /v1/scenes/{slug}/albums?limit=100&offset=0` | álbumes de sus artistas publicados dentro de los años de la escena; ninguno si no tiene años |
 | `GET /v1/scenes/{slug}/artists?limit=100&offset=0` | sus artistas, primero los más prolíficos, con cuántos álbumes tienen dentro de los años |
@@ -373,8 +373,9 @@ reconoce. Cada entrada dice cómo vale en un tag (`src/merge/labels.py`):
 
 Una entrada con `takes_genre` se queda con el género de su nombre (`sub pop grunge` →
 `grunge`, sin `pop`). El tag entero de un sello `marked` basta, así que tags que quizá
-no hablen del sello (`sarah`, `sun`, `chess`, `münster`, que se compara sin diéresis)
-dan sello. Un catálogo anterior a los sellos destacados responde `labels: []`.
+no hablen del sello (`sarah`, `sun`, `chess`) dan sello. La entrada `munster` es
+`anywhere` y se compara sin diéresis: `münster` la nombra también dentro de un tag más
+largo. Un catálogo anterior a los sellos destacados responde `labels: []`.
 
 Las rutas por lotes reciben `{"items": [...]}` y devuelven `{"catalog_version",
 "results"}` en el orden pedido, con `status` (`found` o `not_found`), `profile`, `meta` y
@@ -473,6 +474,11 @@ Para revisar la lista:
 3. Reconstruye a mano (fusión y catálogo), con permiso. **El actualizador no detecta
    cambios del registro ni del código de fusión**: sin reconstruir, un sello nuevo no
    tiene efecto hasta la siguiente ejecución con volcados nuevos.
+
+**Con el temporizador mensual activo, eso ocurre sin pedir permiso:** la primera
+ejecución que reconstruya con este código publica los sellos revisados, `facet_values` y
+los sellos en los tags (en local y, si el envío está configurado, en el servidor), esté o
+no medida la exactitud. Hoy no hay ningún temporizador instalado.
 
 Para medir la exactitud, sobre un canónico construido con este código:
 
@@ -746,9 +752,9 @@ pasos 8 y 10 pertenece a la vía aparcada.
   el catálogo no los tiene como álbum. Un disco compartido cuenta solo para el artista del
   álbum, el primero acreditado.
 - Un `original` puede venir de una licencia del primer año o solo de Discogs (confianza
-  media o baja); `GET /v1/labels/{slug}/albums` no filtra por confianza. Exigir confianza
-  alta tampoco vale tal cual: en `creation` solo 1 de los 232 tracks `original` de la
-  biblioteca la tiene.
+  media o baja). Las rutas de un sello no filtran salvo que se pida `min_confidence`.
+  Exigir confianza alta no vale tal cual: en `creation` solo 1 de los 232 tracks
+  `original` de la biblioteca la tiene.
 - El año de la primera publicación es el de la edición fechada más antigua: una fecha
   errónea y temprana convierte originales en reediciones.
 - `labels` sale de los lanzamientos: `release-group` con release oficial en MusicBrainz y

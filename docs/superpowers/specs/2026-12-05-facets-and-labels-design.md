@@ -84,7 +84,9 @@ reviewed = false
   registro con `reviewed = true`: validados el 2026-12-05 como muestra inicial. Se
   añadirán más (ver 9.5).
 - **Consecuencia:** el registro tiene efecto desde la siguiente fusión y construcción del
-  catálogo; el actualizador no detecta un cambio del registro (decisión P2).
+  catálogo; el actualizador no detecta un cambio del registro (decisión P2). Con el
+  temporizador activo, la primera ejecución que reconstruya publica los sellos sin otro
+  permiso, esté o no medida la exactitud (sección 10). Hoy no hay temporizador instalado.
 
 ## 4. Pertenencia de un disco a un sello
 
@@ -201,7 +203,9 @@ Esa rama no se fusiona: este cambio la deja sin objeto.
 - Rutas nuevas: `GET /v1/labels?q=`, `GET /v1/labels/{slug}`,
   `GET /v1/labels/{slug}/albums?role=&limit=&offset=`, `GET /v1/labels/{slug}/artists` y las
   equivalentes de `/v1/scenes`. Sirven para explorar fuera de la biblioteca; las radios
-  sobre tu colección usan lo guardado en Crate.
+  sobre tu colección usan lo guardado en Crate. Las dos de discos y artistas de un sello
+  admiten `min_confidence` (por defecto, todo), y cada artista lleva la mejor confianza de
+  sus discos originales.
 
 ## 9. Crate
 

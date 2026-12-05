@@ -133,11 +133,59 @@ def test_label_artists_go_by_original_discs(client):
     body = get(client, "/v1/labels/dgc/artists")
     # The Stones only have a reissue there.
     assert body["artists"] == [
-        {"id": FRANK, "name": "Frank Zappa", "country": "United States", "albums": 2},
-        {"id": MBID, "name": "Nirvana", "country": "United States", "albums": 1}]
+        {"id": FRANK, "name": "Frank Zappa", "country": "United States", "albums": 2,
+         "confidence": "high"},
+        {"id": MBID, "name": "Nirvana", "country": "United States", "albums": 1,
+         "confidence": "high"}]
     assert (body["total"], body["limit"], body["offset"]) == (2, 100, 0)
     assert [a["id"] for a in get(client, "/v1/labels/dgc/artists", limit=1, offset=1)["artists"]
             ] == [MBID]
+
+
+@pytest.fixture
+def graded(catalog, tmp_path, miss_log):
+    """Frank Zappa's discs on DGC are medium and low, Nirvana's only low."""
+    path = tmp_path / "graded.sqlite"
+    shutil.copy(catalog.resolve(), path)
+    db = sqlite3.connect(path)
+    for rg, confidence in ((FIRST, "medium"), (SECOND, "low"), (RG, "low")):
+        db.execute("UPDATE album_labels SET confidence=? WHERE rg_mbid=? AND slug='dgc'",
+                   [confidence, rg])
+    db.commit()
+    db.close()
+    return TestClient(create_app(path, miss_log))
+
+
+def rated(body):
+    return [(a["id"], a["albums"], a["confidence"]) for a in body["artists"]]
+
+
+def test_a_label_artist_has_the_confidence_of_its_best_original_disc(graded):
+    body = get(graded, "/v1/labels/dgc/artists")
+    assert rated(body) == [(FRANK, 2, "medium"), (MBID, 1, "low")]
+    assert body["total"] == 2
+
+
+@pytest.mark.parametrize("minimum,artists,albums", [
+    ("low", [(FRANK, 2, "medium"), (MBID, 1, "low")], [RG, FIRST, SECOND]),
+    ("medium", [(FRANK, 1, "medium")], [FIRST]),
+    ("high", [], [])])
+def test_label_pages_can_ask_for_a_minimum_confidence(graded, minimum, artists, albums):
+    found = get(graded, "/v1/labels/dgc/artists", min_confidence=minimum)
+    assert (rated(found), found["total"]) == (artists, len(artists))
+    listed = get(graded, "/v1/labels/dgc/albums", min_confidence=minimum)
+    assert (ids(listed), listed["total"]) == (albums, len(albums))
+
+
+def test_the_total_of_a_filtered_page_counts_beyond_it(graded):
+    body = get(graded, "/v1/labels/dgc/artists", min_confidence="medium", offset=1)
+    assert (body["artists"], body["total"]) == ([], 1)
+
+
+@pytest.mark.parametrize("route", ["albums", "artists"])
+def test_an_unknown_confidence_is_422(client, route):
+    response = client.get(f"/v1/labels/dgc/{route}", params={"min_confidence": "sure"})
+    assert response.status_code == 422
 
 
 def test_scenes_are_listed_and_filtered(client):
@@ -179,6 +227,8 @@ def test_an_unknown_slug_is_a_logged_miss(client, miss_log, path, kind):
 @pytest.mark.parametrize("call", [
     lambda db: browse.label_albums(db, "dgc", ["original", "reissue"], 100, 0),
     lambda db: browse.label_artists(db, "dgc", 100, 0),
+    lambda db: browse.label_albums(db, "dgc", ["original"], 100, 0, "medium"),
+    lambda db: browse.label_artists(db, "dgc", 100, 0, "medium"),
     lambda db: browse.scene_albums(db, "seattle-grunge", 100, 0),
     lambda db: browse.scene_artist_page(db, "seattle-grunge", 100, 0),
 ])
