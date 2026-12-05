@@ -288,7 +288,7 @@ def test_without_release_source_albums_have_no_editions(tmp_path):
 
 def test_canonical_albums_parquet(tmp_path):
     root = build_root(tmp_path / "2026-12-03", album_tables())
-    manifest = build_canonical.run(root, date(2026, 12, 3))
+    manifest = build_canonical.run(root, date(2026, 12, 3), labels=())
     table = pq.read_table(root / "canonical" / "albums.parquet")
     assert table.column_names == ["rg_mbid", "artist_mbid", "title_norm", "first_date",
                                   "official", "profile_json", "facets_json", "content_hash"]

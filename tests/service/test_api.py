@@ -89,7 +89,7 @@ def catalog_tables():
 
 def publish(root, out):
     build_root(root, catalog_tables())
-    build_canonical.run(root, date(2026, 12, 3))
+    build_canonical.run(root, date(2026, 12, 3), labels=())
     build(root / "canonical", out, 1, [])
 
 

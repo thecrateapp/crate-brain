@@ -44,6 +44,9 @@ ORIGINAL_TYPES = {"Album", "Single", "EP"}
 DERIVED_TYPES = {"Compilation", "Live", "Remix", "DJ-mix"}
 EARLIEST_RECORDING = 1860
 MIN_PEAK_ALBUMS = 3
+STUDIO_TYPES = {"Album", "EP"}
+PRINCIPAL_SHARE = 0.15
+MAX_PRINCIPAL = 4
 YEAR = re.compile(r"\s*(\d{4})")
 # Codes MusicBrainz uses that pycountry lacks, or (CS) gives two former countries.
 UNLISTED_COUNTRIES = {"XK": "Kosovo"}
@@ -116,11 +119,37 @@ def _decade(year: int) -> str:
     return f"{year // 10 * 10}s"
 
 
+def _last_release_year(ev: ArtistEvidence, today: date) -> int:
+    """The latest year of the artist's own releases: later ones are posthumous."""
+    if ev.ended and _year(ev.end_date):
+        return min(today.year, _year(ev.end_date))
+    return today.year
+
+
+def principal_decades(ev: ArtistEvidence, today: date) -> list[str]:
+    """The decades that gather the artist's studio albums and EPs.
+
+    Each holds at least ``PRINCIPAL_SHARE`` of them; at most ``MAX_PRINCIPAL``, the
+    fullest first and then the earliest, returned in order.
+    """
+    last = _last_release_year(ev, today)
+    counts: Counter[str] = Counter()
+    for group in ev.release_groups:
+        year = _year(group.first_release_date)
+        if (group.official is False or year is None or not EARLIEST_RECORDING <= year <= last
+                or group.primary_type not in STUDIO_TYPES or group.secondary_types):
+            continue
+        counts[_decade(year)] += 1
+    total = counts.total()
+    fullest = sorted((decade for decade, count in counts.items()
+                      if count / total >= PRINCIPAL_SHARE),
+                     key=lambda decade: (-counts[decade], decade))
+    return sorted(fullest[:MAX_PRINCIPAL])
+
+
 def _release_years(ev: ArtistEvidence, today: date) -> list[tuple[int, bool]]:
     """Years of original releases, each flagged when it is a studio album."""
-    last = today.year
-    if ev.ended and _year(ev.end_date):
-        last = min(last, _year(ev.end_date))
+    last = _last_release_year(ev, today)
     years = []
     for group in ev.release_groups:
         year = _year(group.first_release_date)

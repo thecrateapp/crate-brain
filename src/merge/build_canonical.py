@@ -8,6 +8,7 @@ import os
 import resource
 from datetime import date
 from pathlib import Path
+from typing import Sequence
 
 import duckdb
 import pyarrow as pa
@@ -15,9 +16,14 @@ import pyarrow.parquet as pq
 
 from src.common.names import normalize_name
 from src.etl.incremental import content_hash
+from src.merge import featured_labels
+from src.merge import scenes as scene_dictionary
 from src.merge.albums import AlbumEvidence, build_album, iter_albums
 from src.merge.evidence import ArtistEvidence, genre_vocabulary, iter_evidence, missing_sources
-from src.merge.facets import build_profile
+from src.merge.facets import build_profile, principal_decades
+from src.merge.featured_labels import FeaturedLabel
+from src.merge.memberships import write_discography
+from src.merge.scenes import SceneDefinition
 from src.merge.taxonomy import Taxonomy
 from src.merge.tracks import check_tracks, iter_track_rows
 
@@ -26,7 +32,8 @@ ARTISTS = pa.schema([
     ("mbid", pa.string()), ("name", pa.string()), ("disambiguation", pa.string()),
     ("country", pa.string()), ("begin_date", pa.string()), ("end_date", pa.string()),
     ("rg_count", pa.int64()), ("local_priority", pa.bool_()), ("profile_json", pa.string()),
-    ("facets_json", pa.string()), ("content_hash", pa.string())])
+    ("facets_json", pa.string()), ("principal_decades", pa.list_(pa.string())),
+    ("content_hash", pa.string())])
 NAMES = pa.schema([("mbid", pa.string()), ("name_norm", pa.string()), ("kind", pa.string())])
 ALBUMS = pa.schema([
     ("rg_mbid", pa.string()), ("artist_mbid", pa.string()), ("title_norm", pa.string()),
@@ -54,6 +61,7 @@ def artist_row(ev: ArtistEvidence, taxonomy: Taxonomy, today: date) -> dict:
         "rg_count": len(ev.release_groups), "local_priority": ev.local_priority,
         "profile_json": profile.model_dump_json(),
         "facets_json": json.dumps(facets, ensure_ascii=False, sort_keys=True),
+        "principal_decades": principal_decades(ev, today),
     }
     row["content_hash"] = content_hash([row, list(ev.aliases)])
     return row
@@ -113,16 +121,47 @@ def _write_tracks(root: Path, out: Path, taxonomy: Taxonomy) -> dict[str, int]:
     return counts
 
 
-def run(root: Path, today: date) -> dict:
-    """Write ``root/canonical``; its manifest appears only once everything is written."""
+def _write_json(path: Path, value: object) -> None:
+    temporary = path.with_name(f"{path.name}.tmp")
+    temporary.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _write_labels(root: Path, out: Path, labels: Sequence[FeaturedLabel],
+                  scenes: Sequence[SceneDefinition], today: date) -> dict:
+    """Write the label relations, the edition years, the registry used and the scene years."""
+    counts = write_discography(root, out / "albums.parquet", labels, out, today)
+    _write_json(out / "featured_labels.json",
+                [featured_labels.as_record(label) for label in labels])
+    _write_json(out / "scenes.json", [
+        {"name": scene.name, "first_year": scene.first_year, "last_year": scene.last_year}
+        for scene in scenes if scene.reviewed])
+    found = set(pq.read_table(out / "album_labels.parquet", columns=["slug"])
+                .column("slug").unique().to_pylist())
+    without = sorted(label.slug for label in labels if label.slug not in found)
+    if without:
+        print(f"canonical: labels without albums: {', '.join(without)}", flush=True)
+    return {**counts, "featured_labels": len(labels), "labels_without_albums": without}
+
+
+def run(root: Path, today: date, labels: Sequence[FeaturedLabel] | None = None,
+        scenes: Sequence[SceneDefinition] | None = None) -> dict:
+    """Write ``root/canonical``; its manifest appears only once everything is written.
+
+    ``labels`` and ``scenes`` default to the shipped files; only reviewed entries count.
+    """
     root = Path(root)
+    # Both fail on a bad file before any work is done.
+    labels = featured_labels.reviewed(featured_labels.load() if labels is None else labels)
+    scenes = scene_dictionary.load() if scenes is None else tuple(scenes)
     # Fails now rather than after the artists and albums.
     check_tracks(root)
     out = root / "canonical"
     out.mkdir(parents=True, exist_ok=True)
     (out / "manifest.json").unlink(missing_ok=True)
     vocabulary = genre_vocabulary(root)
-    taxonomy = Taxonomy(vocabulary)
+    # Without labels: tags read by the merge say nothing about the featured ones.
+    taxonomy = Taxonomy(vocabulary, scenes=scenes)
     counts = {"artists": 0, "with_genres": 0, "local": 0}
     targets = {"artists": ARTISTS, "names": NAMES}
     writers = {name: pq.ParquetWriter(out / f"{name}.parquet.tmp", schema)
@@ -157,6 +196,7 @@ def run(root: Path, today: date) -> dict:
         os.replace(out / f"{name}.parquet.tmp", out / f"{name}.parquet")
     (out / "vocabulary.json").write_text(
         json.dumps(vocabulary, ensure_ascii=False), encoding="utf-8")
+    counts.update(_write_labels(root, out, labels, scenes, today))
     manifest = {"version": root.name, **counts, "missing_sources": missing_sources(root)}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024

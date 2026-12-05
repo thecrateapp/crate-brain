@@ -23,7 +23,7 @@ TODAY = date(2026, 12, 3)
 
 def make_canonical(root, tables=None):
     build_root(root, tables or sample_tables())
-    build_canonical.run(root, TODAY)
+    build_canonical.run(root, TODAY, labels=())
     return root / "canonical"
 
 

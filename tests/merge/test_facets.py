@@ -6,7 +6,8 @@ import pytest
 
 from src.dataset.schema import ArtistProfile, Era
 from src.merge.evidence import ArtistEvidence, LocalAudio, ReleaseGroup, WikidataClaim
-from src.merge.facets import build_profile, country_name, era_of, origin_of, score_genres
+from src.merge.facets import (build_profile, country_name, era_of, origin_of,
+                              principal_decades, score_genres)
 from src.merge.taxonomy import Taxonomy
 
 TODAY = date(2026, 12, 3)
@@ -102,6 +103,34 @@ def test_peak_needs_three_albums():
     two = evidence(release_groups=(album("1971"), album("1972")))
     three = evidence(release_groups=(album("1971"), album("1972"), album("1973")))
     assert (era_of(two, TODAY).peak_era, era_of(three, TODAY).peak_era) == (None, "1970s")
+
+
+def albums_of(**years):
+    """``albums_of(_1990=8)``: eight studio albums released in 1990."""
+    return tuple(album(year.lstrip("_")) for year, count in years.items() for _ in range(count))
+
+
+@pytest.mark.parametrize("groups,decades", [
+    (albums_of(_1990=8, _2000=2), ["1990s", "2000s"]),
+    (albums_of(_1990=18, _2000=2), ["1990s"]),
+    (albums_of(_1990=17, _2000=3), ["1990s", "2000s"]),
+    (albums_of(_1960=1, _1970=1, _1980=1, _1990=1, _2000=1, _2010=1),
+     ["1960s", "1970s", "1980s", "1990s"]),
+    (albums_of(_1960=2, _1970=2, _1980=2, _1990=3, _2000=3),
+     ["1960s", "1970s", "1990s", "2000s"]),
+    ((ReleaseGroup("Single", (), "1990", True),), []),
+    ((album("1990", "Live"),), []),
+    ((ReleaseGroup("EP", (), "1980", None),), ["1980s"]),
+    ((), []),
+])
+def test_principal_decades(groups, decades):
+    assert principal_decades(evidence(release_groups=groups), TODAY) == decades
+
+
+def test_principal_decades_ignore_unofficial_and_posthumous_releases():
+    groups = (*albums_of(_1990=4), album("1985", official=False), album("2005"))
+    ev = evidence(release_groups=groups, ended=True, end_date="1999")
+    assert principal_decades(ev, TODAY) == ["1990s"]
 
 
 def test_weighted_scores():

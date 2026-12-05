@@ -342,16 +342,16 @@ def test_library_extracted_before_tracks_is_a_clear_error(tmp_path):
 
 def test_canonical_build_rejects_an_old_library_before_writing(tmp_path):
     root = build_root(tmp_path / "2026-12-03", track_tables())
-    build_canonical.run(root, date(2026, 12, 3))
+    build_canonical.run(root, date(2026, 12, 3), labels=())
     _forget_tracks(root)
     with pytest.raises(SourceError, match="re-extract local_library"):
-        build_canonical.run(root, date(2026, 12, 3))
+        build_canonical.run(root, date(2026, 12, 3), labels=())
     assert (root / "canonical" / "manifest.json").exists()
 
 
 def test_canonical_tracks_parquet(tmp_path):
     root = build_root(tmp_path / "2026-12-03", track_tables())
-    manifest = build_canonical.run(root, date(2026, 12, 3))
+    manifest = build_canonical.run(root, date(2026, 12, 3), labels=())
     table = pq.read_table(root / "canonical" / "tracks.parquet")
     assert table.column_names == ["entity_id", "recording_mbid", "artist_key", "title_norm",
                                   "profile_json", "facets_json"]
@@ -372,7 +372,7 @@ def test_snapshot_without_a_library_still_builds(tmp_path):
     tables = {k: v for k, v in track_tables().items() if k != "local_library"}
     root = build_root(tmp_path / "2026-12-03", tables)
     assert not (root / "local_library").exists()
-    manifest = build_canonical.run(root, date(2026, 12, 3))
+    manifest = build_canonical.run(root, date(2026, 12, 3), labels=())
     assert manifest["artists"] > 0 and manifest["tracks"] == 0
     assert "local_library" in manifest["missing_sources"]
     assert pq.read_table(root / "canonical" / "tracks.parquet").num_rows == 0
