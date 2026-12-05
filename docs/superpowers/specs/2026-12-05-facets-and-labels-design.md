@@ -270,12 +270,17 @@ por la escena. La confianza la asignan reglas y **su acierto no está medido**.
 - Las versiones se pueden excluir o exigir; por defecto no se excluye ninguna. Las marcas
   del título, de confianza baja, no filtran mientras estén por debajo del nivel mínimo.
 
-### 9.5 Añadir sellos y escenas validadas desde el admin (pendiente de diseño)
+### 9.5 Gestionar sellos y escenas desde el admin (segunda iteración, sin diseñar)
 
-Pedido el 2026-12-05: poder añadir con facilidad, desde el admin de Crate, sellos y
-escenas validadas, que siguen el mismo patrón (una entrada de registro revisada). **No
-está diseñado ni hecho; necesita su propio diseño.** Ese diseño tendrá que decidir, al
-menos:
+Pedido el 2026-12-05: poder añadir con facilidad, desde la interfaz de admin de Crate,
+sellos y escenas validadas, que siguen el mismo patrón (una entrada de registro
+revisada), y que además el LLM pueda sugerirlas. Queda para la segunda iteración. **No
+está diseñado, planificado ni hecho; necesita su propio diseño.**
+
+Se mantienen las reglas de esta entrega: una sugerencia del LLM no tiene efecto hasta que
+la apruebas, y ningún identificador suyo vale sin comprobarlo contra el catálogo.
+
+Ese diseño tendrá que decidir, al menos:
 
 - dónde vive la lista que manda (el TOML del repositorio, Crate o ambos) y cómo llega a
   `crate-brain`;
@@ -283,7 +288,12 @@ menos:
   mano, o en la siguiente ejecución del actualizador con volcados nuevos, porque este no
   detecta cambios del registro (decisión P2);
 - cómo se valida una entrada antes de aceptarla (identificadores de MusicBrainz,
-  homónimos, forma de reconocerla en un tag), lo que hoy se mira en el informe de sellos.
+  homónimos, forma de reconocerla en un tag), lo que hoy se mira en el informe de sellos;
+- de dónde salen los candidatos y su vista previa en la interfaz: el catálogo solo guarda
+  los sellos del registro, así que buscar otro sello, ver sus ediciones y homónimos o
+  cuántos discos ganaría una escena exige datos o rutas nuevas en `crate-brain`;
+- qué sugiere el LLM (sellos, escenas con lugares, géneros y años, o ambos), con qué datos
+  de la biblioteca y cuándo se le pide.
 
 ## 10. Exactitud
 
