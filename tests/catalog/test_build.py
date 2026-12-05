@@ -521,29 +521,10 @@ def test_track_facet_without_source_is_rejected(releases_canonical, out, facet):
         build(releases_canonical, out, 1, [])
 
 
-def label_rows(artists, albums):
-    db = sqlite3.connect(":memory:")
-    db.executescript(catalog_build.SCHEMA)
-    db.executemany("INSERT INTO artists(mbid, local_priority, profile_json) VALUES (?,?,?)",
-                   [(mbid, local, json.dumps({"labels": labels}))
-                    for mbid, local, labels in artists])
-    db.executemany("INSERT INTO albums(rg_mbid, artist_mbid, profile_json) VALUES (?,?,?)",
-                   [(rg, artist, json.dumps({"editions": [{"labels": labels}]}))
-                    for rg, artist, labels in albums])
-    catalog_build._load_labels(db)
-    return dict(db.execute("SELECT name, artists FROM labels"))
-
-
-def test_labels_table_keeps_widely_used_and_library_labels():
-    artists = [(f"big{n}", 0, ["Big", "Almost"] if n < 19 else ["Big"]) for n in range(20)]
-    artists += [("mine", 1, ["Mine"]), ("other", 0, ["Elsewhere", "Shared"])]
-    albums = [("r1", "mine", ["Edition Only", "Shared"]), ("r2", "other", ["Foreign Edition"])]
-    assert label_rows(artists, albums) == {"Big": 20, "Mine": 1, "Edition Only": 0, "Shared": 1}
-
-
-def test_a_built_catalog_has_its_labels(db):
-    # The only label of a library artist in the sample tables.
-    assert db.execute("SELECT name, artists FROM labels").fetchall() == [("United Artists", 1)]
+def test_the_catalog_has_no_open_label_table(db):
+    # Tags name only the featured labels, which have their own table.
+    tables = {name for name, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert "labels" not in tables and "featured_labels" in tables
 
 
 MADCHESTER = {"mbid": "B", "tag": "madchester", "votes": 3, "is_genre": False}

@@ -30,8 +30,6 @@ KEEP_PREVIOUS = 2
 # Floors of a real build, from the command line; ``build`` itself asks for no albums.
 MIN_ARTISTS = 3_000_000
 MIN_ALBUMS = 4_000_000
-# A label is recognised in tags with this many artists, or when the library has it.
-MIN_LABEL_ARTISTS = 20
 SCHEMA = """
 CREATE TABLE artists(
   mbid TEXT PRIMARY KEY, name TEXT, disambiguation TEXT, country TEXT, begin_date TEXT,
@@ -60,7 +58,6 @@ CREATE TABLE tracks(
   entity_id TEXT PRIMARY KEY, recording_mbid TEXT, artist_key TEXT, title_norm TEXT,
   profile_json TEXT, facets_json TEXT);
 CREATE TABLE vocabulary(term TEXT PRIMARY KEY);
-CREATE TABLE labels(name TEXT PRIMARY KEY, artists INTEGER);
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
 """
 # Created after loading, which is much faster than keeping them up to date. Both album
@@ -80,22 +77,6 @@ ALBUM_LABEL_COLUMNS = ("rg_mbid", "artist_mbid", "slug", "label_mbid", "role", "
                        "sources", "first_year", "first_year_editions", "first_year_total",
                        "countries")
 RELEASE_YEAR_COLUMNS = ("release_mbid", "rg_mbid", "year", "first_year")
-# The labels a tag may name, with the artists whose ``labels`` facet carries each. A
-# library artist's facet keeps only a few, so the editions of their albums count too.
-LABEL_ROWS = f"""
-WITH used AS (
-  SELECT l.value AS name, count(*) AS artists, max(a.local_priority) AS local
-  FROM artists a, json_each(a.profile_json, '$.labels') l GROUP BY l.value),
-edition AS (
-  SELECT DISTINCT l.value AS name
-  FROM albums b JOIN artists a ON a.mbid = b.artist_mbid,
-       json_each(b.profile_json, '$.editions') e, json_each(e.value, '$.labels') l
-  WHERE a.local_priority > 0)
-SELECT name, artists FROM used
-WHERE artists >= {MIN_LABEL_ARTISTS} OR local > 0 OR name IN (SELECT name FROM edition)
-UNION ALL
-SELECT name, 0 FROM edition WHERE name NOT IN (SELECT name FROM used)
-"""
 
 
 class CatalogError(RuntimeError):
@@ -151,11 +132,6 @@ def _load_optional(db: sqlite3.Connection, canonical: Path, table: str,
                      published(row, json.loads(row["profile_json"])), row["facets_json"])
             rows.append(tuple(row[column] for column in columns))
         db.executemany(insert, rows)
-
-
-def _load_labels(db: sqlite3.Connection) -> None:
-    """Fill ``labels`` from the artists and albums already loaded."""
-    db.execute("INSERT INTO labels " + LABEL_ROWS)
 
 
 def _read_list(path: Path) -> list:
@@ -274,7 +250,6 @@ def _load(db: sqlite3.Connection, canonical: Path) -> None:
     for index in INDEXES:
         db.execute(index)
     _count_featured_labels(db)
-    _load_labels(db)
     db.execute("INSERT INTO meta VALUES (?,?)", [coverage.META_KEY, json.dumps(dict(counts))])
 
 

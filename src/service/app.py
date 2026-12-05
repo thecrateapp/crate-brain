@@ -19,6 +19,7 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 
+from src.merge.featured_labels import FeaturedLabel, from_record
 from src.merge.taxonomy import Taxonomy
 from src.service import batch, browse
 from src.service.browse import MAX_OFFSET, MAX_PAGE, MAX_QUERY
@@ -30,6 +31,19 @@ LOGGER = logging.getLogger(__name__)
 
 def _meta(db: sqlite3.Connection) -> dict[str, str]:
     return dict(db.execute("SELECT key, value FROM meta").fetchall())
+
+
+def _featured_labels(db: sqlite3.Connection) -> list[FeaturedLabel]:
+    """The registry the catalog was built with; one built before it names no label."""
+    if not _has_table(db, "featured_labels"):
+        return []
+    rows = db.execute("SELECT name, aliases_json, mbids_json, discogs_ids_json, tag_match, "
+                      "takes_genre FROM featured_labels ORDER BY slug")
+    return [from_record({"facet": name, "aliases": json.loads(aliases),
+                         "mbids": json.loads(mbids), "discogs_ids": json.loads(discogs_ids),
+                         "tag_match": tag_match, "takes_genre": bool(takes_genre),
+                         "reviewed": True})
+            for name, aliases, mbids, discogs_ids, tag_match, takes_genre in rows]
 
 
 def create_app(catalog: Path, miss_log: Path) -> FastAPI:
@@ -140,10 +154,7 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
             taxonomy = taxonomies.get(version)
             if taxonomy is None:
                 terms = [row[0] for row in db.execute("SELECT term FROM vocabulary ORDER BY rowid")]
-                # A catalog built before the labels table names none.
-                labels = (db.execute("SELECT name, artists FROM labels")
-                          if _has_table(db, "labels") else ())
-                taxonomy = Taxonomy(terms, labels=labels)
+                taxonomy = Taxonomy(terms, labels=_featured_labels(db))
                 taxonomies.clear()
                 taxonomies[version] = taxonomy
         return taxonomy.analyze(q).model_dump(mode="json")

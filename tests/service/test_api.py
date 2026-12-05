@@ -455,13 +455,17 @@ def change_catalog(out, *statements):
     db.close()
 
 
-def test_tag_normalize_reports_the_labels(out, client):
-    change_catalog(out, "INSERT OR REPLACE INTO labels VALUES ('Harbour Records', 30)")
+def test_tag_normalize_reports_the_featured_labels(out, client):
+    change_catalog(out, "INSERT INTO featured_labels(slug, name, aliases_json, mbids_json, "
+                        "discogs_ids_json, tag_match, takes_genre) VALUES "
+                        "('harbour', 'harbour', '[\"harbour sound\"]', '[\"L-H\"]', '[]', "
+                        "'anywhere', 0)")
     body = client.get("/v1/tags/normalize", params={"q": "harbour records grunge"}).json()
-    assert body["labels"] == ["Harbour Records"]
+    assert body["labels"] == ["harbour", "harbour sound"]
+    assert [genre["name"] for genre in body["genres"]] == ["grunge"]
 
 
 def test_tag_normalize_works_on_a_catalog_without_labels(out, client):
-    change_catalog(out, "DROP TABLE labels")
-    response = client.get("/v1/tags/normalize", params={"q": "grunge"})
+    change_catalog(out, "DROP TABLE featured_labels")
+    response = client.get("/v1/tags/normalize", params={"q": "harbour records grunge"})
     assert (response.status_code, response.json()["labels"]) == (200, [])

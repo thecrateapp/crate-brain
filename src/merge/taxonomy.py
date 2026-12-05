@@ -13,6 +13,7 @@ from typing import Iterable, Sequence
 from src.dataset.schema import GenreMatch, GenreTagAnalysis
 from src.merge import scenes as scene_dictionary
 from src.merge.demonyms import DEMONYMS, LANGUAGE_AFTER, LANGUAGE_BEFORE, NO_COUNTRY, PLACES
+from src.merge.featured_labels import FeaturedLabel, reviewed
 from src.merge.labels import LabelIndex, LabelMatch
 from src.merge.scenes import SceneDefinition
 
@@ -190,10 +191,11 @@ def _tokens(value: str) -> tuple[str, ...]:
 class Taxonomy:
     def __init__(self, extra_genres: Iterable[str] = (),
                  scenes: Sequence[SceneDefinition] | None = None,
-                 labels: Iterable[tuple[str, int]] = ()) -> None:
+                 labels: Iterable[FeaturedLabel] = ()) -> None:
         """``scenes`` defaults to the shipped dictionary; only reviewed entries are used.
 
-        ``labels`` are the ``(name, artists)`` record labels a tag may name.
+        ``labels`` are the featured labels a tag may name, of which only the reviewed
+        ones count.
         """
         definitions = scene_dictionary.load() if scenes is None else tuple(scenes)
         self.scene_definitions = tuple(scene for scene in definitions if scene.reviewed)
@@ -229,10 +231,7 @@ class Taxonomy:
                              for term in (scene.name, *scene.aliases)
                              if (key := _tokens(term)) and key not in taken})
         self._longest = max(map(len, (*self._genres, *reserved, *self._scenes, *self._origins)))
-        # Scenes are not reserved: ``motown`` names both the scene and the label.
-        self._labels = LabelIndex(labels, _tokens, {
-            *self._genres, *self._moods, *self._traits, *self._origins,
-            *map(_tokens, (*AMBIGUOUS, *NON_GENRES))})
+        self._labels = LabelIndex(reviewed(labels), _tokens)
         self._cache: dict[tuple[str, tuple[str, ...]], GenreTagAnalysis] = {}
 
     def analyze(self, raw_tag: str, context: Sequence[str] = ()) -> GenreTagAnalysis:
