@@ -288,7 +288,8 @@ def test_artist_albums_go_by_first_date(client):
     assert (body["status"], body["total"], body["limit"], body["offset"]) == ("found", 4, 100, 0)
     for album in body["albums"]:
         AlbumProfile.model_validate(album["profile"])
-        assert set(album["meta"]) == {"id", "catalog_version", "first_date", "official", "facets"}
+        assert set(album["meta"]) == {
+            "id", "catalog_version", "first_date", "official", "facets", "facet_values"}
 
 
 def test_artist_album_pages_follow_each_other(client):
@@ -356,7 +357,7 @@ def test_track_meta_has_sourced_facets(client):
     body = client.get(f"/v1/tracks/{REC.upper()}").json()
     assert body["status"] == "found" and body["alternatives"] == []
     assert body["profile"]["release_group_mbid"] == RG
-    assert set(body["meta"]) == {"id", "catalog_version", "facets"}
+    assert set(body["meta"]) == {"id", "catalog_version", "facets", "facet_values"}
     assert (body["meta"]["id"], body["meta"]["catalog_version"]) == (REC, "first")
     assert set(body["meta"]["facets"]) == {
         "genres", "audio", "audio.moods", "artist_mbid", "release_group_mbid"}
@@ -427,7 +428,9 @@ def query_plans(path, call):
     (lambda db: lookups.get_album(db, RG), ["sqlite_autoindex_albums_1"]),
     (lambda db: lookups.find_album(db, MBID, "Nevermind"), ["albums_title"]),
     (lambda db: lookups.artist_albums(db, MBID, 100, 0), ["albums_artist", "albums_artist"]),
-    (lambda db: lookups.get_track(db, REC), ["sqlite_autoindex_tracks_1"]),
+    # A found track also reads its album, for what it inherits.
+    (lambda db: lookups.get_track(db, REC),
+     ["sqlite_autoindex_tracks_1", "sqlite_autoindex_albums_1"]),
     (lambda db: lookups.get_track(db, "merged-recording"),
      ["sqlite_autoindex_tracks_1", "tracks_recording"]),
 ])

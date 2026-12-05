@@ -14,9 +14,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from typing import Sequence
 
 from src.common.album_order import ALBUM_ORDER
 from src.common.names import normalize_name
+from src.service import facets
+from src.service.db import _has_table, _key, _rows
 
 DOMINANCE = 10
 MAX_ALTERNATIVES = 10
@@ -27,23 +30,8 @@ ALBUM_COLUMNS = "rg_mbid, first_date, official, profile_json, facets_json"
 TRACK_COLUMNS = "entity_id, profile_json, facets_json"
 
 
-def _rows(db: sqlite3.Connection, sql: str, parameters: list) -> list[sqlite3.Row]:
-    cursor = db.cursor()
-    cursor.row_factory = sqlite3.Row
-    return cursor.execute(sql, parameters).fetchall()
-
-
-def _key(identifier: str) -> str:
-    return identifier.strip().lower()
-
-
 def _version(db: sqlite3.Connection) -> str:
     return db.execute("SELECT value FROM meta WHERE key='catalog_version'").fetchone()[0]
-
-
-def _has_table(db: sqlite3.Connection, table: str) -> bool:
-    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-                      [table]).fetchone() is not None
 
 
 def _envelope(status: str, profile: dict | None = None, meta: dict | None = None,
@@ -69,9 +57,20 @@ def _alternative(row: sqlite3.Row) -> dict:
             "disambiguation": row["disambiguation"]}
 
 
+def _artists(db: sqlite3.Connection, rows: Sequence[sqlite3.Row], version: str) -> list[dict]:
+    """The entries of some artist rows, in order."""
+    entries = [_entry(row, row["mbid"], version, local_priority=bool(row["local_priority"]))
+               for row in rows]
+    if facets.available(db):
+        values = facets.for_artists(db, rows)
+        for row, entry in zip(rows, entries):
+            entry["meta"]["facet_values"] = values[row["mbid"]]
+    return entries
+
+
 def _artist(status: str, db: sqlite3.Connection, row: sqlite3.Row,
             others: list[sqlite3.Row] | None = None) -> dict:
-    entry = _entry(row, row["mbid"], _version(db), local_priority=bool(row["local_priority"]))
+    entry, = _artists(db, [row], _version(db))
     return _envelope(status, **entry, alternatives=[_alternative(r) for r in others or []])
 
 
@@ -120,9 +119,21 @@ def _official(row: sqlite3.Row) -> bool | None:
     return None if row["official"] is None else bool(row["official"])
 
 
-def _album(row: sqlite3.Row, version: str) -> dict:
-    return _entry(row, row["rg_mbid"], version, first_date=row["first_date"],
-                  official=_official(row))
+def _albums(db: sqlite3.Connection, rows: Sequence[sqlite3.Row], version: str,
+            releases: Sequence[str | None] | None = None) -> list[dict]:
+    """The entries of some album rows, in order; ``releases`` are the caller's copies."""
+    entries = [_entry(row, row["rg_mbid"], version, first_date=row["first_date"],
+                      official=_official(row)) for row in rows]
+    if facets.available(db):
+        values = facets.for_albums(db, list(zip(rows, releases or [None] * len(rows))))
+        for entry, found in zip(entries, values):
+            entry["meta"]["facet_values"] = found
+    return entries
+
+
+def _album(db: sqlite3.Connection, row: sqlite3.Row) -> dict:
+    entry, = _albums(db, [row], _version(db))
+    return _envelope("found", **entry)
 
 
 def _album_alternative(row: sqlite3.Row) -> dict:
@@ -137,7 +148,7 @@ def get_album(db: sqlite3.Connection, rg_mbid: str) -> dict | None:
     if not _has_table(db, "albums"):
         return None
     rows = _rows(db, f"SELECT {ALBUM_COLUMNS} FROM albums WHERE rg_mbid=?", [_key(rg_mbid)])
-    return _envelope("found", **_album(rows[0], _version(db))) if rows else None
+    return _album(db, rows[0]) if rows else None
 
 
 def find_album(db: sqlite3.Connection, artist_id: str, title: str) -> dict:
@@ -151,7 +162,7 @@ def find_album(db: sqlite3.Connection, artist_id: str, title: str) -> dict:
     if not rows:
         return not_found()
     if len(rows) == 1:
-        return _envelope("found", **_album(rows[0], _version(db)))
+        return _album(db, rows[0])
     return _envelope("ambiguous", alternatives=[_album_alternative(r) for r in rows])
 
 
@@ -170,7 +181,7 @@ def artist_albums(db: sqlite3.Connection, artist_id: str, limit: int, offset: in
         """, [key, limit, offset])
     return {**_envelope("found", meta={"id": key, "catalog_version": version}),
             "total": total, "limit": limit, "offset": offset,
-            "albums": [_album(row, version) for row in rows]}
+            "albums": _albums(db, rows, version)}
 
 
 def get_track(db: sqlite3.Connection, key: str) -> dict | None:
@@ -181,5 +192,8 @@ def get_track(db: sqlite3.Connection, key: str) -> dict | None:
         rows = _rows(db, f"SELECT {TRACK_COLUMNS} FROM tracks WHERE {column}=? LIMIT 1",
                      [_key(key)])
         if rows:
-            return _envelope("found", **_entry(rows[0], rows[0]["entity_id"], _version(db)))
+            entry = _entry(rows[0], rows[0]["entity_id"], _version(db))
+            if facets.available(db):
+                entry["meta"]["facet_values"] = facets.for_track(db, rows[0])
+            return _envelope("found", **entry)
     return None

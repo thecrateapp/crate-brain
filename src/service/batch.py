@@ -13,8 +13,8 @@ from typing import Iterable
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.common.names import normalize_name
-from src.service.resolve import (ALBUM_COLUMNS, COLUMNS, _album, _entry, _has_table, _key,
-                                 _rows, _version)
+from src.service.db import _has_table, _key, _marks, _rows
+from src.service.resolve import ALBUM_COLUMNS, COLUMNS, _albums, _artists, _version
 
 MAX_ITEMS = 200
 MAX_ID = 200
@@ -35,6 +35,8 @@ class AlbumItem(_Strict):
     id: str = Field(max_length=MAX_ID)
     title: str = Field(max_length=MAX_TEXT)
     artist: str = Field(max_length=MAX_TEXT)
+    # The release the caller holds, to say which edition their copy is.
+    release_mbid: str | None = Field(default=None, max_length=MAX_ID)
 
 
 class ArtistBatch(_Strict):
@@ -43,10 +45,6 @@ class ArtistBatch(_Strict):
 
 class AlbumBatch(_Strict):
     items: list[AlbumItem] = Field(min_length=1, max_length=MAX_ITEMS)
-
-
-def _marks(values: list) -> str:
-    return ",".join("?" * len(values))
 
 
 def _known_names(db: sqlite3.Connection, names: Iterable[str]) -> set[tuple[str, str]]:
@@ -70,14 +68,13 @@ def artists(db: sqlite3.Connection, items: list[ArtistItem]) -> dict:
         db, f"SELECT {COLUMNS} FROM artists a WHERE a.mbid IN ({_marks(keys)})", keys)}
     names = _known_names(db, (item.name for item in items))
     version = _version(db)
+    entries = dict(zip(rows, _artists(db, list(rows.values()), version)))
     results = []
     for item in items:
-        row = rows.get(_key(item.id))
-        entry = match = None
-        if row is not None:
-            entry = _entry(row, row["mbid"], version, local_priority=bool(row["local_priority"]))
-            match = (normalize_name(item.name), row["mbid"]) in names
-        results.append(_result(item.id, entry, name_match=match))
+        key = _key(item.id)
+        row = rows.get(key)
+        match = None if row is None else (normalize_name(item.name), row["mbid"]) in names
+        results.append(_result(item.id, entries.get(key), name_match=match))
     return {"catalog_version": version, "results": results}
 
 
@@ -90,14 +87,19 @@ def albums(db: sqlite3.Connection, items: list[AlbumItem]) -> dict:
                 f"WHERE rg_mbid IN ({_marks(keys)})", keys)}
     names = _known_names(db, (item.artist for item in items))
     version = _version(db)
+    # One entry per found item rather than per album: two items may hold different copies.
+    found = [(index, rows[key], item.release_mbid) for index, item in enumerate(items)
+             if (key := _key(item.id)) in rows]
+    entries = dict(zip((index for index, _, _ in found),
+                       _albums(db, [row for _, row, _ in found], version,
+                               [release for _, _, release in found])))
     results = []
-    for item in items:
+    for index, item in enumerate(items):
         row = rows.get(_key(item.id))
-        entry = title_match = artist_match = None
+        title_match = artist_match = None
         if row is not None:
-            entry = _album(row, version)
             title_match = normalize_name(item.title) == row["title_norm"]
             artist_match = (normalize_name(item.artist), row["artist_mbid"]) in names
-        results.append(_result(item.id, entry, title_match=title_match,
+        results.append(_result(item.id, entries.get(index), title_match=title_match,
                                artist_match=artist_match))
     return {"catalog_version": version, "results": results}
