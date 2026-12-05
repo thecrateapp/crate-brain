@@ -1,7 +1,15 @@
-"""Artist name normalisation shared by the catalog builder and the service."""
+"""Name normalisation shared by the catalog builder and the service."""
 from __future__ import annotations
 
+import re
 import unicodedata
+
+
+def facet_slug(value: str) -> str:
+    """The identifier Crate gives a facet value (its ``slugify_facet``)."""
+    folded = unicodedata.normalize("NFKD", value.strip().lower())
+    plain = folded.encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")
 
 
 def normalize_name(value: str) -> str:

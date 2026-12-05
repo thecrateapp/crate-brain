@@ -1,0 +1,704 @@
+# Featured record labels: the labels the catalog publishes as facets.
+#
+# facet        name of the facet; its slug is built the way Crate builds it
+# mbids        MusicBrainz label IDs, chosen by hand; homonyms are never joined by name
+# discogs_ids  Discogs label IDs beyond those MusicBrainz links to `mbids`
+# aliases      other spellings of the name
+# tag_match    "anywhere", or "marked": only with a marker such as "records", or as the whole tag
+# takes_genre  the name takes the genre inside it ("sub pop" does not also say "pop")
+# reviewed     only reviewed entries have any effect; only the user marks them
+#
+# The first 77 entries were validated by the user on 2026-12-05 as an initial sample.
+
+[[label]]
+facet = "sub pop"
+mbids = ["38dc88de-7720-4100-9d5b-3cdc41b0c474"]
+discogs_ids = []
+aliases = ["sub pop records"]
+tag_match = "anywhere"
+takes_genre = true
+reviewed = true
+
+[[label]]
+facet = "dischord"
+mbids = ["2954d038-b2af-495a-b3b7-ab8028c672c4"]
+discogs_ids = []
+aliases = ["dischord records"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "relapse"
+mbids = ["4189cc4f-fb38-4d62-8271-dbd247585117"]
+discogs_ids = []
+aliases = ["relapse records"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "warp"
+mbids = ["46f0f4cd-8aab-4b33-b698-f459faf64190"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "sst"
+mbids = ["361acf91-04bb-4e85-8485-28a4d00d1e56"]
+discogs_ids = []
+aliases = ["sst records"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "touch and go"
+mbids = ["9a2cad26-48de-4e7c-97a5-354f52c6e027"]
+discogs_ids = []
+aliases = ["touch and go records"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "4ad"
+mbids = ["a539bb1e-f2e1-4b45-9db8-8053841e7503"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "factory"
+mbids = ["a2faf590-58fc-4e9f-a85b-eaf6dc266317"]
+discogs_ids = []
+aliases = []
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "rough trade"
+mbids = ["2276f06e-f65a-4d61-9dee-9f95ff4b775c"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "creation"
+mbids = ["73fc1220-d52c-478c-883c-124c1bf38b95"]
+discogs_ids = []
+aliases = ["creation records"]
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "mute"
+mbids = ["e0b106a5-4add-4839-9e40-c192457e1bf8"]
+discogs_ids = []
+aliases = []
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "motown"
+mbids = ["8e479e57-ef44-490c-b75d-cd28df89bf1b"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "stax"
+mbids = ["3d60c9cf-c020-49e8-a803-2189c146b880"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "blue note"
+mbids = ["713c4a95-6616-442b-9cf6-14e1ddfd5946"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "impulse"
+mbids = ["93c3b044-2b4e-4239-a73b-8fb76f3e6ca9"]
+discogs_ids = []
+aliases = ["impulse!"]
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "ecm"
+mbids = ["1edf842b-d727-4d27-8db6-f31882443f89"]
+discogs_ids = []
+aliases = ["ecm records"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "chess"
+mbids = ["6c6eb4e5-f7c7-48bd-93d2-4901b4971e12"]
+discogs_ids = []
+aliases = []
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "sun"
+mbids = ["ad22f881-fe99-45a6-b744-28a72e308a05"]
+discogs_ids = []
+aliases = []
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "def jam"
+mbids = ["a92d1684-4edb-48aa-b913-30e9da213004"]
+discogs_ids = []
+aliases = ["def jam recordings"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "tommy boy"
+mbids = ["dd13c200-c9c9-4671-85f8-2dbff1319e3f"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "stones throw"
+mbids = ["f1b83107-23e5-41a3-ab1b-2a36965cf77b"]
+discogs_ids = []
+aliases = ["stones throw records"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "ninja tune"
+mbids = ["dc940013-b8a8-4362-a465-291026c04b42"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "rhymesayers"
+mbids = ["d8d53751-d146-41dc-a95b-58332e41e03f"]
+discogs_ids = []
+aliases = ["rhymesayers entertainment"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "death row"
+mbids = ["2285cdbd-a7b6-464a-9bc0-c549051454d9"]
+discogs_ids = []
+aliases = ["death row records"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "epitaph"
+mbids = ["1bfd06be-a6ed-4ced-8159-7d4d2923a40c"]
+discogs_ids = []
+aliases = []
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "fat wreck chords"
+mbids = ["f8dfdee7-b4db-4ee9-9439-f4559f967169"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "alternative tentacles"
+mbids = ["f1273178-651b-4d02-8f21-4ab1ec5a689a"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "crass"
+mbids = ["3ec71e7a-2167-4b49-b66d-ab741f655144"]
+discogs_ids = []
+aliases = ["crass records"]
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "earache"
+mbids = ["1b1e78a5-f05c-465e-b1f6-16a3b8077500"]
+discogs_ids = []
+aliases = ["earache records"]
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "roadrunner"
+mbids = ["5899271b-a77a-4081-93a9-0bd05b9b4180"]
+discogs_ids = []
+aliases = ["roadrunner records"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "metal blade"
+mbids = ["88aa805c-6cbe-45d2-b43e-156e94090da9"]
+discogs_ids = []
+aliases = ["metal blade records"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "nuclear blast"
+mbids = ["3bc70925-d654-4906-b7c0-5135d993495e"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "peaceville"
+mbids = ["8d4c9b9a-05cb-4eec-a354-62638559b717"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "southern lord"
+mbids = ["3b78c7e5-6292-4f6b-b921-bdcbe681ea27"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "hydra head"
+mbids = ["4d204722-f022-4b6e-8b76-0e06a45ffcdc"]
+discogs_ids = []
+aliases = ["hydra head records"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "neurot"
+mbids = ["90f4b73e-9367-4020-86c3-34ea4bb83014"]
+discogs_ids = []
+aliases = ["neurot recordings"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "ipecac"
+mbids = ["1ead555f-78d5-4d8a-aab5-d69f4013a0ac"]
+discogs_ids = []
+aliases = ["ipecac recordings"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "matador"
+mbids = ["229bd4be-8cd7-442c-85b0-5007ea353abc"]
+discogs_ids = []
+aliases = []
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "merge"
+mbids = ["5a4f8d65-681e-4a1f-85a8-a874c9513888"]
+discogs_ids = []
+aliases = ["merge records"]
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "domino"
+mbids = ["bfe26801-a86f-49b9-8502-05ae80b02594"]
+discogs_ids = []
+aliases = []
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "kill rock stars"
+mbids = ["a16c4ee6-8f6b-4314-9701-465c2e11dffe"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "k"
+mbids = ["bb1f7af7-67d5-417a-8dbe-2025caffe9a0"]
+discogs_ids = []
+aliases = []
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "sarah"
+mbids = ["310ed7bf-30ca-4fd2-8466-2e9f892d7273"]
+discogs_ids = []
+aliases = ["sarah records"]
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "postcard"
+mbids = ["6e65d9ab-b2ad-4f24-8723-f39a169c7bcd"]
+discogs_ids = []
+aliases = ["postcard records"]
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "2 tone records"
+mbids = ["4290c2b1-667b-41ae-b36f-2f2ba43bce0a"]
+discogs_ids = []
+aliases = ["two-tone records"]
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "stiff"
+mbids = ["df57ad64-fae7-4976-a8a0-d6d344867e09"]
+discogs_ids = []
+aliases = ["stiff records"]
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "trojan"
+mbids = ["5bda15e5-d721-4f01-bdc1-24ed2f712712"]
+discogs_ids = []
+aliases = ["trojan records"]
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "studio one"
+mbids = ["f276f83e-e35b-4767-ba67-904ecff2cab6"]
+discogs_ids = []
+aliases = []
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "greensleeves"
+mbids = ["52990ee0-c1ab-4d8b-b0cb-d930c17c7fe2"]
+discogs_ids = []
+aliases = ["greensleeves records"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "fania"
+mbids = ["a00f1d54-2e47-492b-b24b-3b994b2ba0c4"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "r&s"
+mbids = ["77bc13d5-ad62-4a2a-afd8-7e184f090708"]
+discogs_ids = []
+aliases = ["r&s records"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "underground resistance"
+mbids = ["cdcb1267-0cb1-4c36-ac8c-41049bd048c2"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "transmat"
+mbids = ["632654bd-b625-43e2-9be2-06996121656f"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "metroplex"
+mbids = ["490dbfcc-04b5-4660-9a64-a4cd66c1fd4b"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "trax"
+mbids = ["5b945833-f22e-4a3f-b59c-83ca1baae35b"]
+discogs_ids = []
+aliases = ["trax records"]
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "hyperdub"
+mbids = ["d73fd0e0-8799-4506-ad1b-6342bf46fc77"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "planet mu"
+mbids = ["b4edce40-090f-4956-b82a-5d9d285da40b"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "rephlex"
+mbids = ["820fa04e-9927-40bb-a6c5-1bf883b159c7"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "kompakt"
+mbids = ["bc0bb9db-43fc-4f1d-96f5-a40ae17b4d5d"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "wax trax"
+mbids = ["6dcd6d65-e0f2-47a3-84ac-00c2d29267af"]
+discogs_ids = []
+aliases = ["wax trax! records"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "amphetamine reptile"
+mbids = ["0e17e742-057c-4ee8-af67-cf9090089877"]
+discogs_ids = []
+aliases = ["amphetamine reptile records"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "drag city"
+mbids = ["b5d3c9c7-5f73-4ebc-b400-e5075c9101a4"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "thrill jockey"
+mbids = ["5194917c-215b-4094-b5ec-4005e408b2df"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "constellation"
+mbids = ["3496ee09-46bf-4bfd-92f1-38593e24d987"]
+discogs_ids = []
+aliases = []
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "kranky"
+mbids = ["4536e738-6350-4cae-af70-79d56d106c45"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "saddle creek"
+mbids = ["006ea2fb-e616-4743-924a-8bda90fff909"]
+discogs_ids = []
+aliases = ["saddle creek records"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "deathwish"
+mbids = ["2d106e3c-96ef-433e-935f-00b6b505ae0f"]
+discogs_ids = []
+aliases = []
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "revelation"
+mbids = ["48ed026d-bf1a-4c6e-8860-d21cd440b60e"]
+discogs_ids = []
+aliases = ["revelation records"]
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "victory"
+mbids = ["f4d6991e-3385-46aa-b643-9223ee94354f"]
+discogs_ids = []
+aliases = ["victory records"]
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "oihuka"
+mbids = ["3b076d05-ddc6-4ee2-a0e4-4dd4da95220c"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "soñua"
+mbids = ["5804f43b-51bc-4321-a323-16c49d6230cf"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "esan ozenki"
+mbids = ["3504e3d5-9be3-42b4-893b-0c452d472069"]
+discogs_ids = []
+aliases = ["esan ozenki records"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "discos suicidas"
+mbids = ["de1466be-c2ef-4d9b-8448-4879e1b9f267"]
+discogs_ids = []
+aliases = []
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "elefant"
+mbids = ["59dbf7f7-da6e-4795-8465-eb612639a39b"]
+discogs_ids = []
+aliases = ["elefant records"]
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "subterfuge"
+mbids = ["337bf4b6-4a04-49cc-b7b5-614e4b5d83a5"]
+discogs_ids = []
+aliases = ["subterfuge records"]
+tag_match = "marked"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "munster"
+mbids = ["73c653be-34e2-4abb-89f2-cb6475e12b67"]
+discogs_ids = []
+aliases = ["munster records"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true
+
+[[label]]
+facet = "bcore"
+mbids = ["a4d9f092-b754-4f02-978c-f9ed2bab1714"]
+discogs_ids = []
+aliases = ["bcore disc"]
+tag_match = "anywhere"
+takes_genre = false
+reviewed = true

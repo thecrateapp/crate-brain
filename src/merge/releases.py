@@ -11,10 +11,10 @@ from __future__ import annotations
 
 import duckdb
 
+from src.merge.featured_labels import NO_LABEL_MBID
+
 PARTITIONS = 8
 MAX_LABELS = 5
-# MusicBrainz's special purpose label.
-NO_LABEL_MBID = "157afde4-4bf5-4039-8ad2-5a15acc85176"
 
 _MACROS = r"""
 CREATE OR REPLACE TEMP MACRO label_display_name(name) AS
