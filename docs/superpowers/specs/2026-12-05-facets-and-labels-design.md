@@ -1,8 +1,9 @@
 # Facetas de artista, álbum y track: sellos, escenas, versiones y aplicación en Crate
 
-Estado: **borrador para revisión** (2026-12-05). Nada de esto está implementado. Amplía el
-[diseño del catálogo](2026-12-03-music-catalog-service-design.md) y, cuando se apruebe,
-sustituye «Sellos en la normalización de tags» (sección 6) y las secciones 15.5 a 15.7.
+Estado: **aprobado el 2026-12-05**, salvo la lista de sellos, que sigue sin revisar. Nada de
+esto está implementado. La entrega 1 tiene
+[plan](../plans/2026-12-05-featured-labels-and-facets.md). Amplía el
+[diseño del catálogo](2026-12-03-music-catalog-service-design.md) y sustituye «Sellos en la normalización de tags» (sección 6) y las secciones 15.5 a 15.7.
 
 ## 1. Para qué
 
@@ -288,21 +289,21 @@ por la escena. La confianza la asignan reglas y **su acierto no está medido**.
    escena, e «Infer facets» de álbum.
 4. Después: `remaster` y `deluxe`, recopilatorios de `Various Artists` y despliegue.
 
-## 12. Decisiones que tienes que revisar
+## 12. Decisiones
 
 | # | Decisión | Estado |
 |---|---|---|
-| 1 | Los tags reconocen solo los sellos del registro y la rama `fix/tag-label-rules` no se fusiona | propuesta |
-| 2 | La radio de un sello usa por defecto ediciones originales | propuesta |
+| 1 | Los tags reconocen solo los sellos del registro y la rama `fix/tag-label-rules` no se fusiona | aprobada el 2026-12-05 |
+| 2 | La radio de un sello usa por defecto ediciones originales | aprobada el 2026-12-05 |
 | 3 | Barrido, refresco y enriquecimiento se aplican solos | decidido el 2026-12-05 |
 | 4 | Barrido configurable; LLM e «Infer facets» siempre con revisión | pedido el 2026-12-05 |
 | 5 | El LLM se ofrece cuando el catálogo no llega; no se llama solo | pedido el 2026-12-05 |
-| 6 | Nivel mínimo por defecto `medium` | propuesta |
-| 7 | `meta.facet_values` sin cambiar los perfiles | propuesta; requiere aprobación |
-| 8 | Una escena solo baja a discos de sus años | propuesta |
-| 9 | Época de artista: hasta 4 décadas con el 15 % o más | propuesta |
-| 10 | Valores de `version` y ninguna exclusión por defecto | propuesta |
-| 11 | Marcas de versión en títulos con confianza baja hasta medirlas | propuesta |
-| 12 | `Various Artists` fuera de la primera entrega | propuesta |
+| 6 | Nivel mínimo por defecto `medium` | aprobada el 2026-12-05 |
+| 7 | `meta.facet_values` sin cambiar los perfiles | aprobada el 2026-12-05 |
+| 8 | Una escena solo baja a discos de sus años | aprobada el 2026-12-05 |
+| 9 | Época de artista: hasta 4 décadas con el 15 % o más | aprobada el 2026-12-05 |
+| 10 | Valores de `version` y ninguna exclusión por defecto | aprobada el 2026-12-05 |
+| 11 | Marcas de versión en títulos con confianza baja hasta medirlas | aprobada el 2026-12-05 |
+| 12 | `Various Artists` fuera de la primera entrega | aprobada el 2026-12-05 |
 | 13 | La lista de sellos destacados | sin revisar |
-| 14 | Los valores que solo constan en el artista siguen arrastrando todos sus tracks | propuesta |
+| 14 | Los valores que solo constan en el artista siguen arrastrando todos sus tracks | aceptada expresamente el 2026-12-05 |

@@ -530,9 +530,9 @@ propio, las facetas de confianza baja se ocultan, la publicación en el servidor
 automática, «Infer facets» de álbum tiene respaldo con LLM y Crate habla con el
 servicio por API REST. Se ejecuta después de la fase 2 y antes de las fases 3 a 5.
 Requiere un plan por repositorio.
-Hay una propuesta pendiente de revisión,
-[facetas de artista, álbum y track](2026-12-05-facets-and-labels-design.md), que si se
-aprueba sustituye las secciones 15.5 a 15.7 y los sellos de la sección 6.
+El diseño de
+[facetas de artista, álbum y track](2026-12-05-facets-and-labels-design.md), aprobado el
+2026-12-05, sustituye las secciones 15.5 a 15.7 y los sellos de la sección 6.
 
 ### 15.1 Punto de partida en Crate (comprobado el 2026-12-03)
 
