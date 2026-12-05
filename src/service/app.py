@@ -20,14 +20,11 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from src.merge.taxonomy import Taxonomy
-from src.service import batch
+from src.service import batch, browse
+from src.service.browse import MAX_OFFSET, MAX_PAGE, MAX_QUERY
 from src.service.resolve import (_has_table, artist_albums, find_album, get_album,
                                  get_by_id, get_track, not_found, resolve)
 
-MAX_QUERY = 200
-MAX_PAGE = 500
-# Far beyond any discography, and well within what SQLite accepts.
-MAX_OFFSET = 10_000_000
 LOGGER = logging.getLogger(__name__)
 
 
@@ -73,6 +70,8 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
             record(missing)
         # Already plain JSON, and large: answering directly skips re-encoding it.
         return JSONResponse(body)
+
+    app.include_router(browse.router(open_catalog, miss))
 
     @app.post("/v1/artists/batch")
     def artist_batch(request: batch.ArtistBatch):
