@@ -37,7 +37,7 @@ class LabelMatch:
         return range(self.start, self.start + self.size)
 
 
-def _core(words: Key) -> Key:
+def core(words: Key) -> Key:
     """``words`` without the markers they end with."""
     while words and words[-1] in MARKERS:
         words = words[:-1]
@@ -64,7 +64,7 @@ class LabelIndex:
                 if words[-1] in MARKERS:
                     marked.append(words)
                 for form in marked:
-                    self._add(form, number, ANYWHERE if len(_core(form)) > 1 else OPENING)
+                    self._add(form, number, ANYWHERE if len(core(form)) > 1 else OPENING)
         self._longest = max(map(len, self._forms), default=0)
 
     def _add(self, words: Key, number: int, place: int) -> None:
