@@ -9,6 +9,7 @@ __pycache__/
 .ruff_cache/
 
 # Local tooling
+.worktrees/
 .env
 .env.*
 *.log
