@@ -25,7 +25,7 @@
 - Reconstruir canónico o catálogo, publicar, fusionar y subir necesitan permiso del usuario en ese momento.
 - Código, identificadores y mensajes en inglés; documentación en español.
 - Rama de trabajo `feat/featured-labels`, creada desde `docs/facets-and-labels-2`. No se fusiona `fix/tag-label-rules`.
-- Se ejecuta en un worktree (superpowers:using-git-worktrees): el servicio de prueba corre desde el checkout principal y, si se reinicia, serviría código a medio hacer. En el worktree, `.venv/bin/…` significa `"$MAIN/.venv/bin/…"` y los datos reales se leen de `"$MAIN/data/…"`, con `MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")`.
+- Se ejecuta en un worktree (superpowers:using-git-worktrees): el servicio de prueba corre desde el checkout principal y, si se reinicia, serviría código a medio hacer. En el worktree, `.venv/bin/…` significa `"$MAIN/.venv/bin/…"` y los datos reales se leen de `"$MAIN/data/…"`, con `MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")`. Antes de la primera prueba, `"$MAIN/.venv/bin/python" -c "import src; print(src.__file__)"` debe imprimir una ruta del worktree.
 - Las pruebas construyen `FeaturedLabel` directamente (con MBIDs cortos como `L1` o `L-UA`), sin pasar por `load()`. Las que pasan un TOML, como la orden del informe con `--labels`, usan UUIDs.
 
 ## Decisiones que apruebas con el plan
