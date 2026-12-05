@@ -1,8 +1,9 @@
 # Facetas de artista, álbum y track: sellos, escenas, versiones y aplicación en Crate
 
-Estado: **aprobado el 2026-12-05**, salvo la lista de sellos, que sigue sin revisar. Nada de
-esto está implementado. La entrega 1 tiene
-[plan](../plans/2026-12-05-featured-labels-and-facets.md). Amplía el
+Estado: **aprobado el 2026-12-05**; los 77 sellos del borrador, validados ese día como
+muestra inicial. La entrega 1 está implementada según su
+[plan](../plans/2026-12-05-featured-labels-and-facets.md), sin reconstruir el catálogo
+servido y con la exactitud sin medir. La parte de Crate no está hecha. Amplía el
 [diseño del catálogo](2026-12-03-music-catalog-service-design.md) y sustituye «Sellos en la normalización de tags» (sección 6) y las secciones 15.5 a 15.7.
 
 ## 1. Para qué
@@ -79,9 +80,11 @@ reviewed = false
 - Un sello hijo o una división solo cuenta si se añade su identificador.
 - Es una lista editorial: ni el tamaño ni la concentración de género miden la influencia
   de un sello. El catálogo aporta datos para revisarla.
-- El [borrador de 77 candidatos](2026-12-05-featured-labels-draft.md) está sin revisar.
-- **Consecuencia:** mientras no marques ninguno, el catálogo no publica facetas de sello ni
-  los tags reconocen sellos.
+- Los 77 candidatos del [borrador](2026-12-05-featured-labels-draft.md) están en el
+  registro con `reviewed = true`: validados el 2026-12-05 como muestra inicial. Se
+  añadirán más (ver 9.5).
+- **Consecuencia:** el registro tiene efecto desde la siguiente fusión y construcción del
+  catálogo; el actualizador no detecta un cambio del registro (decisión P2).
 
 ## 4. Pertenencia de un disco a un sello
 
@@ -267,6 +270,21 @@ por la escena. La confianza la asignan reglas y **su acierto no está medido**.
 - Las versiones se pueden excluir o exigir; por defecto no se excluye ninguna. Las marcas
   del título, de confianza baja, no filtran mientras estén por debajo del nivel mínimo.
 
+### 9.5 Añadir sellos y escenas validadas desde el admin (pendiente de diseño)
+
+Pedido el 2026-12-05: poder añadir con facilidad, desde el admin de Crate, sellos y
+escenas validadas, que siguen el mismo patrón (una entrada de registro revisada). **No
+está diseñado ni hecho; necesita su propio diseño.** Ese diseño tendrá que decidir, al
+menos:
+
+- dónde vive la lista que manda (el TOML del repositorio, Crate o ambos) y cómo llega a
+  `crate-brain`;
+- cuándo se aplica. Hoy un sello o una escena nuevos solo tienen efecto al reconstruir a
+  mano, o en la siguiente ejecución del actualizador con volcados nuevos, porque este no
+  detecta cambios del registro (decisión P2);
+- cómo se valida una entrada antes de aceptarla (identificadores de MusicBrainz,
+  homónimos, forma de reconocerla en un tag), lo que hoy se mira en el informe de sellos.
+
 ## 10. Exactitud
 
 - La precisión del catálogo nunca se ha medido y el conjunto de referencia sigue sin
@@ -305,5 +323,19 @@ por la escena. La confianza la asignan reglas y **su acierto no está medido**.
 | 10 | Valores de `version` y ninguna exclusión por defecto | aprobada el 2026-12-05 |
 | 11 | Marcas de versión en títulos con confianza baja hasta medirlas | aprobada el 2026-12-05 |
 | 12 | `Various Artists` fuera de la primera entrega | aprobada el 2026-12-05 |
-| 13 | La lista de sellos destacados | sin revisar |
+| 13 | La lista de sellos destacados | los 77 candidatos validados el 2026-12-05 como muestra inicial |
 | 14 | Los valores que solo constan en el artista siguen arrastrando todos sus tracks | aceptada expresamente el 2026-12-05 |
+
+Decisiones de la entrega 1, aprobadas con su plan el 2026-12-05:
+
+| # | Decisión | Motivo | Alternativa descartada |
+|---|---|---|---|
+| P1 | El registro solo afecta a `/v1/tags/normalize`. La fusión sigue leyendo géneros sin sellos | así marcar `sub pop` no quita el género `pop` a ningún artista ni mueve la cobertura | pasarlo también a la fusión |
+| P2 | El actualizador **no** detecta cambios del registro ni del código de fusión: aplicarlos exige reconstruir a mano, con permiso, o esperar a la siguiente ejecución con volcados nuevos | hoy pasa igual con `scenes.toml` | ampliar la huella: marcar una entrada bastaría para que la siguiente ejecución reconstruya y publique |
+| P3 | El «primer año» de un disco es el de la edición oficial fechada más antigua de MusicBrainz **o** Discogs | si MusicBrainz solo conoce la reedición, Discogs evita contarla como original. A cambio, un año erróneo y temprano convierte originales en reedición | solo MusicBrainz |
+| P4 | La mayoría para confianza alta se cuenta sobre las ediciones de MusicBrainz del primer año. Si solo Discogs sostiene el original, baja | sumar las dos fuentes cuenta dos veces la misma edición física | sumar ambas |
+| P5 | En un sello `marked`, una marca tras un nombre de una palabra solo vale al principio del tag (`sun records` sí, `blue sun records` no). El tag entero (`sun`, `factory`) lo sigue nombrando | es el arreglo de falsos positivos aprobado en la rama anterior | marca en cualquier posición |
+| P6 | El catálogo gana `release_years` con todas las ediciones oficiales fechadas, para saber si una copia es posterior | el catálogo solo guarda 20 ediciones por álbum. Coste estimado, sin medir: unos 450 MB | usar solo esas 20: 320 copias de la biblioteca presentes en el volcado no salen en ellas (no medido cuántas son oficiales con fecha) |
+| P7 | `GET /v1/labels/{slug}/albums` devuelve por defecto `role=original` | coincide con la radio | todos los roles |
+| P8 | La edición de una copia solo se pide por el lote de álbumes (`release_mbid`) | es la vía que usará Crate | parámetro también en `GET` |
+| P9 | En un disco compartido, el sello cuenta para el artista del álbum (el primero acreditado) | es el artista que ya tiene el catálogo | todos los acreditados |

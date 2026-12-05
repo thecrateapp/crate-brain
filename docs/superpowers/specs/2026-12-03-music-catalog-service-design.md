@@ -232,6 +232,10 @@ requiere aprobación expresa.
 
 ### Sellos en la normalización de tags
 
+> **Sustituida el 2026-12-05** por la sección 7 del
+> [diseño de facetas y sellos](2026-12-05-facets-and-labels-design.md): los tags solo
+> reconocen los sellos del registro y el catálogo ya no calcula la tabla `labels`.
+
 `GET /v1/tags/normalize` añade `labels`: los sellos que nombra el tag, con la grafía que
 publica el catálogo. Si un sello tiene varias grafías se devuelven todas, primero la de
 más artistas (`sub pop` → `Sub Pop Records`, `Sub Pop`). No cambia ninguna faceta de

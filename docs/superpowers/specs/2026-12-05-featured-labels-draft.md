@@ -1,7 +1,9 @@
 # Borrador de la lista de sellos destacados
 
-Estado: **sin revisar** (2026-12-05). Ninguna entrada tiene efecto hasta que la apruebes. Acompaña
-al [diseño de facetas y sellos](2026-12-05-facets-and-labels-design.md).
+Estado: **validado el 2026-12-05 como muestra inicial**. Las 77 entradas están en
+`src/merge/featured_labels.toml` con `reviewed = true`; las cifras de esta tabla son las
+anteriores a esa validación. Acompaña al
+[diseño de facetas y sellos](2026-12-05-facets-and-labels-design.md).
 
 Son 77 candidatos que propongo de memoria, no por ningún criterio medido. El identificador es el
 del sello con más ediciones entre los de nombre equivalente en el volcado de MusicBrainz del

@@ -16,6 +16,11 @@ abiertas disponibles, no solo esa biblioteca.
 > [`docs/superpowers/specs/2026-12-03-music-catalog-service-design.md`](docs/superpowers/specs/2026-12-03-music-catalog-service-design.md);
 > plan de la fase 2:
 > [`docs/superpowers/plans/2026-12-03-catalog-phase-2.md`](docs/superpowers/plans/2026-12-03-catalog-phase-2.md).
+>
+> **Sellos destacados y facetas (2026-12-05):** implementados y con pruebas; 77 sellos
+> validados como muestra inicial. **El catálogo servido no incluye nada de esto**: hace
+> falta reconstruir, con permiso. Ver «Sellos destacados» y «Facetas». Diseño:
+> [`docs/superpowers/specs/2026-12-05-facets-and-labels-design.md`](docs/superpowers/specs/2026-12-05-facets-and-labels-design.md).
 
 El proyecto empezó como un pipeline de SFT/QLoRA para un modelo pequeño (Qwen 2.5 3B).
 Un modelo que memoriza artistas tiende a inventar datos, es lento en CPU y hay que
@@ -94,10 +99,13 @@ Medida el 2026-12-03 sobre 3.054.843 artistas de MusicBrainz, con tags sin norma
 
 ```
 src/etl/            extractores por fuente, snapshots y agregación acústica
-src/merge/          taxonomía, evidencia por MBID, reglas de faceta y tablas canónicas
+src/merge/          taxonomía, sellos destacados y escenas, evidencia por MBID, reglas de
+                    faceta y tablas canónicas
 src/catalog/        construcción, validación y publicación de catalog.sqlite
-src/service/        resolución de nombres, consultas de álbumes y tracks y API local
-src/eval/           cobertura, resolución, latencia, precisión e informe de escenas
+src/service/        resolución de nombres, consultas de álbumes y tracks, facetas,
+                    navegación por sello y escena y API local
+src/eval/           cobertura, resolución, latencia, precisión e informes de escenas y
+                    sellos
 src/common/         utilidades compartidas
 src/update/         descarga verificada de volcados y actualización reanudable
 src/publish/        envío del catálogo al servidor y activación allí
@@ -244,12 +252,20 @@ Además de `artists`, `names`, `names_fts`, `vocabulary` y `meta`, el catálogo 
 |---|---|---|
 | `albums` | `rg_mbid` (clave), `artist_mbid`, `title_norm`, `first_date`, `official`, `profile_json`, `facets_json` | `rg_mbid`; `artist_mbid` + orden por fecha; `title_norm` + `artist_mbid` + orden por fecha |
 | `tracks` | `entity_id` (clave), `recording_mbid`, `artist_key`, `title_norm`, `profile_json`, `facets_json` | `entity_id`; `recording_mbid` |
-| `labels` | `name` (clave), `artists`: sellos que puede nombrar un tag; se calcula al construir | `name` |
+| `featured_labels` | `slug` (clave), `name`, alias, MBID, IDs de Discogs, `tag_match`, `takes_genre`, discos por rol y artistas | `slug` |
+| `album_labels` | `rg_mbid` + `slug` (clave), `artist_mbid`, `label_mbid`, `role`, `confidence`, fuentes, primer año, ediciones de ese año con el sello y totales, países | `slug` + `role` + `rg_mbid`; `artist_mbid` |
+| `release_years` | `release_mbid` (clave), `rg_mbid`, `year`, `first_year`: ediciones oficiales fechadas | `release_mbid` |
+| `scenes` | `slug` (clave), `name`, `first_year`, `last_year` (solo las revisadas), `artists` | `slug` |
+| `scene_artists` | `slug` + `mbid` (clave) | `slug` + `mbid` |
+
+`artists` gana además la columna `principal_decades`. Los catálogos construidos con este
+código ya no tienen la tabla `labels` de sellos para tags.
 
 Un directorio canónico sin `albums.parquet` o `tracks.parquet` (anterior a la fase 2) se
 carga con la tabla vacía; sin álbumes, la orden solo lo publica con `--min-albums 0`. Si
-su `manifest.json` declara álbumes o tracks, el número cargado tiene que coincidir: un
-fichero ausente o recortado no se publica.
+su `manifest.json` declara álbumes, tracks, relaciones disco–sello o años de edición, el
+número cargado tiene que coincidir: un fichero ausente o recortado no se publica. Un
+canónico anterior a los sellos destacados deja vacías esas tablas.
 
 **Publicar borra sin vuelta atrás las versiones antiguas:** quedan la recién publicada y,
 por defecto (`--keep-previous`), las dos anteriores, ordenadas por fecha del catálogo y
@@ -315,8 +331,15 @@ proceso de Python (598 MB como máximo, en `mb_release`). El nombre del director
 | `GET /v1/albums?artist={mbid}&q=título` | `found`, `ambiguous` con candidatos, o 404 |
 | `GET /v1/tracks/{recording_mbid o entity_id}` | perfil de un track de la biblioteca |
 | `GET /v1/tags/normalize?q=80s%20spanish%20rap` | descompone el tag en `genres`, `eras`, `origin_countries`, `labels`, `scenes`, `moods` y `sonic_traits` |
+| `GET /v1/labels?q=` | sellos destacados con nombre o alias que contiene `q`, con discos por rol y artistas |
+| `GET /v1/labels/{slug}` | un sello, con sus MBID e IDs de Discogs |
+| `GET /v1/labels/{slug}/albums?role=original&limit=100&offset=0` | sus álbumes por primera fecha; `role` es `original` (por defecto), `reissue` o `undated`, repetible |
+| `GET /v1/labels/{slug}/artists?limit=100&offset=0` | artistas con algún disco `original`, primero el que más tiene |
+| `GET /v1/scenes?q=` y `GET /v1/scenes/{slug}` | escenas, con sus años (solo las revisadas) y artistas |
+| `GET /v1/scenes/{slug}/albums?limit=100&offset=0` | álbumes de sus artistas publicados dentro de los años de la escena; ninguno si no tiene años |
+| `GET /v1/scenes/{slug}/artists?limit=100&offset=0` | sus artistas, primero los más prolíficos, con cuántos álbumes tienen dentro de los años |
 | `POST /v1/artists/batch` | hasta 200 artistas por `id` y `name`; cada resultado indica `name_match` |
-| `POST /v1/albums/batch` | hasta 200 álbumes por `id` (`release-group`), `title` y `artist`; indica `title_match` y `artist_match` |
+| `POST /v1/albums/batch` | hasta 200 álbumes por `id` (`release-group`), `title` y `artist`, y opcionalmente `release_mbid` (tu copia); indica `title_match` y `artist_match` |
 | `GET /v1/health` | versión, recuentos (artistas, álbumes, tracks) y fuentes ausentes |
 
 La API escucha en `127.0.0.1` salvo que se indique `--host`; no tiene autenticación, así
@@ -338,32 +361,20 @@ escena revisada añade los países de sus lugares y las décadas que tocan sus a
 radical vasco`, 1980–1990, da Spain, `1980s` y `1990s`); una década escrita en el tag
 tiene preferencia. Todo describe el tag y no cambia ningún artista. No reconoce ciudades.
 
-`labels` son los sellos que nombra el tag, con la grafía del catálogo y todas las de un
-mismo sello (`sub pop` → `Sub Pop Records`, `Sub Pop`). Se reconocen los de la faceta de
-al menos 20 artistas y todos los de la biblioteca, ediciones de sus álbumes incluidas
-(23.848 en el catálogo publicado `2026-12-04-2`). Como miles de sellos son también
-palabras corrientes, las reglas de `src/merge/labels.py` exigen una de estas formas:
+`labels` son los sellos destacados que nombra el tag (ver «Sellos destacados»): el nombre
+de la faceta y sus alias (`sub pop` → `sub pop`, `sub pop records`). Ningún otro sello se
+reconoce. Cada entrada dice cómo vale en un tag (`src/merge/labels.py`):
 
-- una marca (`records`, `recordings`, `record`, `discos` o `label`), en cualquier parte
-  del tag: `indie records`, `factory records` (→ `Factory`);
-- un nombre de varias palabras que sea el tag entero: `ninja tune`, `discos suicidas`;
-- una sola palabra de la lista corta (`4ad`, `dischord`, `epitaph`, `factory`, `island`,
-  `motown`, `soñua`, `virgin`, `warp`) que sea el tag entero. `oihuka` solo, sin marca,
-  no da sello;
-- `sub pop` vale en cualquier parte y se queda con el género (`sub pop grunge` →
-  `grunge`).
+- `anywhere`: cualquiera de sus grafías, con o sin marca (`records`, `record`,
+  `recordings`, `discos` o `label`), en cualquier parte del tag;
+- `marked`, para nombres que también son palabras corrientes: el tag entero igual a una
+  grafía, o una grafía con marca. Si el nombre es una sola palabra, la marca solo vale al
+  principio del tag (`sun records` sí, `blue sun records` no).
 
-Un sello no puede llevarse solo parte del nombre de un género (`hip hop records` no
-nombra `Hop Records`).
-
-En un ensayo del 2026-12-04, se afirmaba un sello sin marca en el 0,23 % de las parejas
-artista–género de la biblioteca y el 0,43 % de sus parejas artista–tag de Last.fm. No
-todas aciertan: frases como `i feel good`, `at ease` o `stand up` se leen como sellos, y
-`field recordings` da `Field Records`. La marca también engaña: `record label` da
-`Record Records`, `major label` y `indie label` dan sellos, y dentro de un tag más largo
-suele reconocerse la cola de otro nombre (`steel tiger records` → `Tiger Records`; 93
-tags de artista de MusicBrainz, 107 parejas). Un catálogo construido antes de que existiera la
-tabla `labels` (`2026-12-04` o anterior) responde `labels: []`.
+Una entrada con `takes_genre` se queda con el género de su nombre (`sub pop grunge` →
+`grunge`, sin `pop`). El tag entero de un sello `marked` basta, así que tags que quizá
+no hablen del sello (`sarah`, `sun`, `chess`, `münster`, que se compara sin diéresis)
+dan sello. Un catálogo anterior a los sellos destacados responde `labels: []`.
 
 Las rutas por lotes reciben `{"items": [...]}` y devuelven `{"catalog_version",
 "results"}` en el orden pedido, con `status` (`found` o `not_found`), `profile`, `meta` y
@@ -391,8 +402,9 @@ Todas las consultas de artistas, álbumes y tracks responden con `status`, `prof
   `health` cuenta 0, las consultas dan 404 y las listas salen vacías.
 
 Las consultas sin respuesta se anotan en `data/processed/service/misses.jsonl` (`kind`:
-`id`, `name`, `album_id`, `album_title` —con `artist`—, `artist_albums` o `track`). Si no
-se puede escribir, la respuesta sigue siendo 404 y la API deja un aviso en su registro.
+`id`, `name`, `album_id`, `album_title` —con `artist`—, `artist_albums`, `track`, `label`
+o `scene`). Si no se puede escribir, la respuesta sigue siendo 404 y la API deja un aviso
+en su registro.
 
 `src.eval.run_eval` mide además la latencia de álbumes (por ID, por título y la lista del
 artista) y de tracks, cuántos artistas y álbumes tienen sellos (`label_coverage`) y
@@ -407,6 +419,82 @@ para una de 500. Las medidas con los datos reales están en «Resultados».
 
 `src.merge.build_canonical.changed_artists(anterior, nuevo)` compara dos directorios
 canónicos (`canonical/`) y devuelve los artistas añadidos, cambiados y eliminados.
+
+### Facetas
+
+Con un catálogo construido con este código, `meta` de artistas, álbumes y tracks lleva
+`facet_values`: una lista de valores con `dimension` (`origin`, `era`, `scene`, `label` o
+`version`), `slug`, `name`, `confidence`, `sources` y, en los sellos, `role` y
+`label_mbid`. Se derivan al responder (`src/merge/facet_values.py`); sin evidencia no hay
+valor.
+
+| | Artista | Álbum | Track |
+|---|---|---|---|
+| `origin` | ciudad y país | los del artista | los del artista |
+| `era` | décadas principales: las que reúnen al menos el 15 % de sus álbumes de estudio y EP, como máximo 4 | la de su primera publicación | la de su álbum |
+| `scene` | las del perfil | las del artista con años revisados, si el álbum cae dentro | las de su álbum |
+| `label` | los de sus discos `original`, primero el de más discos | los propios, con rol; nunca los del artista | los de su álbum |
+| `version` | | tipo del `release-group` (`studio`, `live`, `compilation`, `ep`…) y, con `release_mbid`, la edición de tu copia | las de su álbum y las marcas del título (`live`, `remix`, `demo`, `acoustic`), con confianza baja |
+
+La edición de tu copia (`original edition` o `later edition`) solo se pide por el lote de
+álbumes, compara su año con el primero del grupo y tiene confianza media; un
+`release_mbid` desconocido, de otro grupo o sin fecha no añade nada.
+
+### Sellos destacados
+
+Solo estos sellos dan faceta, relaciones disco–sello, navegación y sellos en los tags.
+El registro es `src/merge/featured_labels.toml`: por entrada, `facet`, `mbids` de
+MusicBrainz, `discogs_ids` (además de los enlazados desde ellos), `aliases`, `tag_match`,
+`takes_genre` y `reviewed`. Solo las entradas con `reviewed = true` tienen efecto. Hoy
+hay 77, validadas el 2026-12-05 como muestra inicial. El campo `labels` de los perfiles no
+cambia: sigue saliendo de todos los lanzamientos.
+
+Para cada `release-group` y sello se miran **todas** las ediciones oficiales de
+MusicBrainz y las de Discogs del master enlazado (`src/merge/memberships.py`):
+
+- `original`: el sello está en alguna edición del primer año (MusicBrainz o Discogs).
+  Confianza alta si está en la mayoría de las ediciones de MusicBrainz de ese año, media
+  si en minoría y baja si solo lo dice Discogs. Las licencias del primer año cuentan.
+- `reissue`: solo en ediciones posteriores.
+- `undated`: sin fechas suficientes.
+
+Para revisar la lista:
+
+1. Genera el informe sobre un snapshot con su `canonical/` (solo lectura). Nombra
+   artistas de la biblioteca: escríbelo fuera del repositorio y no lo versiones.
+
+   ```sh
+   .venv/bin/python -m src.eval.label_report \
+     --snapshot-dir data/processed/snapshots/auto/2026-12-04 \
+     --out /ruta/fuera/del/repo/label-report.md      # --overwrite para regenerarlo
+   ```
+
+2. Ajusta el registro y marca `reviewed`.
+3. Reconstruye a mano (fusión y catálogo), con permiso. **El actualizador no detecta
+   cambios del registro ni del código de fusión**: sin reconstruir, un sello nuevo no
+   tiene efecto hasta la siguiente ejecución con volcados nuevos.
+
+Para medir la exactitud, sobre un canónico construido con este código:
+
+```sh
+.venv/bin/python -m src.eval.accuracy_sample sample \
+  --snapshot-dir data/processed/snapshots/<snapshot> --out-dir /ruta/fuera/del/repo/muestra
+# rellena la columna correct de labels.csv y titles.csv con yes o no
+.venv/bin/python -m src.eval.accuracy_sample score /ruta/fuera/del/repo/muestra/labels.csv
+```
+
+Escribe 200 relaciones disco–sello y 200 marcas de título de la biblioteca
+(`--size`, `--seed`) y no sobrescribe una muestra. Objetivo: 95 % en las relaciones.
+
+Medido el 2026-12-05 sobre `auto/2026-12-04` con el registro actual (solo lectura,
+prioridad baja): el informe tardó 18 s con 1,8 GB de memoria máxima; las 77 entradas
+tienen discos y ningún MBID falta en el volcado. De los discos de la biblioteca con rol
+`original` en algún sello (relaciones disco–sello, un disco puede contar en varios),
+1.276 tienen confianza alta, 317 media y 136 baja. Varios sellos fuera del registro se
+llaman como uno de dentro y tienen muchas ediciones en MusicBrainz (`Rough Trade` 957,
+`Domino` 553, `Nuclear Blast Records` 297, `Trax` 164, `Def Jam Recordings` 117,
+`Revelation` 115, `Victory` 105, `Chess` 69): sin revisar si son divisiones que añadir u
+homónimos.
 
 ### Escenas
 
@@ -648,6 +736,21 @@ pasos 8 y 10 pertenece a la vía aparcada.
 
 ## Limitaciones del catálogo
 
+- **Sellos destacados y facetas:** el catálogo servido (`2026-12-04-2`) es anterior: no
+  da `facet_values`, sus rutas de sellos y escenas salen vacías o con 404 y sus tags no
+  reconocen sellos. Un catálogo nuevo necesita una fusión y una construcción nuevas
+  (**estimación**: algo más que los 962 s y 502 s medidos el 2026-12-04; `release_years`
+  añadiría unos 450 MB, sin medir).
+- La exactitud de las relaciones disco–sello y de las marcas de título no está medida.
+- Los recopilatorios de `Various Artists`, importantes en algunos sellos, quedan fuera:
+  el catálogo no los tiene como álbum. Un disco compartido cuenta solo para el artista del
+  álbum, el primero acreditado.
+- Un `original` puede venir de una licencia del primer año o solo de Discogs (confianza
+  media o baja); `GET /v1/labels/{slug}/albums` no filtra por confianza. Exigir confianza
+  alta tampoco vale tal cual: en `creation` solo 1 de los 232 tracks `original` de la
+  biblioteca la tiene.
+- El año de la primera publicación es el de la edición fechada más antigua: una fecha
+  errónea y temprana convierte originales en reediciones.
 - `labels` sale de los lanzamientos: `release-group` con release oficial en MusicBrainz y
   masters de Discogs. Un
   sello de Discogs sin enlace en `mb_label` se identifica por su nombre sin el sufijo
