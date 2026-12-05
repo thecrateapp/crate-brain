@@ -136,3 +136,15 @@ class TrackProfile(StrictModel):
     audio: TrackAudioFeatures
     confidence: Literal["low", "medium", "high"]
 
+
+class FacetValue(StrictModel):
+    """One value of a facet of an artist, album or track, as Crate stores it."""
+
+    dimension: Literal["origin", "era", "scene", "label", "version"]
+    slug: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    confidence: Literal["low", "medium", "high"]
+    sources: list[str] = Field(min_length=1)
+    role: Literal["original", "reissue", "undated"] | None = None
+    label_mbid: str | None = None
+
