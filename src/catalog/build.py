@@ -16,13 +16,14 @@ import sqlite3
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Callable, Iterator, Sequence
 
 import pyarrow.parquet as pq
 
 from src.catalog import coverage
 from src.catalog.names import CURRENT, DATED, SUFFIX
 from src.common.album_order import ALBUM_ORDER
+from src.common.names import facet_slug
 
 BATCH = 20_000
 KEEP_PREVIOUS = 2
@@ -35,7 +36,20 @@ SCHEMA = """
 CREATE TABLE artists(
   mbid TEXT PRIMARY KEY, name TEXT, disambiguation TEXT, country TEXT, begin_date TEXT,
   end_date TEXT, rg_count INTEGER, local_priority INTEGER, has_genres INTEGER,
-  profile_json TEXT, facets_json TEXT);
+  profile_json TEXT, facets_json TEXT, principal_decades TEXT);
+CREATE TABLE featured_labels(
+  slug TEXT PRIMARY KEY, name TEXT, aliases_json TEXT, mbids_json TEXT, discogs_ids_json TEXT,
+  tag_match TEXT, takes_genre INTEGER, albums_original INTEGER, albums_reissue INTEGER,
+  albums_undated INTEGER, artists INTEGER);
+CREATE TABLE album_labels(
+  rg_mbid TEXT, artist_mbid TEXT, slug TEXT, label_mbid TEXT, role TEXT, confidence TEXT,
+  sources_json TEXT, first_year INTEGER, first_year_editions INTEGER, first_year_total INTEGER,
+  countries_json TEXT, PRIMARY KEY(rg_mbid, slug));
+CREATE TABLE release_years(
+  release_mbid TEXT PRIMARY KEY, rg_mbid TEXT, year INTEGER, first_year INTEGER) WITHOUT ROWID;
+CREATE TABLE scenes(
+  slug TEXT PRIMARY KEY, name TEXT, first_year INTEGER, last_year INTEGER, artists INTEGER);
+CREATE TABLE scene_artists(slug TEXT, mbid TEXT, PRIMARY KEY(slug, mbid)) WITHOUT ROWID;
 CREATE TABLE names(name_norm TEXT, mbid TEXT, kind TEXT);
 CREATE VIRTUAL TABLE names_fts USING fts5(
   name_norm, mbid UNINDEXED, tokenize='unicode61 remove_diacritics 0');
@@ -56,7 +70,16 @@ INDEXES = (
     f"CREATE INDEX albums_artist ON albums(artist_mbid, {ALBUM_ORDER})",
     f"CREATE INDEX albums_title ON albums(title_norm, artist_mbid, {ALBUM_ORDER})",
     "CREATE INDEX tracks_recording ON tracks(recording_mbid)",
+    "CREATE INDEX album_labels_slug ON album_labels(slug, role, rg_mbid)",
+    "CREATE INDEX album_labels_artist ON album_labels(artist_mbid)",
 )
+# Written next to the canonical tables since the featured labels; older directories
+# declare and hold neither.
+DISCOGRAPHY_TABLES = ("album_labels", "release_years")
+ALBUM_LABEL_COLUMNS = ("rg_mbid", "artist_mbid", "slug", "label_mbid", "role", "confidence",
+                       "sources", "first_year", "first_year_editions", "first_year_total",
+                       "countries")
+RELEASE_YEAR_COLUMNS = ("release_mbid", "rg_mbid", "year", "first_year")
 # The labels a tag may name, with the artists whose ``labels`` facet carries each. A
 # library artist's facet keeps only a few, so the editions of their albums count too.
 LABEL_ROWS = f"""
@@ -135,23 +158,105 @@ def _load_labels(db: sqlite3.Connection) -> None:
     db.execute("INSERT INTO labels " + LABEL_ROWS)
 
 
+def _read_list(path: Path) -> list:
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+
+
+def _batches(path: Path) -> Iterator[list[dict]]:
+    if path.exists():
+        for batch in pq.ParquetFile(path).iter_batches(BATCH):
+            yield batch.to_pylist()
+
+
+def _json(value: list) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _load_featured_labels(db: sqlite3.Connection, canonical: Path) -> set[str]:
+    """Load the registry the canonical was built with; return its slugs."""
+    rows = [(facet_slug(entry["facet"]), entry["facet"], _json(entry["aliases"]),
+             _json(entry["mbids"]), _json(entry["discogs_ids"]), entry["tag_match"],
+             int(entry["takes_genre"]))
+            for entry in _read_list(canonical / "featured_labels.json")]
+    db.executemany(
+        "INSERT INTO featured_labels(slug, name, aliases_json, mbids_json, discogs_ids_json, "
+        "tag_match, takes_genre) VALUES (?,?,?,?,?,?,?)", rows)
+    return {row[0] for row in rows}
+
+
+def _load_discography(db: sqlite3.Connection, canonical: Path) -> None:
+    """Load the label relations, rejecting any without a source or a listed label."""
+    known = _load_featured_labels(db, canonical)
+    insert = f"INSERT INTO album_labels VALUES ({','.join('?' * len(ALBUM_LABEL_COLUMNS))})"
+    for rows in _batches(canonical / "album_labels.parquet"):
+        values = []
+        for row in rows:
+            relation = f"{row['rg_mbid']} on {row['slug']}"
+            if not row["sources"]:
+                raise CatalogError(f"label relation without a source: {relation}")
+            if row["slug"] not in known:
+                raise CatalogError(f"label relation of an unlisted label: {relation}")
+            values.append(tuple(
+                _json(row[column]) if column in ("sources", "countries") else row[column]
+                for column in ALBUM_LABEL_COLUMNS))
+        db.executemany(insert, values)
+    for rows in _batches(canonical / "release_years.parquet"):
+        db.executemany("INSERT INTO release_years VALUES (?,?,?,?)",
+                       [tuple(row[column] for column in RELEASE_YEAR_COLUMNS) for row in rows])
+
+
+def _count_featured_labels(db: sqlite3.Connection) -> None:
+    of_label = "FROM album_labels a WHERE a.slug = featured_labels.slug AND a.role"
+    db.execute(f"""
+      UPDATE featured_labels SET
+        albums_original = (SELECT count(*) {of_label} = 'original'),
+        albums_reissue = (SELECT count(*) {of_label} = 'reissue'),
+        albums_undated = (SELECT count(*) {of_label} = 'undated'),
+        artists = (SELECT count(DISTINCT a.artist_mbid) {of_label} = 'original')""")
+
+
+def _load_scene_definitions(db: sqlite3.Connection, canonical: Path) -> None:
+    """The scenes with a reviewed definition; their names win over the profiles' spellings."""
+    db.executemany(
+        "INSERT OR IGNORE INTO scenes(slug, name, first_year, last_year) VALUES (?,?,?,?)",
+        [(slug, scene["name"], scene["first_year"], scene["last_year"])
+         for scene in _read_list(canonical / "scenes.json")
+         if (slug := facet_slug(scene["name"]))])
+
+
+def _load_scene_artists(db: sqlite3.Connection, found: list[tuple[str, str, str]]) -> None:
+    """``found`` are the ``(slug, name, mbid)`` of the scenes published in profiles."""
+    db.executemany("INSERT OR IGNORE INTO scenes(slug, name) VALUES (?,?)",
+                   [(slug, name) for slug, name, _ in found])
+    db.executemany("INSERT OR IGNORE INTO scene_artists VALUES (?,?)",
+                   [(slug, mbid) for slug, _, mbid in found])
+
+
 def _load(db: sqlite3.Connection, canonical: Path) -> None:
     """Fill the tables, rejecting any facet published without a source.
 
     The coverage of what is loaded goes to ``meta``.
     """
     counts: Counter[str] = Counter()
+    _load_scene_definitions(db, canonical)
     for batch in pq.ParquetFile(canonical / "artists.parquet").iter_batches(BATCH):
-        rows = []
+        rows, scenes = [], []
         for row in batch.to_pylist():
             profile = json.loads(row["profile_json"])
             _checked(counts, "artists", row["mbid"], coverage.artist_facets(row, profile),
                      row["facets_json"])
+            decades = row.get("principal_decades")
             rows.append((row["mbid"], row["name"], row["disambiguation"], row["country"],
                          row["begin_date"], row["end_date"], row["rg_count"],
                          int(row["local_priority"]), int(bool(profile["genres"])),
-                         row["profile_json"], row["facets_json"]))
-        db.executemany("INSERT INTO artists VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
+                         row["profile_json"], row["facets_json"],
+                         None if decades is None else _json(decades)))
+            scenes.extend((slug, name, row["mbid"]) for name in profile["scene"]
+                          if (slug := facet_slug(name)))
+        db.executemany("INSERT INTO artists VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        _load_scene_artists(db, scenes)
+    db.execute("""UPDATE scenes SET artists =
+                  (SELECT count(*) FROM scene_artists s WHERE s.slug = scenes.slug)""")
     for batch in pq.ParquetFile(canonical / "names.parquet").iter_batches(BATCH):
         db.executemany("INSERT INTO names VALUES (?,?,?)",
                        [(r["name_norm"], r["mbid"], r["kind"]) for r in batch.to_pylist()])
@@ -165,8 +270,10 @@ def _load(db: sqlite3.Connection, canonical: Path) -> None:
     db.executemany("INSERT OR IGNORE INTO vocabulary VALUES (?)", [(term,) for term in terms])
     for table in OPTIONAL_TABLES:
         _load_optional(db, canonical, table, counts)
+    _load_discography(db, canonical)
     for index in INDEXES:
         db.execute(index)
+    _count_featured_labels(db)
     _load_labels(db)
     db.execute("INSERT INTO meta VALUES (?,?)", [coverage.META_KEY, json.dumps(dict(counts))])
 
@@ -202,9 +309,21 @@ def _baseline_coverage(baseline: Path) -> dict[str, int]:
         raise CatalogError(f"cannot read the baseline catalogue {baseline}: {error}") from error
 
 
-def _validate(db: sqlite3.Connection, manifest: dict, min_artists: int,
+def _check_discography(db: sqlite3.Connection, canonical: Path, manifest: dict) -> None:
+    for table in DISCOGRAPHY_TABLES:
+        if (declared := manifest.get(table)) is None:
+            continue
+        if not (canonical / f"{table}.parquet").exists():
+            raise CatalogError(f"the manifest declares {table}, but {table}.parquet is missing")
+        if (loaded := _count(db, table)) != declared:
+            raise CatalogError(
+                f"{loaded:,} {table} loaded, but the manifest declares {declared:,}")
+
+
+def _validate(db: sqlite3.Connection, canonical: Path, manifest: dict, min_artists: int,
               controls: list[Control], min_albums: int) -> None:
     _check_integrity(db)
+    _check_discography(db, canonical, manifest)
     count = _count(db, "artists")
     if count < min_artists:
         raise CatalogError(f"only {count:,} artists, expected at least {min_artists:,}")
@@ -290,7 +409,7 @@ def build(canonical: Path, out_dir: Path, min_artists: int, controls: list[Contr
             db.executemany("INSERT INTO meta VALUES (?,?)",
                            [(key, str(value)) for key, value in meta.items()])
             db.commit()
-            _validate(db, manifest, min_artists, controls, min_albums)
+            _validate(db, canonical, manifest, min_artists, controls, min_albums)
             if before is not None:
                 _check_coverage(db, before, allow_drop)
         finally:

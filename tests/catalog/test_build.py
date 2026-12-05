@@ -5,6 +5,7 @@ import os
 import re
 import sqlite3
 import sys
+from dataclasses import replace
 from datetime import date
 
 import pyarrow as pa
@@ -15,7 +16,9 @@ from src.catalog import build as catalog_build
 from src.catalog.build import CatalogError, Control, build
 from src.common.names import normalize_name
 from src.merge import build_canonical
+from src.merge.scenes import Place, SceneDefinition
 from tests.merge.conftest import build_root, sample_tables
+from tests.merge.test_canonical_labels import UA, dated_tables
 from tests.merge.test_tracks import track_tables
 
 TODAY = date(2026, 12, 3)
@@ -541,3 +544,121 @@ def test_labels_table_keeps_widely_used_and_library_labels():
 def test_a_built_catalog_has_its_labels(db):
     # The only label of a library artist in the sample tables.
     assert db.execute("SELECT name, artists FROM labels").fetchall() == [("United Artists", 1)]
+
+
+MADCHESTER = {"mbid": "B", "tag": "madchester", "votes": 3, "is_genre": False}
+NEW_YORK = SceneDefinition(name="new york punk", aliases=(), places=(Place("United States"),),
+                           genres=("punk rock",), first_year=1974, last_year=1980, reviewed=True)
+DISCOGRAPHY = ("featured_labels", "album_labels", "release_years")
+
+
+def featured_canonical(root, labels=(UA,)):
+    tables = dated_tables()
+    tables["mb_artist"]["tags"].append(MADCHESTER)
+    build_root(root, tables)
+    build_canonical.run(root, TODAY, labels=labels, scenes=(NEW_YORK,))
+    return root / "canonical"
+
+
+@pytest.fixture
+def labelled(tmp_path):
+    return featured_canonical(tmp_path / "2026-12-03")
+
+
+@pytest.fixture
+def featured_db(labelled, out):
+    connection = sqlite3.connect(build(labelled, out, 1, []))
+    yield connection
+    connection.close()
+
+
+def rows_of(db, table):
+    return db.execute(f"SELECT * FROM {table}").fetchall()
+
+
+def test_featured_labels_and_memberships_are_loaded(featured_db):
+    row = featured_db.execute(
+        "SELECT artist_mbid, slug, label_mbid, role, confidence, sources_json, first_year, "
+        "first_year_editions, first_year_total, countries_json FROM album_labels "
+        "WHERE rg_mbid='rg1'").fetchall()
+    assert row == [("A", "united-artists", "L-UA", "original", "high",
+                    '["musicbrainz_release"]', 1971, 1, 1, "[]")]
+    # Three original discs and an undated one, of two artists.
+    assert rows_of(featured_db, "featured_labels") == [(
+        "united-artists", "united artists", "[]", '["L-UA"]', "[]", "anywhere", 0, 3, 0, 1, 2)]
+
+
+def test_release_years_are_loaded(featured_db):
+    assert featured_db.execute(
+        "SELECT release_mbid, rg_mbid, year, first_year FROM release_years ORDER BY 1"
+    ).fetchall() == [("r1", "rg1", 1971, 1971), ("r3", "rg3", 1973, 1973),
+                     ("rC", "rgC", 1975, 1975)]
+
+
+def test_artists_carry_their_principal_decades(featured_db):
+    assert featured_db.execute(
+        "SELECT principal_decades FROM artists WHERE mbid='A'").fetchone() == ('["1970s"]',)
+
+
+def test_scene_artists_are_listed_by_slug(featured_db):
+    assert featured_db.execute(
+        "SELECT mbid FROM scene_artists WHERE slug='madchester'").fetchall() == [("B",)]
+    assert featured_db.execute("SELECT * FROM scenes ORDER BY slug").fetchall() == [
+        ("madchester", "madchester", None, None, 1),
+        ("new-york-punk", "new york punk", 1974, 1980, 0)]
+
+
+def change_first_relation(canonical, **changes):
+    rewrite(canonical / "album_labels.parquet",
+            lambda rows: [{**rows[0], **changes}, *rows[1:]])
+
+
+def test_a_membership_without_source_is_rejected(labelled, out):
+    change_first_relation(labelled, sources=[])
+    with pytest.raises(CatalogError, match="without a source"):
+        build(labelled, out, 1, [])
+
+
+def test_a_membership_of_an_unknown_label_is_rejected(labelled, out):
+    change_first_relation(labelled, slug="unlisted")
+    with pytest.raises(CatalogError, match="unlisted"):
+        build(labelled, out, 1, [])
+
+
+@pytest.mark.parametrize("table", ["album_labels", "release_years"])
+@pytest.mark.parametrize("loss", ["a row", "the file"])
+def test_discography_rows_lost_since_the_manifest_are_rejected(labelled, out, table, loss):
+    served = build(labelled, out, 1, [])
+    path = labelled / f"{table}.parquet"
+    if loss == "a row":
+        rewrite(path, lambda rows: rows[1:])
+    else:
+        path.unlink()
+    with pytest.raises(CatalogError, match=table):
+        build(labelled, out, 1, [])
+    assert (out / "catalog.sqlite").resolve() == served.resolve()
+
+
+def test_a_canonical_without_discography_still_publishes(labelled, out):
+    for name in ("album_labels.parquet", "release_years.parquet", "featured_labels.json",
+                 "scenes.json"):
+        (labelled / name).unlink()
+    manifest = json.loads((labelled / "manifest.json").read_text(encoding="utf-8"))
+    for key in ("album_labels", "release_years", "featured_labels", "labels_without_albums"):
+        del manifest[key]
+    (labelled / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    artists = pq.read_table(labelled / "artists.parquet").drop_columns(["principal_decades"])
+    pq.write_table(artists, labelled / "artists.parquet")
+    db = sqlite3.connect(build(labelled, out, 1, []))
+    assert all(rows_of(db, table) == [] for table in DISCOGRAPHY)
+    assert db.execute("SELECT principal_decades FROM artists WHERE mbid='A'").fetchone() == (None,)
+    db.close()
+
+
+def test_an_unreviewed_registry_publishes_empty_tables(tmp_path, out):
+    canonical = featured_canonical(tmp_path / "2026-12-03", (replace(UA, reviewed=False),))
+    db = sqlite3.connect(build(canonical, out, 1, []))
+    assert rows_of(db, "featured_labels") == rows_of(db, "album_labels") == []
+    # Edition years do not depend on any label.
+    assert rows_of(db, "release_years")
+    db.close()
