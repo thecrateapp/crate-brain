@@ -744,9 +744,14 @@ pasos 8 y 10 pertenece a la vía aparcada.
 
 - **Sellos destacados y facetas:** el catálogo servido (`2026-12-04-2`) es anterior: no
   da `facet_values`, sus rutas de sellos y escenas salen vacías o con 404 y sus tags no
-  reconocen sellos. Un catálogo nuevo necesita una fusión y una construcción nuevas
-  (**estimación**: algo más que los 962 s y 502 s medidos el 2026-12-04; `release_years`
-  añadiría unos 450 MB, sin medir).
+  reconocen sellos. El 2026-12-05 se reconstruyó en local solo como ensayo, sin publicar,
+  con los volcados del 2026-12-04: fusión en 985 s (pico de 2,8 GB), catálogo en 382 s
+  (pico de 986 MB, 8,97 GB) y `release_years.parquet` de 348 MB. En serie contra la API
+  del ensayo, en tres pasadas, p95 de 1,4–1,8 ms en artista por ID, álbum y track, y de
+  1,5 ms en artista por nombre (una pasada). Las páginas de álbumes de los diez sellos
+  mayores no son consultas por ID o nombre, así que quedan fuera del objetivo de 50 ms, y
+  lo superan: p95 de 67 a 74 ms con 500 álbumes, y de 67 ms con 100 en la primera pasada
+  (24–25 ms en las siguientes).
 - La exactitud de las relaciones disco–sello y de las marcas de título no está medida.
 - Los recopilatorios de `Various Artists`, importantes en algunos sellos, quedan fuera:
   el catálogo no los tiene como álbum. Un disco compartido cuenta solo para el artista del
