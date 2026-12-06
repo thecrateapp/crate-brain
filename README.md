@@ -752,7 +752,14 @@ pasos 8 y 10 pertenece a la vía aparcada.
   mayores no son consultas por ID o nombre, así que quedan fuera del objetivo de 50 ms, y
   lo superan: p95 de 67 a 74 ms con 500 álbumes, y de 67 ms con 100 en la primera pasada
   (24–25 ms en las siguientes).
-- La exactitud de las relaciones disco–sello y de las marcas de título no está medida.
+- Exactitud de las relaciones disco–sello y de las marcas de título, medida el 2026-12-06
+  sobre el ensayo del 2026-12-05 con 200 filas de cada tipo (`src.eval.accuracy_sample`).
+  La puntuó un modelo (Opus) contra MusicBrainz y Discogs, no una persona: 194 de 199
+  relaciones juzgadas (97,5 %; una quedó sin veredicto) y 200 de 200 marcas. De los cinco
+  errores, dos vienen de fechas mal puestas, dos de sellos que solo están en reediciones
+  marcados `original` y uno de una edición exclusiva de una tienda tomada por el sello;
+  los cinco y la fila sin veredicto eran de confianza media o baja. No mide los sellos que el catálogo no relaciona, y comparte
+  fuentes con la construcción. Está pendiente que la revise una persona.
 - Los recopilatorios de `Various Artists`, importantes en algunos sellos, quedan fuera:
   el catálogo no los tiene como álbum. Un disco compartido cuenta solo para el artista del
   álbum, el primero acreditado.
