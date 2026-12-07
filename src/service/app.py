@@ -9,7 +9,9 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -23,12 +25,14 @@ from prometheus_client import start_http_server
 from src.merge.featured_labels import FeaturedLabel, from_record
 from src.merge.taxonomy import Taxonomy
 from src.service import batch, browse
-from src.service.metrics import RouteMetricsMiddleware, ServiceMetrics, guarded
 from src.service.browse import MAX_OFFSET, MAX_PAGE, MAX_QUERY
+from src.service.metrics import RouteMetricsMiddleware, ServiceMetrics, guarded
 from src.service.resolve import (_has_table, artist_albums, find_album, get_album,
                                  get_by_id, get_track, not_found, resolve)
 
 LOGGER = logging.getLogger(__name__)
+# The log is rotated once, to ``<name>.1``, when it is over this size.
+MISS_LOG_MAX_BYTES = 64 * 1024 * 1024
 
 
 def _meta(db: sqlite3.Connection) -> dict[str, str]:
@@ -48,12 +52,22 @@ def _featured_labels(db: sqlite3.Connection) -> list[FeaturedLabel]:
             for name, aliases, mbids, discogs_ids, tag_match, takes_genre in rows]
 
 
-def create_app(catalog: Path, miss_log: Path, metrics: ServiceMetrics | None = None) -> FastAPI:
+def _size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except FileNotFoundError:
+        return 0
+
+
+def create_app(catalog: Path, miss_log: Path, metrics: ServiceMetrics | None = None,
+               miss_log_max_bytes: int = MISS_LOG_MAX_BYTES) -> FastAPI:
+    """``miss_log_max_bytes`` of 0 lets the miss log grow without bound."""
     catalog, miss_log = Path(catalog), Path(miss_log)
     metrics = metrics or ServiceMetrics(catalog, miss_log)
     app = FastAPI(title="crate-brain")
     app.add_middleware(RouteMetricsMiddleware, metrics=metrics)
     taxonomies: dict[str, Taxonomy] = {}
+    miss_log_lock = threading.Lock()
 
     def seen(kind: str, found: bool) -> None:
         guarded(metrics.observe_lookup, kind, found)
@@ -73,9 +87,13 @@ def create_app(catalog: Path, miss_log: Path, metrics: ServiceMetrics | None = N
         lines = "".join(json.dumps({"ts": stamp, **entry}, ensure_ascii=False) + "\n"
                         for entry in entries)
         try:
-            miss_log.parent.mkdir(parents=True, exist_ok=True)
-            with miss_log.open("a", encoding="utf-8") as handle:
-                handle.write(lines)
+            # One writer at a time: two threads must not both rotate the same full log.
+            with miss_log_lock:
+                miss_log.parent.mkdir(parents=True, exist_ok=True)
+                if miss_log_max_bytes and _size(miss_log) > miss_log_max_bytes:
+                    os.replace(miss_log, miss_log.with_name(miss_log.name + ".1"))
+                with miss_log.open("a", encoding="utf-8") as handle:
+                    handle.write(lines)
         except OSError as error:
             LOGGER.warning("cannot write the miss log %s: %s", miss_log, error)
             guarded(metrics.observe_miss_log_error)
@@ -194,6 +212,8 @@ def parser() -> argparse.ArgumentParser:
                            default=Path("data/processed/catalog/catalog.sqlite"))
     arguments.add_argument("--miss-log", type=Path,
                            default=Path("data/processed/service/misses.jsonl"))
+    arguments.add_argument("--miss-log-max-bytes", type=int, default=MISS_LOG_MAX_BYTES,
+                           help="rotate the miss log to <name>.1 beyond this size; 0 = never")
     # The API has no authentication: listen beyond loopback only on a private network.
     arguments.add_argument("--host", default="127.0.0.1")
     arguments.add_argument("--port", type=int, default=8077)
@@ -211,8 +231,8 @@ def main() -> None:
     metrics = ServiceMetrics(args.catalog, args.miss_log, args.status_file)
     if args.metrics_port > 0:
         start_http_server(args.metrics_port, addr=args.metrics_host, registry=metrics.registry)
-    uvicorn.run(create_app(args.catalog, args.miss_log, metrics), host=args.host,
-                port=args.port, log_level="warning")
+    app = create_app(args.catalog, args.miss_log, metrics, args.miss_log_max_bytes)
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 
 if __name__ == "__main__":

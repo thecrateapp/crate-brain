@@ -12,7 +12,8 @@ from src.catalog.build import build
 from src.dataset.schema import AlbumProfile, ArtistProfile, TrackProfile
 from src.merge import build_canonical
 from src.service import resolve as lookups
-from src.service.app import create_app
+from src.service.app import create_app, parser
+from src.service.metrics import ServiceMetrics
 from tests.merge.conftest import build_root
 
 
@@ -185,6 +186,67 @@ def test_unwritable_miss_log_is_reported(client_with_unwritable_log, caplog):
     response = client_with_unwritable_log.get("/v1/artists/not-an-mbid")
     assert response.status_code == 404 and response.json()["status"] == "not_found"
     assert "miss log" in caplog.text
+
+
+def capped_client(out, miss_log, cap):
+    metrics = ServiceMetrics(out / "catalog.sqlite", miss_log)
+    app = create_app(out / "catalog.sqlite", miss_log, metrics, miss_log_max_bytes=cap)
+    return TestClient(app), metrics
+
+
+def test_miss_log_rotates_once_beyond_the_cap(out, miss_log):
+    client, _ = capped_client(out, miss_log, 400)
+    miss_log.parent.mkdir(parents=True)
+    older = miss_log.with_name("misses.jsonl.1")
+    older.write_text("OLDEST COPY\n")
+    for number in range(12):
+        assert client.get("/v1/artists", params={"q": f"Nobody {number}"}).status_code == 404
+    assert older.exists() and "OLDEST COPY" not in older.read_text()
+    assert miss_log.stat().st_size <= 400 + 200  # at most one entry past the cap
+    kept = older.read_text().splitlines() + miss_log.read_text().splitlines()
+    assert json.loads(kept[-1])["q"] == "Nobody 11"
+    assert not miss_log.with_name("misses.jsonl.2").exists()
+
+
+def test_miss_log_below_the_cap_is_not_rotated(out, miss_log):
+    client, _ = capped_client(out, miss_log, 1_000_000)
+    for number in range(5):
+        client.get("/v1/artists", params={"q": f"Nobody {number}"})
+    assert len(miss_log.read_text().splitlines()) == 5
+    assert not miss_log.with_name("misses.jsonl.1").exists()
+
+
+def test_rotation_failure_never_changes_the_answer(out, miss_log, caplog):
+    client, metrics = capped_client(out, miss_log, 50)
+    miss_log.parent.mkdir(parents=True)
+    miss_log.write_text("x" * 100)
+    # A non-empty directory in its place makes the replacement fail.
+    blocker = miss_log.with_name("misses.jsonl.1")
+    blocker.mkdir()
+    (blocker / "keep").write_text("1")
+    response = client.get("/v1/artists", params={"q": "Nobody"})
+    assert response.status_code == 404 and response.json()["status"] == "not_found"
+    assert "miss log" in caplog.text
+    assert metrics.registry.get_sample_value("crate_brain_miss_log_write_errors_total") == 1
+
+
+def test_miss_log_bytes_gauge_reads_the_file_size(out, miss_log):
+    client, metrics = capped_client(out, miss_log, 1_000_000)
+    client.get("/v1/artists", params={"q": "Nobody"})
+    size = metrics.registry.get_sample_value("crate_brain_miss_log_bytes")
+    assert size == miss_log.stat().st_size > 0
+
+
+def test_a_zero_cap_never_rotates(out, miss_log):
+    client, _ = capped_client(out, miss_log, 0)
+    for number in range(5):
+        client.get("/v1/artists", params={"q": f"Nobody {number}"})
+    assert not miss_log.with_name("misses.jsonl.1").exists()
+    assert len(miss_log.read_text().splitlines()) == 5
+
+
+def test_the_cap_defaults_to_64_mib():
+    assert parser().parse_args([]).miss_log_max_bytes == 64 * 1024 * 1024
 
 
 @pytest.mark.parametrize("q", ["", "   ", "x" * 201])
