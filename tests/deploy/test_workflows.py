@@ -79,6 +79,21 @@ def test_image_is_published_only_from_main_and_by_hand():
     assert {"Dockerfile", "src/**", "requirements-service.txt"} <= set(triggers["push"]["paths"])
 
 
+def test_a_manual_run_cannot_publish_from_another_branch():
+    jobs = workflow("build-image.yml")["jobs"]
+    for name in ("build", "merge"):
+        assert jobs[name]["if"] == "github.ref == 'refs/heads/main'", name
+
+
+def test_the_merge_job_refuses_to_move_an_existing_tag():
+    merge = steps("build-image.yml", "merge")
+    names = [step.get("name", "") for step in merge]
+    guard = next(index for index, name in enumerate(names) if "already published" in name)
+    create = next(index for index, name in enumerate(names) if "Create the manifest list" in name)
+    assert guard < create
+    assert "imagetools inspect" in merge[guard]["run"] and "exit 1" in merge[guard]["run"]
+
+
 def test_merge_job_reports_the_digest_to_pin():
     source = text("build-image.yml")
     assert "GITHUB_STEP_SUMMARY" in source and "imagetools inspect" in source

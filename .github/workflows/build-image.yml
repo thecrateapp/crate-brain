@@ -28,6 +28,8 @@ jobs:
 
   build:
     needs: test
+    # A manual run can start on any ref; only main publishes.
+    if: github.ref == 'refs/heads/main'
     strategy:
       fail-fast: true
       matrix:
@@ -83,6 +85,7 @@ jobs:
 
   merge:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -108,6 +111,17 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE }}
           tags: |
             type=sha,prefix=,format=long
+
+      - name: Refuse a tag that is already published
+        env:
+          NAME: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE }}
+        run: |
+          # A tag that moves leaves the digest Crate pinned untagged. Re-running a
+          # published commit must not rebuild it under the same tag.
+          if docker buildx imagetools inspect "${NAME}:${{ github.sha }}" > /dev/null 2>&1; then
+            echo "${NAME}:${{ github.sha }} is already published; not moving it." >&2
+            exit 1
+          fi
 
       - name: Create the manifest list
         working-directory: /tmp/digests
