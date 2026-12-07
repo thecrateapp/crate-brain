@@ -6,6 +6,7 @@ from datetime import date
 
 import pyarrow.parquet as pq
 
+from src.etl.snapshot import part_paths
 from src.merge import build_canonical
 from src.merge.signals import write_signals
 from tests.merge.conftest import build_root, sample_tables
@@ -110,6 +111,43 @@ def test_the_manifest_counts_what_was_written(tmp_path):
     manifest = build_canonical.run(root, TODAY, labels=(), scenes=())
     assert manifest["signals"] == len(pq.read_table(root / "canonical" / "signals.parquet"))
     assert manifest["external_ids"] == 0
+
+
+def rated(data):
+    data["mb_artist"]["artists"][0].update(rating_value=4.5, rating_votes=12)
+    data["mb_artist"]["artists"][1].update(rating_value=3.0, rating_votes=0)
+    groups = data["mb_release_group"]["release_groups"]
+    groups[0].update(rating_value=4.2, rating_votes=7)
+    groups[1].update(rating_value=5.0, rating_votes=None)
+    return data
+
+
+def test_rating_signal_carries_its_votes_and_source(tmp_path):
+    found = signals(tmp_path, rated(tables()))
+    rating = {"value": 4.5, "votes": 12, "source": "musicbrainz"}
+    assert found[("artist", "A")] == {"rating": rating}
+    assert found[("album", "rg1")]["rating"] == {"value": 4.2, "votes": 7,
+                                                 "source": "musicbrainz"}
+
+
+def test_a_rating_with_no_votes_gives_no_signal(tmp_path):
+    found = signals(tmp_path, rated(tables()))
+    # Artist B has zero votes; rg2 has a value without votes.
+    assert ("artist", "B") not in found
+    assert "rating" not in found.get(("album", "rg2"), {})
+
+
+def test_a_snapshot_without_rating_columns_gives_no_rating(tmp_path):
+    data = rated(tables())
+    root = build_root(tmp_path / "snapshot", data)
+    for source, table in (("mb_artist", "artists"), ("mb_release_group", "release_groups")):
+        for path in part_paths(root, source, table):
+            old = pq.read_table(path)
+            pq.write_table(old.drop_columns(["rating_value", "rating_votes"]), path)
+    build_canonical.run(root, TODAY, labels=(), scenes=())
+    table = pq.read_table(root / "canonical" / "signals.parquet")
+    found = [json.loads(row["signals_json"]) for row in table.to_pylist()]
+    assert found and all("rating" not in entry for entry in found)
 
 
 def test_without_albums_nothing_is_written_but_the_files_exist(tmp_path):

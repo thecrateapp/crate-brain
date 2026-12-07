@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+from itertools import chain
 from pathlib import Path
 from typing import Iterator
 
@@ -23,7 +24,9 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from src.merge.evidence import MEMORY_LIMIT, THREADS, _register
+from src.etl import extract_mb_artists, extract_mb_release_groups
+from src.etl.snapshot import part_paths
+from src.merge.evidence import MEMORY_LIMIT, THREADS, _completed, _register
 
 SIGNALS = pa.schema([("kind", pa.string()), ("mbid", pa.string()),
                      ("signals_json", pa.string())])
@@ -34,6 +37,7 @@ EXTERNAL_KINDS = ("streaming", "allmusic", "lastfm", "songkick", "imdb", "offici
                   "isni", "ipi")
 RELEASE_SOURCE = "musicbrainz_release"
 DISCOGS_SOURCE = "discogs"
+RATING_SOURCE = "musicbrainz"
 BATCH = 50_000
 
 
@@ -41,8 +45,45 @@ def _signal(value: int, source: str) -> dict:
     return {"value": value, "source": source}
 
 
-def _album_signals(db: duckdb.DuckDBPyConnection, albums: Path) -> Iterator[dict]:
+def _has_ratings(root: Path, source: str, table: str) -> bool:
+    """Whether the snapshot's ``table`` was extracted with the rating columns."""
+    paths = part_paths(root, source, table) if _completed(root, source) else []
+    return bool(paths) and {"rating_value", "rating_votes"} <= set(pq.read_schema(paths[0]).names)
+
+
+def _rating(row: dict) -> dict | None:
+    """A rating is shown with its votes and never alone; without votes there is none."""
+    if row["rating_value"] is None or not row["rating_votes"] or row["rating_votes"] < 0:
+        return None
+    return {"value": round(row["rating_value"], 2), "votes": row["rating_votes"],
+            "source": RATING_SOURCE}
+
+
+def _artist_signals(db: duckdb.DuckDBPyConnection, artists: Path) -> Iterator[dict]:
+    reader = db.execute("""
+      SELECT a.mbid, a.rating_value, a.rating_votes
+      FROM mb_artist__artists a JOIN (SELECT mbid FROM read_parquet(?)) p ON p.mbid = a.mbid
+      WHERE a.rating_votes > 0 AND a.rating_value IS NOT NULL
+      ORDER BY a.mbid""", [str(artists)]).to_arrow_reader(BATCH)
+    for batch in reader:
+        for row in batch.to_pylist():
+            if rating := _rating(row):
+                yield {"kind": "artist", "mbid": row["mbid"],
+                       "signals_json": json.dumps({"rating": rating}, sort_keys=True)}
+
+
+def _album_signals(db: duckdb.DuckDBPyConnection, albums: Path,
+                   ratings: bool = False) -> Iterator[dict]:
     db.execute("CREATE TABLE album_ids AS SELECT rg_mbid FROM read_parquet(?)", [str(albums)])
+    # Old snapshots have no rating columns: an empty table keeps the joins below the same.
+    db.execute("""
+      CREATE TABLE album_ratings (rg_mbid VARCHAR, rating_value DOUBLE, rating_votes BIGINT)""")
+    if ratings:
+        db.execute("""
+          INSERT INTO album_ratings
+          SELECT g.rg_mbid, g.rating_value, g.rating_votes
+          FROM mb_release_group__release_groups g JOIN album_ids USING (rg_mbid)
+          WHERE g.rating_votes > 0 AND g.rating_value IS NOT NULL""")
     db.execute("""
       CREATE TABLE edition_counts AS
       SELECT r.rg_mbid, count(*) AS editions, count(DISTINCT r.country) AS countries
@@ -64,12 +105,19 @@ def _album_signals(db: duckdb.DuckDBPyConnection, albums: Path) -> Iterator[dict
       WHERE NOT coalesce(d.unofficial, false)
       GROUP BY m.rg_mbid""")
     reader = db.execute("""
-      SELECT coalesce(e.rg_mbid, v.rg_mbid) AS mbid, e.editions, e.countries, v.versions
-      FROM edition_counts e FULL OUTER JOIN version_counts v ON e.rg_mbid = v.rg_mbid
+      SELECT k.rg_mbid AS mbid, e.editions, e.countries, v.versions,
+             r.rating_value, r.rating_votes
+      FROM (SELECT rg_mbid FROM edition_counts UNION SELECT rg_mbid FROM version_counts
+            UNION SELECT rg_mbid FROM album_ratings) k
+      LEFT JOIN edition_counts e USING (rg_mbid)
+      LEFT JOIN version_counts v USING (rg_mbid)
+      LEFT JOIN album_ratings r USING (rg_mbid)
       ORDER BY mbid""").to_arrow_reader(BATCH)
     for batch in reader:
         for row in batch.to_pylist():
             found = {}
+            if rating := _rating(row):
+                found["rating"] = rating
             if row["editions"]:
                 found["editions"] = _signal(row["editions"], RELEASE_SOURCE)
             if row["countries"]:
@@ -136,8 +184,13 @@ def write_signals(root: Path, out: Path) -> dict[str, int]:
         _register(db, root)
         albums, artists = out / "albums.parquet", out / "artists.parquet"
         counts = {
-            "signals": _write(out / "signals.parquet", SIGNALS,
-                              _album_signals(db, albums) if albums.exists() else iter(())),
+            "signals": _write(out / "signals.parquet", SIGNALS, chain(
+                _album_signals(db, albums, _has_ratings(
+                    root, extract_mb_release_groups.SOURCE, "release_groups"))
+                if albums.exists() else iter(()),
+                _artist_signals(db, artists)
+                if artists.exists() and _has_ratings(root, extract_mb_artists.SOURCE, "artists")
+                else iter(()))),
             "external_ids": _write(out / "external_ids.parquet", EXTERNAL_IDS,
                                    _external_ids(db, artists) if artists.exists()
                                    else iter(()))}

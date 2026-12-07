@@ -97,3 +97,58 @@ def test_bad_line_is_counted(extract):
     assert manifest["errors"] == 1 and manifest["completed"] is True
     assert manifest["position"] == 2001
     assert len(table("artists")) == 2000
+
+
+def link(kind, url):
+    return {"type": kind, "url": {"resource": url}}
+
+
+def test_rating_is_kept_with_its_votes(extract):
+    _, table = extract([artist(rating={"value": 4.5, "votes-count": 12})])
+    row = table("artists")[0]
+    assert (row["rating_value"], row["rating_votes"]) == (4.5, 12)
+
+
+def test_a_rating_with_zero_votes_gives_no_signal(extract):
+    _, table = extract([
+        artist(mbid="none", rating={"value": None, "votes-count": 0}),
+        artist(mbid="empty", rating={"value": 3.0, "votes-count": 0}),
+        artist(mbid="absent")])
+    rows = {r["mbid"]: (r["rating_value"], r["rating_votes"]) for r in table("artists")}
+    assert rows == {"none": (None, None), "empty": (None, None), "absent": (None, None)}
+
+
+def test_streaming_links_become_external_ids(extract):
+    _, table = extract([artist(relations=[
+        link("streaming", "https://open.spotify.com/artist/1"),
+        link("free streaming", "https://www.deezer.com/artist/2"),
+        link("allmusic", "https://www.allmusic.com/artist/mn0000"),
+        link("last.fm", "https://www.last.fm/music/Bare"),
+        link("songkick", "https://www.songkick.com/artists/3"),
+        link("IMDb", "https://www.imdb.com/name/nm1/"),
+        link("official homepage", "https://bare.example/"),
+        link("social network", "https://twitter.com/bare"),
+        link("streaming", None)])])
+    assert sorted((r["kind"], r["external_id"]) for r in table("links")) == [
+        ("allmusic", "https://www.allmusic.com/artist/mn0000"),
+        ("imdb", "https://www.imdb.com/name/nm1/"),
+        ("lastfm", "https://www.last.fm/music/Bare"),
+        ("official_homepage", "https://bare.example/"),
+        ("songkick", "https://www.songkick.com/artists/3"),
+        ("streaming", "https://open.spotify.com/artist/1"),
+        ("streaming", "https://www.deezer.com/artist/2")]
+
+
+def test_several_values_of_one_kind_are_kept_once_each(extract):
+    _, table = extract([artist(relations=[
+        link("streaming", "https://open.spotify.com/artist/1"),
+        link("streaming", "https://open.spotify.com/artist/1"),
+        link("streaming", "https://music.apple.com/artist/9")])])
+    assert sorted(r["external_id"] for r in table("links")) == [
+        "https://music.apple.com/artist/9", "https://open.spotify.com/artist/1"]
+
+
+def test_isni_and_ipi_are_external_ids(extract):
+    _, table = extract([artist(isnis=["0000000121", "0000000122"], ipis=["00012345678"])])
+    assert sorted((r["kind"], r["external_id"]) for r in table("links")) == [
+        ("ipi", "00012345678"), ("isni", "0000000121"), ("isni", "0000000122")]

@@ -29,6 +29,9 @@ def tables():
         {"release_id": 1, "master_id": 10, "unofficial": False},
         {"release_id": 2, "master_id": 10, "unofficial": False},
         {"release_id": 3, "master_id": 10, "unofficial": True}]}
+    for artist in data["mb_artist"]["artists"]:
+        if artist["mbid"] == MBID:
+            artist.update(rating_value=4.5, rating_votes=12)
     data["mb_artist"]["links"] = [
         {"mbid": MBID, "kind": "allmusic", "external_id": "mn0000"},
         {"mbid": MBID, "kind": "lastfm", "external_id": "nirvana"},
@@ -62,10 +65,11 @@ def test_an_album_carries_its_signals_with_their_sources(client):
         "discogs_versions": {"value": 2, "source": "discogs"}}
 
 
-def test_an_artist_carries_its_external_ids_and_no_signal_it_lacks(client):
+def test_an_artist_carries_its_rating_and_external_ids(client):
     found = meta(client, f"/v1/artists/{MBID}")
     assert found["external_ids"] == {"allmusic": "mn0000", "lastfm": ["Nirvana+US", "nirvana"]}
-    assert "signals" not in found
+    # Only the signal it has: a rating, with its votes, and nothing else.
+    assert found["signals"] == {"rating": {"value": 4.5, "votes": 12, "source": "musicbrainz"}}
 
 
 def test_meta_signals_absent_when_the_entity_has_none(client):
@@ -113,7 +117,7 @@ def test_catalog_without_the_signals_tables_answers_as_before(out, tmp_path):
 
 def test_the_loaded_tables_hold_keys_not_text(out):
     db = sqlite3.connect(out / "catalog.sqlite")
-    assert db.execute("SELECT kind, typeof(mbid) FROM signals").fetchall() == [
-        ("album", "blob")]
+    assert sorted(db.execute("SELECT kind, typeof(mbid) FROM signals").fetchall()) == [
+        ("album", "blob"), ("artist", "blob")]
     assert db.execute("SELECT typeof(mbid) FROM external_ids").fetchall() == [("blob",)]
     db.close()
