@@ -67,6 +67,11 @@ CREATE TABLE recordings(
   recording_mbid BLOB PRIMARY KEY, artist_mbid BLOB, title TEXT, title_norm TEXT,
   release_mbid BLOB, rg_mbid BLOB, track_number INTEGER, disc_number INTEGER,
   length_ms INTEGER, genres_json TEXT, appearances INTEGER, prominence INTEGER) WITHOUT ROWID;
+-- What the sources say about an entity beyond its profile, served in ``meta``. Ids are
+-- 16-byte keys as in ``recordings`` (BLOB affinity keeps a non-UUID text as text).
+CREATE TABLE signals(
+  kind TEXT, mbid BLOB, signals_json TEXT, PRIMARY KEY(kind, mbid)) WITHOUT ROWID;
+CREATE TABLE external_ids(mbid BLOB PRIMARY KEY, ids_json TEXT) WITHOUT ROWID;
 CREATE TABLE vocabulary(term TEXT PRIMARY KEY);
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
 """
@@ -157,6 +162,16 @@ def _load_recordings(db: sqlite3.Connection, canonical: Path) -> None:
         db.executemany(insert, [
             tuple(mbid_key(row[column]) if column in RECORDING_KEYS else row[column]
                   for column in RECORDING_COLUMNS) for row in rows])
+
+
+def _load_signals(db: sqlite3.Connection, canonical: Path) -> None:
+    """Load the signals and external identifiers; a canonical without them has none."""
+    for rows in _batches(canonical / "signals.parquet"):
+        db.executemany("INSERT INTO signals VALUES (?,?,?)",
+                       [(r["kind"], mbid_key(r["mbid"]), r["signals_json"]) for r in rows])
+    for rows in _batches(canonical / "external_ids.parquet"):
+        db.executemany("INSERT INTO external_ids VALUES (?,?)",
+                       [(mbid_key(r["mbid"]), r["ids_json"]) for r in rows])
 
 
 def _read_list(path: Path) -> list:
@@ -272,6 +287,7 @@ def _load(db: sqlite3.Connection, canonical: Path) -> None:
     for table in OPTIONAL_TABLES:
         _load_optional(db, canonical, table, counts)
     _load_recordings(db, canonical)
+    _load_signals(db, canonical)
     _load_discography(db, canonical)
     for index in INDEXES:
         db.execute(index)

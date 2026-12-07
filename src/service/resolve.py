@@ -22,6 +22,7 @@ from src.common.names import normalize_name
 from src.dataset.schema import TrackProfile
 from src.service import facets
 from src.service.db import _has_table, _key, _marks, _rows
+from src.service.signals import attach, external_ids_many, recording_signals, signals_many
 
 DOMINANCE = 10
 MAX_ALTERNATIVES = 10
@@ -31,7 +32,7 @@ COLUMNS = ("a.mbid, a.name, a.disambiguation, a.country, a.begin_date, a.end_dat
 ALBUM_COLUMNS = "rg_mbid, first_date, official, profile_json, facets_json"
 TRACK_COLUMNS = "entity_id, profile_json, facets_json"
 RECORDING_COLUMNS = ("recording_mbid, artist_mbid, title, release_mbid, rg_mbid, track_number, "
-                     "disc_number, length_ms, genres_json")
+                     "disc_number, length_ms, genres_json, appearances")
 # The sources a recording's facets name: the release it was found on and its tags.
 RELEASE_SOURCE = "musicbrainz_release"
 GENRE_SOURCE = "musicbrainz_release_group"
@@ -71,6 +72,10 @@ def _artists(db: sqlite3.Connection, rows: Sequence[sqlite3.Row], version: str) 
     """The entries of some artist rows, in order."""
     entries = [_entry(row, row["mbid"], version, local_priority=bool(row["local_priority"]))
                for row in rows]
+    mbids = [row["mbid"] for row in rows]
+    found, ids = signals_many(db, "artist", mbids), external_ids_many(db, mbids)
+    for row, entry in zip(rows, entries):
+        attach(entry["meta"], found.get(row["mbid"]), ids.get(row["mbid"]))
     if facets.available(db):
         values = facets.for_artists(db, rows)
         for row, entry in zip(rows, entries):
@@ -134,6 +139,9 @@ def _albums(db: sqlite3.Connection, rows: Sequence[sqlite3.Row], version: str,
     """The entries of some album rows, in order; ``releases`` are the caller's copies."""
     entries = [_entry(row, row["rg_mbid"], version, first_date=row["first_date"],
                       official=_official(row)) for row in rows]
+    found = signals_many(db, "album", [row["rg_mbid"] for row in rows])
+    for row, entry in zip(rows, entries):
+        attach(entry["meta"], found.get(row["rg_mbid"]))
     if facets.available(db):
         values = facets.for_albums(db, list(zip(rows, releases or [None] * len(rows))))
         for entry, found in zip(entries, values):
@@ -227,6 +235,7 @@ def _recording_entry(db: sqlite3.Connection, row: sqlite3.Row) -> dict:
     profile = _recording_profile(db, row)
     meta = {"id": profile["entity_id"], "catalog_version": _version(db),
             "facets": _recording_facets(profile)}
+    attach(meta, recording_signals(db, profile["entity_id"], row["appearances"]))
     if facets.available(db):
         meta["facet_values"] = facets.for_track(db, {"profile_json": json.dumps(profile)})
     return _envelope("found", profile, meta)
@@ -273,6 +282,19 @@ def find_track(db: sqlite3.Connection, artist_id: str, title: str) -> dict:
     return _envelope("ambiguous", alternatives=_recording_alternatives(db, rows))
 
 
+def _library_signals(db: sqlite3.Connection, profile: dict) -> dict | None:
+    """The signals of a library track that is also a MusicBrainz recording."""
+    recording = profile.get("recording_mbid")
+    if not recording:
+        return None
+    appearances = None
+    if _has_table(db, "recordings"):
+        rows = _rows(db, "SELECT appearances FROM recordings WHERE recording_mbid=?",
+                     [mbid_key(_key(recording))])
+        appearances = rows[0]["appearances"] if rows else None
+    return recording_signals(db, recording, appearances)
+
+
 def get_track(db: sqlite3.Connection, key: str) -> dict | None:
     """A library track by its entity ID, else by its recording MBID, else a recording.
 
@@ -284,6 +306,7 @@ def get_track(db: sqlite3.Connection, key: str) -> dict | None:
                          [_key(key)])
             if rows:
                 entry = _entry(rows[0], rows[0]["entity_id"], _version(db))
+                attach(entry["meta"], _library_signals(db, entry["profile"]))
                 if facets.available(db):
                     entry["meta"]["facet_values"] = facets.for_track(db, rows[0])
                 return _envelope("found", **entry)

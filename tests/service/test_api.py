@@ -350,8 +350,10 @@ def test_artist_albums_go_by_first_date(client):
     assert (body["status"], body["total"], body["limit"], body["offset"]) == ("found", 4, 100, 0)
     for album in body["albums"]:
         AlbumProfile.model_validate(album["profile"])
+        # Only the album with official releases has signals; the others have no key.
         assert set(album["meta"]) == {
-            "id", "catalog_version", "first_date", "official", "facets", "facet_values"}
+            "id", "catalog_version", "first_date", "official", "facets", "facet_values",
+            *(["signals"] if album["meta"]["id"] == RG else [])}
 
 
 def test_artist_album_pages_follow_each_other(client):

@@ -1,0 +1,147 @@
+"""Signals and external identifiers of the canonical tables.
+
+A signal is a count with its source: it travels in ``meta.signals`` of a response, never
+in a profile, and an entity without evidence for it has no key (not 0). Albums get here
+``editions`` and ``countries`` (official MusicBrainz releases of the group, counted from
+the releases rather than from the profile, which keeps at most
+:data:`albums.MAX_EDITIONS` of them) and ``discogs_versions`` (releases of its Discogs
+master, when the group links exactly one). ``appearances`` of a recording is a column of
+``recordings.parquet`` instead: 36.8M rows of JSON would cost far more than one integer.
+
+External identifiers are the URL relations of the MusicBrainz artist dump that name
+another service or code, grouped by kind. Everything is computed in DuckDB; Python only
+serialises finished rows.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Iterator
+
+import duckdb
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from src.merge.evidence import MEMORY_LIMIT, THREADS, _register
+
+SIGNALS = pa.schema([("kind", pa.string()), ("mbid", pa.string()),
+                     ("signals_json", pa.string())])
+EXTERNAL_IDS = pa.schema([("mbid", pa.string()), ("ids_json", pa.string())])
+# Kinds of ``mb_artist.links`` that are identifiers of the artist elsewhere. ``discogs``
+# and ``wikidata`` are the identity joins of the merge and are not repeated here.
+EXTERNAL_KINDS = ("streaming", "allmusic", "lastfm", "songkick", "imdb", "official_homepage",
+                  "isni", "ipi")
+RELEASE_SOURCE = "musicbrainz_release"
+DISCOGS_SOURCE = "discogs"
+BATCH = 50_000
+
+
+def _signal(value: int, source: str) -> dict:
+    return {"value": value, "source": source}
+
+
+def _album_signals(db: duckdb.DuckDBPyConnection, albums: Path) -> Iterator[dict]:
+    db.execute("CREATE TABLE album_ids AS SELECT rg_mbid FROM read_parquet(?)", [str(albums)])
+    db.execute("""
+      CREATE TABLE edition_counts AS
+      SELECT r.rg_mbid, count(*) AS editions, count(DISTINCT r.country) AS countries
+      FROM mb_release__releases r JOIN album_ids USING (rg_mbid)
+      WHERE r.status = 'Official'
+      GROUP BY r.rg_mbid""")
+    # As in the album profile, a master counts only when the group links exactly one.
+    db.execute("""
+      CREATE TABLE masters AS
+      SELECT rg_mbid, min(discogs_master_id) AS master_id
+      FROM mb_release_group__links WHERE discogs_master_id IS NOT NULL
+      GROUP BY rg_mbid HAVING count(DISTINCT discogs_master_id) = 1""")
+    db.execute("""
+      CREATE TABLE version_counts AS
+      SELECT m.rg_mbid, count(*) AS versions
+      FROM masters m
+      JOIN album_ids a ON a.rg_mbid = m.rg_mbid
+      JOIN discogs_release__releases d ON d.master_id = m.master_id
+      WHERE NOT coalesce(d.unofficial, false)
+      GROUP BY m.rg_mbid""")
+    reader = db.execute("""
+      SELECT coalesce(e.rg_mbid, v.rg_mbid) AS mbid, e.editions, e.countries, v.versions
+      FROM edition_counts e FULL OUTER JOIN version_counts v ON e.rg_mbid = v.rg_mbid
+      ORDER BY mbid""").to_arrow_reader(BATCH)
+    for batch in reader:
+        for row in batch.to_pylist():
+            found = {}
+            if row["editions"]:
+                found["editions"] = _signal(row["editions"], RELEASE_SOURCE)
+            if row["countries"]:
+                found["countries"] = _signal(row["countries"], RELEASE_SOURCE)
+            if row["versions"]:
+                found["discogs_versions"] = _signal(row["versions"], DISCOGS_SOURCE)
+            if found:
+                yield {"kind": "album", "mbid": row["mbid"],
+                       "signals_json": json.dumps(found, sort_keys=True)}
+
+
+def _external_ids(db: duckdb.DuckDBPyConnection, artists: Path) -> Iterator[dict]:
+    kinds = ", ".join(f"'{kind}'" for kind in EXTERNAL_KINDS)
+    reader = db.execute(f"""
+      SELECT l.mbid, l.kind, list(DISTINCT l.external_id ORDER BY l.external_id) AS ids
+      FROM mb_artist__links l
+      JOIN (SELECT mbid FROM read_parquet(?)) a ON a.mbid = l.mbid
+      WHERE l.kind IN ({kinds}) AND l.external_id IS NOT NULL
+      GROUP BY l.mbid, l.kind ORDER BY l.mbid, l.kind""", [str(artists)]).to_arrow_reader(BATCH)
+    current, found = None, {}
+    for batch in reader:
+        for row in batch.to_pylist():
+            if row["mbid"] != current:
+                if found:
+                    yield {"mbid": current, "ids_json": json.dumps(found, sort_keys=True)}
+                current, found = row["mbid"], {}
+            ids = row["ids"]
+            found[row["kind"]] = ids[0] if len(ids) == 1 else ids
+    if found:
+        yield {"mbid": current, "ids_json": json.dumps(found, sort_keys=True)}
+
+
+def _write(path: Path, schema: pa.Schema, rows: Iterator[dict]) -> int:
+    """Write ``rows`` to ``path`` atomically and return how many there were."""
+    temporary = path.with_name(f"{path.name}.tmp")
+    written, buffer = 0, []
+    with pq.ParquetWriter(temporary, schema) as writer:
+        for row in rows:
+            buffer.append(row)
+            written += 1
+            if len(buffer) >= BATCH:
+                writer.write_table(pa.Table.from_pylist(buffer, schema=schema))
+                buffer.clear()
+        if buffer:
+            writer.write_table(pa.Table.from_pylist(buffer, schema=schema))
+    os.replace(temporary, path)
+    return written
+
+
+def write_signals(root: Path, out: Path) -> dict[str, int]:
+    """Write ``signals.parquet`` and ``external_ids.parquet`` into ``out``.
+
+    Reads the sources under ``root`` and the published ``albums.parquet`` and
+    ``artists.parquet`` of ``out``, so only published entities carry signals. Without those
+    files the corresponding output is empty. Returns the number of rows of each.
+    """
+    root, out = Path(root), Path(out)
+    work = out / "signals.duckdb"
+    work.unlink(missing_ok=True)
+    db = duckdb.connect(str(work), config={
+        "memory_limit": MEMORY_LIMIT, "preserve_insertion_order": False, "threads": THREADS,
+        "temp_directory": f"{work}.tmp"})
+    try:
+        _register(db, root)
+        albums, artists = out / "albums.parquet", out / "artists.parquet"
+        counts = {
+            "signals": _write(out / "signals.parquet", SIGNALS,
+                              _album_signals(db, albums) if albums.exists() else iter(())),
+            "external_ids": _write(out / "external_ids.parquet", EXTERNAL_IDS,
+                                   _external_ids(db, artists) if artists.exists()
+                                   else iter(()))}
+    finally:
+        db.close()
+        work.unlink(missing_ok=True)
+    return counts
