@@ -175,7 +175,7 @@ Crate's dashboard for route lists before it ships.
 
 ## 6. Signals
 
-Enrichment from data the update already downloads, so artists, albums and recordings
+Enrichment mostly from data the update already downloads, plus a few public dumps listed below, so artists, albums and recordings
 carry more than identity and facets. A **signal** is a number with its source. It is not a
 facet and not part of any profile: it travels in `meta.signals` of the response, next to
 `meta.facet_values`, and is omitted when there is no evidence. `ArtistProfile`,
