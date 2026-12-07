@@ -46,6 +46,9 @@ lances entrenamientos salvo que se pida.
   reglas) y actualizar la tabla de «Métricas» del `README.md`.
 - Una etiqueta nunca lleva un valor abierto (rutas pedidas, identificadores, consultas):
   solo conjuntos cerrados.
+- Fusionar en `main` publica `ghcr.io/<owner>/crate-brain:<sha>` (`build-image.yml`).
+  Fusionar, hacer push o lanzar un workflow requiere permiso expreso, y cada permiso
+  vale para esa acción. Crate fija la imagen por el digest que imprime el trabajo.
 
 ### Memoria
 

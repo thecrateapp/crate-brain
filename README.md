@@ -344,11 +344,19 @@ proceso de Python (598 MB como máximo, en `mb_release`). El nombre del director
 
 La API escucha en `127.0.0.1` salvo que se indique `--host`; no tiene autenticación, así
 que fuera de esta máquina solo debe ser accesible en una red privada. La imagen
-(`docker build -t crate-brain:dev .`) lleva el código y las dependencias de
-`requirements-service.txt`, sin datos: arranca en `0.0.0.0:8077` como usuario sin
-privilegios, lee `/catalog/catalog.sqlite` y anota las consultas sin respuesta en
-`/state/misses.jsonl`. Todavía no hay CI ni imagen publicada: la imagen se construye en
-local.
+(`docker build -t crate-brain:dev .`, con la base fijada por digest) lleva el código y las
+dependencias de `requirements-service.txt`, sin datos: arranca en `0.0.0.0:8077` como
+usuario sin privilegios, lee `/catalog/catalog.sqlite` y anota las consultas sin
+respuesta en `/state/misses.jsonl`.
+
+**CI e imagen.** `.github/workflows/tests.yml` ejecuta `pytest -q` (sin volcados, sin
+Postgres y sin secretos) en cada PR y en cada push a `main`. `build-image.yml` construye
+la imagen para `linux/amd64` y `linux/arm64` y la publica en
+`ghcr.io/<owner>/crate-brain` con una única etiqueta, el SHA completo del commit, y
+escribe el digest de la lista en el resumen del trabajo para fijarlo en Crate.
+**Fusionar en `main` publica la imagen** y necesita permiso expreso (ver `AGENTS.md`).
+Ninguno de los dos workflows se ha ejecutado todavía y no hay imagen publicada; el build
+`arm64` solo corre en el runner nativo de GitHub, no se ha probado en local.
 
 #### Métricas
 
@@ -364,8 +372,9 @@ defecto:
   API, no tiene autenticación: en una red privada.
 - `--status-file` es el `status/status.json` del activador; sin él no hay métricas de
   activación.
-- La imagen no abre el puerto por sí sola: hay que pasarle `--metrics-port` en el
-  arranque y publicarlo solo en la red interna.
+- La imagen lo abre en el puerto 9200 (`--metrics-host 0.0.0.0 --metrics-port 9200
+  --status-file /catalog/status/status.json`). No lo publiques: alcánzalo solo desde la
+  red interna de métricas.
 
 Los nombres, tipos y valores de etiqueta son un contrato que lee Crate
 (`METRIC_NAMES` en `src/service/metrics.py`; todos empiezan por `crate_brain_`):
