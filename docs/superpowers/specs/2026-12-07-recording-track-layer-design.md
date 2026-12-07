@@ -24,9 +24,9 @@ Success means:
 - The public contract (`TrackProfile`, the metric names and their label sets) does not
   change.
 
-Out of scope: acoustic features and `sonic_peers` (they need audio; AcousticBrainz is
-discontinued and its license is unconfirmed), popularity, and any fuzzy merge of different
-recordings of the same song.
+Out of scope: acoustic features and `sonic_peers` (they need audio, and AcousticBrainz is
+discontinued), a single composite popularity score, and any fuzzy merge of different
+recordings of the same song. Signals of breadth and attention are in section 6.
 
 ## 2. What the data already holds
 
@@ -172,13 +172,71 @@ Crate's dashboard for route lists before it ships.
 - A facet is published only with its source (the existing names in `SOURCE_NAMES`, plus one
   for MusicBrainz recordings) and confidence; `genres` empty means `[]`, never a guess.
 - No similarity of any kind is produced; `sonic_peers` stays Bliss-only.
-- **License risk, to confirm before publishing derived data (AGENTS.md):** MusicBrainz core
-  data is CC0, but user tags and genres are supplementary data under a share-alike,
-  non-commercial license. Recording genres follow the same terms as the album genres the
-  catalog already derives from tags. The review of section 13 of the catalog design must
-  cover recordings before anything is distributed.
 
-## 6. Phases
+## 6. Signals
+
+Enrichment from data the update already downloads, so artists, albums and recordings
+carry more than identity and facets. A **signal** is a number with its source. It is not a
+facet and not part of any profile: it travels in `meta.signals` of the response, next to
+`meta.facet_values`, and is omitted when there is no evidence. `ArtistProfile`,
+`AlbumProfile` and `TrackProfile` do not change, and no metric name changes.
+
+There is no composite "popularity score": the sources measure different things and mixing
+them would invent a number.
+
+| Entity | Signal | Source | Needs |
+|---|---|---|---|
+| recording | `appearances`: distinct official release groups carrying it | MusicBrainz releases | the recordings merge (section 4); one integer column |
+| album | `editions`, `countries`: official releases and their distinct countries | MusicBrainz releases | already in `editions`; exposed |
+| album | `discogs_versions`: Discogs releases of its master | Discogs releases | join on the existing `discogs_master_id`; no extraction change |
+| album, artist | `rating`: `{value, votes}` | MusicBrainz `rating` | two columns in the artist and release-group extractors |
+| artist | `sitelinks`: Wikipedia language editions of its Wikidata entity | Wikidata | one count in `extract_wikidata`; a re-extraction of about 1 h |
+| recording, album, artist | `listens`, `listeners` | ListenBrainz | phase R7 |
+
+`appearances` measures how widely a recording was released, not how often it was played.
+Measured on the 2026-12-03 snapshot over the 36,793,645 official recordings: 34,303,048
+(93%) appear in one release group, 2,279,799 in 2 to 4, 191,894 in 5 to 19 and 18,904 in 20
+or more, with a maximum of 705. It separates the tail of hits and is flat for the rest; the
+response says so by naming it `appearances`.
+
+A `rating` is shown with its vote count and never alone; MusicBrainz ratings are sparse and
+often rest on one or two votes. In a sample of the first 20,000 records of the dumps, 23% of
+the artists and 27% of the release groups had votes. The sample is the start of the dump,
+not representative.
+
+`external_ids` is a separate block for artists, from the URL relations of the MusicBrainz
+artist dump that the update already downloads: streaming services, AllMusic, Last.fm,
+Songkick, IMDb, the official site, and the artist's ISNI and IPI codes. These are
+identifiers, not popularity. In a 20,000-record sample the most frequent relation types were
+other databases, free streaming, streaming, Discogs and Wikidata. The plan starts by reading
+which kinds `extract_mb_artists` keeps in `links`.
+
+### ListenBrainz
+
+The only source of real play counts that is keyed by MBID, so the join is exact and no name
+matching is involved. It is optional and comes last (R7), because it is a new download and
+three things are unverified: which file holds the per-recording, per-artist and
+per-release-group counts, its size, and how often it changes. The public dump documentation
+lists `listenbrainz-public-dump.tar.zst` as holding "statistics derived from listens...
+calculated from users, artists, recordings etc.", without a schema. The per-MBID API is not
+a bulk route: 36.8M recordings would be as many requests. The first task of R7 is to read
+the real dump and report its fields before any design is fixed. Like the library, it is
+a stage that may be absent: a catalog without it simply has no `listens`.
+
+### Storage
+
+Recordings keep `appearances` as a column of `recordings`. Albums and artists get one small
+table, with rows only where there is evidence:
+
+```sql
+CREATE TABLE signals(
+  kind TEXT, mbid TEXT, signals_json TEXT, PRIMARY KEY(kind, mbid)) WITHOUT ROWID;
+```
+
+A library track served from `tracks` takes its `appearances` from `recordings` by recording
+MBID, when it has one.
+
+## 7. Phases
 
 | Phase | Content | Accepted when |
 |---|---|---|
@@ -188,11 +246,13 @@ Crate's dashboard for route lists before it ships.
 | R3 | builder, coverage, service routes, health | tests pass; an old catalog without the table is still served; real responses shown to the owner before any upload |
 | R4 | `README.md`, `deploy/README.md`, the catalog design sections 7 and 14, Crate's `docs/technical/crate-brain.md` | the library-optional section no longer lists tracks as library-only |
 | R5 | full rebuild end to end, with the owner's permission | size, time and coverage measured and reported as measured |
+| R6 | the other signals of section 6 and `external_ids`: ratings, Discogs versions, sitelinks, links | each appears in `meta.signals` with its source; the profiles and metrics are unchanged |
+| R7 | ListenBrainz, optional | its real file and fields are documented first; a catalog without it still builds and serves |
 
 R0 gates the rest: if 36.8M rows do not fit, the table design is reworked (blob keys, a
 narrower index) before R1, not the scope.
 
-## 7. Tests
+## 8. Tests
 
 - Parser: a track with a Various Artists release credit and a real recording credit; a
   recording without a credit; a multi-disc release; a release with no tracklist; a track
@@ -205,11 +265,14 @@ narrower index) before R1, not the scope.
   field as before; a library track without an MBID is unaffected.
 - Builder and coverage: a catalog built with `--library off` from fixtures has `recordings`
   rows and no `tracks` rows; `--min-recordings` stops a truncated build.
+- Signals: `appearances` counts a recording once per release group however many editions
+  carry it; a rating without votes is omitted; a catalog without the `signals` table answers
+  as before; `meta.signals` is absent, not empty, when there is no evidence.
 - Service: lookup by MBID, `found`, `ambiguous`, 404, batch, health counts; a catalog
   with no `recordings` table answers as before. The assembled profile validates against
   `TrackProfile`.
 
-## 8. Risks
+## 9. Risks
 
 - **Size and time** are projections until R0. The albums merge took 1,004 s and the
   publication 416 s on 2026-12-04. No estimate is made for the recordings: they are 36.8M
@@ -222,5 +285,7 @@ narrower index) before R1, not the scope.
   recordings. The API reports `ambiguous` instead of choosing.
 - **Duplicate recordings** exist in MusicBrainz (the same performance entered twice). They
   are different MBIDs and stay separate.
+- **Signals mislead if misread.** `appearances` is breadth, `rating` is a handful of votes.
+  Each carries its name and source, and none is combined with another.
 - **Disk:** a version grows by the table's size, and at least three are kept when
   publishing. Check the free space before R0 and R5.
