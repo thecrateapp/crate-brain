@@ -96,6 +96,25 @@ def test_local_only_artist_is_in_catalog(db):
     assert db.execute("select local_priority from artists where mbid='LOCAL'").fetchone() == (1,)
 
 
+def test_a_catalog_builds_from_the_public_dumps_without_any_library(tmp_path):
+    tables = {name: rows for name, rows in sample_tables().items() if name != "local_library"}
+    canonical = make_canonical(tmp_path / "2026-12-03", tables)
+
+    connection = sqlite3.connect(build(canonical, tmp_path / "catalog", 1, []))
+    try:
+        # Every MusicBrainz artist is there; the library only ever marked some of them.
+        assert connection.execute("select count(*) from artists").fetchone()[0] >= 4
+        assert connection.execute("select count(*) from artists where local_priority=1"
+                                  ).fetchone() == (0,)
+        assert connection.execute("select count(*) from artists where mbid='LOCAL'"
+                                  ).fetchone() == (0,)
+        assert connection.execute("select count(*) from tracks").fetchone() == (0,)
+        meta = dict(connection.execute("select key, value from meta"))
+        assert "local_library" in json.loads(meta["missing_sources"])
+    finally:
+        connection.close()
+
+
 def test_names_aliases_and_fts(db):
     rows = db.execute("select name_norm, kind from names where mbid='A' order by kind").fetchall()
     assert rows == [("alias a", "alias"), ("artist a", "name")]

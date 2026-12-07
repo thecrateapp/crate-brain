@@ -65,11 +65,22 @@ EXTRACTORS = (
 )
 
 
+LIBRARY_MODES = ("auto", "off", "required")
+LIBRARY_VARIABLE = "CRATE_BRAIN_LIBRARY"
+
+
 @dataclass(frozen=True)
 class Settings:
     data: Path
     today: date
     publish: bool = True
+    # The Crate library only adds a priority mark and local tracks; the catalogue is
+    # built from the public dumps alone.
+    #   auto      use it when its database answers, else reuse the previous snapshot's
+    #             copy, else go without
+    #   off       never read it, and carry none over
+    #   required  as ``auto``, but stop when there is no library at all
+    library: str = "auto"
 
     @property
     def state_path(self) -> Path:
@@ -249,15 +260,22 @@ def build_stages(settings: Settings, tools: Tools) -> list[pipeline.Stage]:
         return pipeline.Stage(name, stage)
 
     def library(context: pipeline.Context) -> None:
+        if settings.library == "off":
+            print("library: off; building from the public dumps alone", flush=True)
+            return
         if tools.library_available():
             launch(context, "library", extract_local_library.__name__,
                    ["--snapshot-dir", str(snapshot)])
             return
         previous = _previous_snapshot(settings)
-        if not _completed(previous, extract_local_library.SOURCE):
+        if _completed(previous, extract_local_library.SOURCE):
+            _link(previous, snapshot, extract_local_library.SOURCE)
+            return
+        if settings.library == "required":
             raise RuntimeError("the library database is unreachable and there is no previous "
                                "library snapshot to reuse")
-        _link(previous, snapshot, extract_local_library.SOURCE)
+        print("library: no database and no earlier copy; building from the public dumps "
+              "alone (--library required makes this an error)", flush=True)
 
     def canonical(context: pipeline.Context) -> None:
         launch(context, "canonical", "src.merge.build_canonical",
@@ -374,6 +392,14 @@ def parser() -> argparse.ArgumentParser:
                            help="continue the failed run of that day")
     arguments.add_argument("--no-publish", action="store_true",
                            help="do not send the catalogue to the server")
+    arguments.add_argument(
+        "--library", choices=LIBRARY_MODES, dest="library",
+        default=os.environ.get(LIBRARY_VARIABLE, "auto"),
+        help="how to use the Crate library, which only marks priority and adds local "
+             f"tracks: auto (default; ${LIBRARY_VARIABLE} sets another default), off, or "
+             "required (stop when there is none)")
+    arguments.add_argument("--no-library", action="store_const", const="off", dest="library",
+                           help="same as --library off: build from the public dumps alone")
     return arguments
 
 
@@ -386,7 +412,8 @@ def main() -> None:
             print(check_report(args.data, releases, _size_of(client),
                                download.free_bytes(args.data)))
             return
-        settings = Settings(args.data, args.resume or date.today(), publish=not args.no_publish)
+        settings = Settings(args.data, args.resume or date.today(), publish=not args.no_publish,
+                            library=args.library)
         if args.resume and not settings.state_path.exists():
             command.error(f"there is no run of {args.resume} to resume")
         if not args.resume and settings.state_path.exists():

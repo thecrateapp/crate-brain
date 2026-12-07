@@ -73,6 +73,7 @@ class World:
         self.versions = dict.fromkeys(("musicbrainz", "discogs", "wikidata"), "a")
         self.fail_download = None
         self.library = True
+        self.probes = 0
         self.published: list[str] = []
         self.content = "first"
 
@@ -112,11 +113,16 @@ class World:
             catalog.mkdir(parents=True, exist_ok=True)
             (catalog / "catalog.sqlite").write_text(self.content)
 
-    def update(self, day, *, publish=True, publisher=None):
-        settings = run.Settings(self.data, date.fromisoformat(day), publish=publish)
+    def probe(self):
+        self.probes += 1
+        return self.library
+
+    def update(self, day, *, publish=True, publisher=None, library="auto"):
+        settings = run.Settings(self.data, date.fromisoformat(day), publish=publish,
+                                library=library)
         tools = run.Tools(
             discover=self.releases, download=self.fetch, run_module=self.module,
-            library_available=lambda: self.library,
+            library_available=self.probe,
             publish=publisher or (lambda catalog: self.published.append(catalog.read_text())))
         self.executed = []
         return pipeline.execute(run.build_stages(settings, tools), settings.state_path)
@@ -204,11 +210,50 @@ def test_an_unreachable_library_reuses_the_previous_one(world):
         "local_library first")
 
 
-def test_an_unreachable_library_without_a_previous_one_stops(world):
+def test_a_required_library_that_is_unreachable_without_a_previous_one_stops(world):
     world.library = False
     with pytest.raises(RuntimeError, match="library"):
-        world.update("2027-01-05")
+        world.update("2027-01-05", library="required")
     assert world.published == [] and "build" not in world.executed
+
+
+def test_a_catalog_builds_without_any_library_by_default(world):
+    # A new user has no Crate and no Postgres: the dumps alone make the catalog.
+    world.library = False
+    world.update("2027-01-05")
+
+    assert "extract_local_library" not in world.executed
+    assert world.executed[-2:] == ["build_canonical", "build"]
+    assert world.published == ["first"]
+    assert not (world.snapshot("2027-01-05") / "local_library").exists()
+
+
+def test_library_off_neither_reads_nor_probes_it_even_when_it_is_reachable(world):
+    world.update("2027-01-05", library="off")
+
+    assert "extract_local_library" not in world.executed
+    assert world.probes == 0
+    assert not (world.snapshot("2027-01-05") / "local_library").exists()
+    assert world.published == ["first"]
+
+
+def test_library_off_does_not_carry_over_a_previous_library(world):
+    world.update("2027-01-05")
+    world.new_dumps("second")
+    world.update("2027-02-02", library="off")
+
+    assert not (world.snapshot("2027-02-02") / "local_library").exists()
+
+
+def test_the_library_mode_comes_from_the_command_line_or_the_environment(monkeypatch):
+    monkeypatch.delenv("CRATE_BRAIN_LIBRARY", raising=False)
+    assert run.parser().parse_args([]).library == "auto"
+    assert run.parser().parse_args(["--no-library"]).library == "off"
+    assert run.parser().parse_args(["--library", "required"]).library == "required"
+    monkeypatch.setenv("CRATE_BRAIN_LIBRARY", "required")
+    assert run.parser().parse_args([]).library == "required"
+    # The flag beats the environment.
+    assert run.parser().parse_args(["--no-library"]).library == "off"
 
 
 def test_a_failed_publication_is_not_recorded_and_resumes_without_rebuilding(world):
