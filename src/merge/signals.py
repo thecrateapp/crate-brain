@@ -7,8 +7,9 @@ the releases rather than from the profile, which keeps at most
 :data:`albums.MAX_EDITIONS` of them) and ``discogs_versions`` (releases of its Discogs
 master, when the group links exactly one). ``sitelinks`` counts the Wikipedia language
 editions of the Wikidata item matched one to one with an artist, album or recording.
-``appearances`` of a recording is a column of
-``recordings.parquet`` instead: 36.8M rows of JSON would cost far more than one integer.
+A recording also gets ``recordings_of_work`` (how many recordings its MusicBrainz work
+has) and an artist ``events`` (distinct events listing it as a main performer).
+``appearances`` of a recording is a column of ``recordings.parquet`` instead: 36.8M rows of JSON would cost far more than one integer.
 
 External identifiers are the URL relations of the MusicBrainz artist dump that name
 another service or code, grouped by kind. Everything is computed in DuckDB; Python only
@@ -26,7 +27,8 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from src.etl import extract_mb_artists, extract_mb_release_groups, extract_wikidata
+from src.etl import (extract_mb_artists, extract_mb_release_groups, extract_mb_releases,
+                     extract_wikidata)
 from src.etl.snapshot import part_paths
 from src.merge.evidence import MEMORY_LIMIT, THREADS, _completed, _register
 
@@ -41,6 +43,8 @@ RELEASE_SOURCE = "musicbrainz_release"
 DISCOGS_SOURCE = "discogs"
 RATING_SOURCE = "musicbrainz"
 WIKIDATA_SOURCE = "wikidata"
+WORK_SOURCE = "musicbrainz_work"
+EVENT_SOURCE = "musicbrainz_event"
 BATCH = 50_000
 
 
@@ -48,10 +52,14 @@ def _signal(value: int, source: str) -> dict:
     return {"value": value, "source": source}
 
 
-def _has_ratings(root: Path, source: str, table: str) -> bool:
-    """Whether the snapshot's ``table`` was extracted with the rating columns."""
+def _has_columns(root: Path, source: str, table: str, columns: set[str]) -> bool:
+    """Whether the snapshot's ``table`` was extracted with all of ``columns``."""
     paths = part_paths(root, source, table) if _completed(root, source) else []
-    return bool(paths) and {"rating_value", "rating_votes"} <= set(pq.read_schema(paths[0]).names)
+    return bool(paths) and columns <= set(pq.read_schema(paths[0]).names)
+
+
+def _has_ratings(root: Path, source: str, table: str) -> bool:
+    return _has_columns(root, source, table, {"rating_value", "rating_votes"})
 
 
 def _rating(row: dict) -> dict | None:
@@ -64,9 +72,7 @@ def _rating(row: dict) -> dict | None:
 
 def _has_sitelinks(root: Path) -> bool:
     """Whether the Wikidata members were extracted with their entity kind and sitelinks."""
-    paths = (part_paths(root, extract_wikidata.ARTIST_SOURCE, "artists")
-             if _completed(root, extract_wikidata.ARTIST_SOURCE) else [])
-    return bool(paths) and {"kind", "sitelinks"} <= set(pq.read_schema(paths[0]).names)
+    return _has_columns(root, extract_wikidata.ARTIST_SOURCE, "artists", {"kind", "sitelinks"})
 
 
 def _sitelink_counts(db: duckdb.DuckDBPyConnection, enabled: bool) -> None:
@@ -111,11 +117,19 @@ def _artist_signals(db: duckdb.DuckDBPyConnection, artists: Path,
           FROM mb_artist__artists a JOIN artist_ids USING (mbid)
           WHERE a.rating_votes > 0 AND a.rating_value IS NOT NULL""")
     _published_sitelinks(db, "artist", "artist_ids", "mbid")
+    # Distinct events: an event listing an artist twice is still one event.
+    db.execute("""
+      CREATE TABLE artist_events AS
+      SELECT e.artist_mbid AS mbid, count(DISTINCT e.event_mbid) AS events
+      FROM mb_event__event_performers e JOIN artist_ids a ON a.mbid = e.artist_mbid
+      GROUP BY e.artist_mbid""")
     reader = db.execute("""
-      SELECT k.mbid, r.rating_value, r.rating_votes, s.sitelinks
-      FROM (SELECT mbid FROM artist_ratings UNION SELECT mbid FROM artist_sitelinks) k
+      SELECT k.mbid, r.rating_value, r.rating_votes, s.sitelinks, v.events
+      FROM (SELECT mbid FROM artist_ratings UNION SELECT mbid FROM artist_sitelinks
+            UNION SELECT mbid FROM artist_events) k
       LEFT JOIN artist_ratings r USING (mbid)
       LEFT JOIN artist_sitelinks s USING (mbid)
+      LEFT JOIN artist_events v USING (mbid)
       ORDER BY k.mbid""").to_arrow_reader(BATCH)
     for batch in reader:
         for row in batch.to_pylist():
@@ -124,24 +138,46 @@ def _artist_signals(db: duckdb.DuckDBPyConnection, artists: Path,
                 found["rating"] = rating
             if row["sitelinks"]:
                 found["sitelinks"] = _signal(row["sitelinks"], WIKIDATA_SOURCE)
+            if row["events"]:
+                found["events"] = _signal(row["events"], EVENT_SOURCE)
             if found:
                 yield {"kind": "artist", "mbid": row["mbid"],
                        "signals_json": json.dumps(found, sort_keys=True)}
 
 
-def _recording_signals(db: duckdb.DuckDBPyConnection, recordings: Path) -> Iterator[dict]:
+def _recording_signals(db: duckdb.DuckDBPyConnection, recordings: Path,
+                       works: bool = False) -> Iterator[dict]:
     db.execute("CREATE TABLE recording_ids AS SELECT recording_mbid FROM read_parquet(?)",
                [str(recordings)])
     _published_sitelinks(db, "recording", "recording_ids", "recording_mbid")
+    db.execute("CREATE TABLE work_counts (recording_mbid VARCHAR, recordings BIGINT)")
+    if works:
+        # Every recording of a work carries the work's count, so the same song recorded
+        # many times reads as widely covered whichever version is looked up.
+        db.execute("""
+          INSERT INTO work_counts
+          SELECT t.recording_mbid, max(w.recording_count)
+          FROM mb_release__tracks t
+          JOIN recording_ids r ON r.recording_mbid = t.recording_mbid
+          JOIN mb_work__works w ON w.work_mbid = t.work_mbid
+          GROUP BY t.recording_mbid""")
     reader = db.execute("""
-      SELECT recording_mbid AS mbid, sitelinks FROM recording_sitelinks
-      ORDER BY recording_mbid""").to_arrow_reader(BATCH)
+      SELECT k.recording_mbid AS mbid, s.sitelinks, c.recordings
+      FROM (SELECT recording_mbid FROM recording_sitelinks
+            UNION SELECT recording_mbid FROM work_counts) k
+      LEFT JOIN recording_sitelinks s USING (recording_mbid)
+      LEFT JOIN work_counts c USING (recording_mbid)
+      ORDER BY k.recording_mbid""").to_arrow_reader(BATCH)
     for batch in reader:
         for row in batch.to_pylist():
-            yield {"kind": "recording", "mbid": row["mbid"],
-                   "signals_json": json.dumps(
-                       {"sitelinks": _signal(row["sitelinks"], WIKIDATA_SOURCE)},
-                       sort_keys=True)}
+            found = {}
+            if row["sitelinks"]:
+                found["sitelinks"] = _signal(row["sitelinks"], WIKIDATA_SOURCE)
+            if row["recordings"]:
+                found["recordings_of_work"] = _signal(row["recordings"], WORK_SOURCE)
+            if found:
+                yield {"kind": "recording", "mbid": row["mbid"],
+                       "signals_json": json.dumps(found, sort_keys=True)}
 
 
 def _album_signals(db: duckdb.DuckDBPyConnection, albums: Path,
@@ -270,7 +306,9 @@ def write_signals(root: Path, out: Path) -> dict[str, int]:
                 _artist_signals(db, artists, _has_ratings(
                     root, extract_mb_artists.SOURCE, "artists"))
                 if artists.exists() else iter(()),
-                _recording_signals(db, recordings) if recordings.exists() else iter(()))),
+                _recording_signals(db, recordings, _has_columns(
+                    root, extract_mb_releases.SOURCE, "tracks", {"work_mbid"}))
+                if recordings.exists() else iter(()))),
             "external_ids": _write(out / "external_ids.parquet", EXTERNAL_IDS,
                                    _external_ids(db, artists) if artists.exists()
                                    else iter(()))}

@@ -57,6 +57,8 @@ EXTRACTORS = (
     _extractor("mb_artist", "extract_mb_artists", "artist.tar.xz"),
     _extractor("mb_release_group", "extract_mb_release_groups", "release-group.tar.xz"),
     _extractor("mb_release", "extract_mb_releases", "release.tar.xz"),
+    _extractor("mb_work", "extract_mb_works", "work.tar.xz"),
+    _extractor("mb_event", "extract_mb_events", "event.tar.xz"),
     _extractor("discogs_artist", "extract_discogs_artists", "discogs_*_artists.xml.gz"),
     _extractor("discogs_master", "extract_discogs_masters", "discogs_*_masters.xml.gz"),
     _extractor("discogs_release", "extract_discogs_releases", "discogs_*_releases.xml.gz"),

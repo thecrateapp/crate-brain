@@ -121,6 +121,7 @@ version control. "In the catalog" refers to the published one.
 | `release.tar.xz` | 23.6 GB | in the catalog |
 | `release-group.tar.xz` | 1.3 GB | in the catalog |
 | `label.tar.xz` | 0.2 GB | in the catalog |
+| `work.tar.xz`, `event.tar.xz` | not measured yet | in the catalog (signals only: recordings per work, events per artist) |
 | `place.tar.xz` | 0.2 GB | no new extractor (old importer only) |
 | `discogs_20261201_artists.xml.gz` | 0.5 GB | in the catalog |
 | `discogs_20261201_labels.xml.gz` | 0.1 GB | not extracted: each release already carries the label name and ID |

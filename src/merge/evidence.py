@@ -21,8 +21,9 @@ import pyarrow.parquet as pq
 
 from src.common.names import normalize_name
 from src.etl import (extract_discogs_artists, extract_discogs_masters, extract_discogs_releases,
-                     extract_local_library, extract_mb_artists, extract_mb_labels,
-                     extract_mb_release_groups, extract_mb_releases, extract_wikidata)
+                     extract_local_library, extract_mb_artists, extract_mb_events,
+                     extract_mb_labels, extract_mb_release_groups, extract_mb_releases,
+                     extract_mb_works, extract_wikidata)
 from src.etl.snapshot import SourceError, part_paths, read_manifest
 from src.merge import releases
 from src.merge.releases import partitioned
@@ -31,7 +32,7 @@ REQUIRED = extract_mb_artists.SOURCE
 SOURCES = {module.SOURCE: module.SCHEMAS for module in (
     extract_mb_artists, extract_mb_release_groups, extract_mb_releases, extract_mb_labels,
     extract_discogs_artists, extract_discogs_masters, extract_discogs_releases,
-    extract_local_library)}
+    extract_local_library, extract_mb_works, extract_mb_events)}
 SOURCES[extract_wikidata.ARTIST_SOURCE] = extract_wikidata.ARTIST_SCHEMAS
 SOURCES[extract_wikidata.TERM_SOURCE] = extract_wikidata.TERM_SCHEMAS
 # "Various Artists" and "[unknown]" are placeholders, not artists; MusicBrainz's

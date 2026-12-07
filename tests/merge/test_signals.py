@@ -209,6 +209,68 @@ def test_a_published_recording_carries_its_sitelinks(tmp_path):
     assert ("recording", "ghost") not in found
 
 
+def recorded(tmp_path, works=(), events=()):
+    """Recordings rec1 and rec2 of work w1, rec3 of work w2, rec4 of none."""
+    rows = [_track("r1", "rec1"), _track("r1", "rec2", position=2),
+            _track("r1", "rec3", position=3), _track("r1", "rec4", position=4)]
+    for row, work in zip(rows, ("w1", "w1", "w2", None)):
+        row["work_mbid"] = work
+    # rec1 is also on a second release, where its work is the same.
+    again = _track("r2", "rec1")
+    again["work_mbid"] = "w1"
+    data = recording_tables([*rows, again], [_release("r1", "rg1"), _release("r2", "rg1")])
+    data["mb_work"] = {"works": [{"work_mbid": work, "recording_count": count}
+                                 for work, count in works]}
+    data["mb_event"] = {"event_performers": [{"event_mbid": event, "artist_mbid": artist}
+                                             for event, artist in events]}
+    root = build_root(tmp_path / "snap", data)
+    build_canonical.run(root, TODAY, labels=(), scenes=())
+    table = pq.read_table(root / "canonical" / "signals.parquet")
+    return {(row["kind"], row["mbid"]): json.loads(row["signals_json"])
+            for row in table.to_pylist()}
+
+
+def test_recordings_of_work_goes_to_each_recording_of_the_work(tmp_path):
+    found = recorded(tmp_path, works=[("w1", 40), ("w2", 3), ("w9", 7)])
+    expected = {"value": 40, "source": "musicbrainz_work"}
+    assert found[("recording", "rec1")] == {"recordings_of_work": expected}
+    assert found[("recording", "rec2")] == {"recordings_of_work": expected}
+    assert found[("recording", "rec3")]["recordings_of_work"]["value"] == 3
+    # A recording with no work, and a work nobody recorded, have no signal.
+    assert ("recording", "rec4") not in found
+    assert not any(mbid == "w9" for _, mbid in found)
+
+
+def test_recordings_of_work_sits_beside_sitelinks(tmp_path):
+    data = recording_tables([_track("r1", "rec1")], [_release("r1", "rg1")])
+    data["mb_release"]["tracks"][0]["work_mbid"] = "w1"
+    data["mb_work"] = {"works": [{"work_mbid": "w1", "recording_count": 2}]}
+    linked(data, ("Q9", "rec1", "recording", 6))
+    root = build_root(tmp_path / "snap", data)
+    build_canonical.run(root, TODAY, labels=(), scenes=())
+    table = pq.read_table(root / "canonical" / "signals.parquet")
+    rows = [row for row in table.to_pylist() if row["kind"] == "recording"]
+    # One row per recording, whatever its signals.
+    assert [json.loads(row["signals_json"]) for row in rows] == [{
+        "recordings_of_work": {"value": 2, "source": "musicbrainz_work"},
+        "sitelinks": {"value": 6, "source": "wikidata"}}]
+
+
+def test_events_count_distinct_events_per_artist(tmp_path):
+    found = recorded(tmp_path, events=[("e1", "A"), ("e2", "A"), ("e2", "A"), ("e1", "B"),
+                                       ("e3", "ghost")])
+    assert found[("artist", "A")]["events"] == {"value": 2, "source": "musicbrainz_event"}
+    assert found[("artist", "B")]["events"] == {"value": 1, "source": "musicbrainz_event"}
+    # Only published artists carry signals.
+    assert ("artist", "ghost") not in found
+
+
+def test_a_snapshot_without_work_or_event_gives_neither_signal(tmp_path):
+    found = recorded(tmp_path)
+    assert not any("events" in entry or "recordings_of_work" in entry
+                   for entry in found.values())
+
+
 def test_without_albums_nothing_is_written_but_the_files_exist(tmp_path):
     root = build_root(tmp_path / "snapshot", sample_tables())
     out = root / "canonical"

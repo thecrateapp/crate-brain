@@ -10,7 +10,7 @@ from src.update import sources
 
 MB = "https://data.metabrainz.org/pub/musicbrainz/data/json-dumps/"
 WD = "https://dumps.wikimedia.org/wikidatawiki/entities/"
-MB_NAMES = ("artist", "release-group", "release", "label")
+MB_NAMES = ("artist", "release-group", "release", "label", "work", "event")
 
 
 def pages(content: dict[str, str]):
@@ -31,7 +31,7 @@ def discogs_sums(day: str) -> str:
 
 
 def musicbrainz_pages(names=MB_NAMES):
-    sums = "".join(f"{'a' * 64} *{name}.tar.xz\n" for name in (*names, "work"))
+    sums = "".join(f"{'a' * 64} *{name}.tar.xz\n" for name in names)
     return {f"{MB}LATEST": "20261202-001001\n", f"{MB}20261202-001001/SHA256SUMS": sums}
 
 
@@ -42,6 +42,17 @@ def test_musicbrainz_checksum_lines_with_asterisk():
     first = release.files[0]
     assert (first.algorithm, first.digest) == ("sha256", "a" * 64)
     assert first.url == f"{MB}20261202-001001/artist.tar.xz"
+
+
+def test_the_musicbrainz_release_lists_work_and_event():
+    release = sources.musicbrainz(pages(musicbrainz_pages()))
+    assert {"work.tar.xz", "event.tar.xz"} <= {f.target for f in release.files}
+
+
+@pytest.mark.parametrize("missing", ("work", "event"))
+def test_musicbrainz_without_work_or_event_cannot_be_used(missing):
+    names = tuple(name for name in MB_NAMES if name != missing)
+    assert sources.musicbrainz(pages(musicbrainz_pages(names))) is None
 
 
 def test_musicbrainz_missing_an_archive_cannot_be_used():

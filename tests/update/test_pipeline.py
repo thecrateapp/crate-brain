@@ -79,7 +79,7 @@ class World:
 
     def releases(self):
         files = {
-            "musicbrainz": [f"{n}.tar.xz" for n in ("artist", "release-group", "release", "label")],
+            "musicbrainz": [f"{n}.tar.xz" for n in ("artist", "release-group", "release", "label", "work", "event")],
             "discogs": [f"discogs_20261201_{k}.xml.gz" for k in ("artists", "masters", "releases")],
             "wikidata": ["latest-all.json.bz2"],
         }
@@ -318,7 +318,7 @@ def test_check_reports_what_would_be_downloaded_and_touches_nothing(world):
     assert "latest-all.json.bz2: up to date" in report
     assert "artist.tar.xz: 2.00 GB; a file is already there" in report
     assert "discogs: no verifiable dump" in report
-    assert "to download, at most: 8.0 GB; free: 50.0 GB" in report
+    assert "to download, at most: 12.0 GB; free: 50.0 GB" in report
     assert sorted(path.name for path in world.data.rglob("*")) == before
 
 

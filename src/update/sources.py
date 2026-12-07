@@ -15,7 +15,7 @@ import httpx
 
 USER_AGENT = "catalog-dump-updater/1.0"
 MUSICBRAINZ = "https://data.metabrainz.org/pub/musicbrainz/data/json-dumps/"
-MUSICBRAINZ_ARCHIVES = ("artist", "release-group", "release", "label")
+MUSICBRAINZ_ARCHIVES = ("artist", "release-group", "release", "label", "work", "event")
 DISCOGS = "https://data.discogs.com/?download=data%2F"
 # The labels dump is not extracted.
 DISCOGS_KINDS = ("artists", "masters", "releases")

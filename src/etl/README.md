@@ -24,6 +24,8 @@ ps -eo pid,etime,args | grep -E 'src[./](etl|merge|catalog)' | grep -v grep
 | `extract_mb_release_groups` | `data/release-group.tar.xz` | `mb_release_group`: `release_groups`, `credits`, `tags`, `links` |
 | `extract_mb_releases` | `data/release.tar.xz` | `mb_release`: `releases`, `labels`, `tracks` |
 | `extract_mb_labels` | `data/label.tar.xz` | `mb_label`: `labels`, `links` |
+| `extract_mb_works` | `data/work.tar.xz` | `mb_work`: `works` (recordings per work) |
+| `extract_mb_events` | `data/event.tar.xz` | `mb_event`: `event_performers` (main performers) |
 | `extract_discogs_artists` | the most recent `*_artists.xml.gz` in `data/` | `discogs_artist`: `artists` |
 | `extract_discogs_masters` | the most recent `*_masters.xml.gz` | `discogs_master`: `master_artists`, `styles` |
 | `extract_discogs_releases` | the most recent `*_releases.xml.gz` | `discogs_release`: `releases`, `artists`, `labels`, `styles` |
