@@ -10,6 +10,7 @@ from src.etl.snapshot import part_paths
 from src.merge import build_canonical
 from src.merge.signals import write_signals
 from tests.merge.conftest import build_root, sample_tables
+from tests.merge.test_recordings import _release, _track, recording_tables
 
 TODAY = date(2026, 12, 7)
 BIG = "rgBig"
@@ -148,6 +149,64 @@ def test_a_snapshot_without_rating_columns_gives_no_rating(tmp_path):
     table = pq.read_table(root / "canonical" / "signals.parquet")
     found = [json.loads(row["signals_json"]) for row in table.to_pylist()]
     assert found and all("rating" not in entry for entry in found)
+
+
+def linked(data, *rows):
+    """Replace the Wikidata members with ``(qid, mbid, kind, sitelinks)`` rows."""
+    data["wikidata_artist"]["artists"] = [
+        {"qid": qid, "mbid": mbid, "kind": kind, "sitelinks": count}
+        for qid, mbid, kind, count in rows]
+    return data
+
+
+def test_sitelinks_are_a_signal_of_artists_and_albums(tmp_path):
+    data = linked(tables(), ("Q1", "a", "artist", 40), ("Q7", "rg1", "album", 12))
+    found = signals(tmp_path, data)
+    assert found[("artist", "A")] == {"sitelinks": {"value": 40, "source": "wikidata"}}
+    # Beside the album's other signals, in the same row.
+    assert found[("album", "rg1")]["sitelinks"] == {"value": 12, "source": "wikidata"}
+    assert found[("album", "rg1")]["editions"]["value"] == 3
+
+
+def test_an_album_may_have_sitelinks_and_nothing_else(tmp_path):
+    found = signals(tmp_path, linked(tables(), ("Q8", "rg4", "album", 3)))
+    assert found[("album", "rg4")] == {"sitelinks": {"value": 3, "source": "wikidata"}}
+
+
+def test_sitelinks_need_a_one_to_one_match(tmp_path):
+    found = signals(tmp_path, linked(
+        tables(), ("Q2", "b", "artist", 9), ("Q3", "b", "artist", 2),
+        ("Q4", "c", "artist", 5), ("Q4", "d", "artist", 5)))
+    # An artist claimed by two items, or an item naming two artists, cannot be attributed.
+    assert not any(kind == "artist" for kind, _ in found)
+
+
+def test_an_item_without_sitelinks_gives_no_signal(tmp_path):
+    found = signals(tmp_path, linked(tables(), ("Q1", "a", "artist", None)))
+    assert ("artist", "A") not in found
+
+
+def test_a_snapshot_without_sitelink_columns_gives_none(tmp_path):
+    root = build_root(tmp_path / "snapshot", tables())
+    for path in part_paths(root, "wikidata_artist", "artists"):
+        pq.write_table(pq.read_table(path).select(["qid", "mbid"]), path)
+    build_canonical.run(root, TODAY, labels=(), scenes=())
+    table = pq.read_table(root / "canonical" / "signals.parquet")
+    found = [json.loads(row["signals_json"]) for row in table.to_pylist()]
+    assert found and all("sitelinks" not in entry for entry in found)
+
+
+def test_a_published_recording_carries_its_sitelinks(tmp_path):
+    data = recording_tables([_track("r1", "rec1")], [_release("r1", "rg1")])
+    linked(data, ("Q9", "rec1", "recording", 6), ("Q10", "ghost", "recording", 4))
+    root = build_root(tmp_path / "snap", data)
+    build_canonical.run(root, TODAY, labels=(), scenes=())
+    table = pq.read_table(root / "canonical" / "signals.parquet")
+    found = {(row["kind"], row["mbid"]): json.loads(row["signals_json"])
+             for row in table.to_pylist()}
+    assert found[("recording", "rec1")] == {"sitelinks": {"value": 6, "source": "wikidata"}}
+    # Only published recordings carry signals.
+    assert ("recording", "ghost") not in found
 
 
 def test_without_albums_nothing_is_written_but_the_files_exist(tmp_path):
