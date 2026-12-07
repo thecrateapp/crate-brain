@@ -15,7 +15,7 @@ from prometheus_client import generate_latest
 
 from src.service import app as service
 from src.service.app import create_app, parser
-from src.service.metrics import METRIC_NAMES, ServiceMetrics
+from src.service.metrics import LOOKUP_KINDS, METRIC_NAMES, ServiceMetrics
 from tests.service.test_api import MBID, miss_log, out  # noqa: F401  (fixtures)
 
 PREFIX = "crate_brain_"
@@ -45,6 +45,21 @@ def family_names(metrics: ServiceMetrics) -> set[str]:
     """Metric names as the contract writes them: counters keep their ``_total``."""
     return {family.name + ("_total" if family.type == "counter" else "")
             for family in metrics.registry.collect()}
+
+
+def test_closed_label_sets_exist_at_zero_before_the_first_lookup(tmp_path):
+    # A series born at its first increment makes increase() read 0 for the first burst
+    # after a restart, so every closed combination has to exist from the start.
+    metrics = ServiceMetrics(tmp_path / "none.sqlite", tmp_path / "misses.jsonl")
+    for kind in LOOKUP_KINDS:
+        for outcome in ("found", "not_found"):
+            assert value(metrics, "crate_brain_lookups_total",
+                         kind=kind, outcome=outcome) == 0.0
+    for kind, field in (("artist", "name"), ("album", "title"), ("album", "artist")):
+        assert value(metrics, "crate_brain_batch_mismatches_total",
+                     kind=kind, field=field) == 0.0
+    for kind in ("artist", "album"):
+        assert value(metrics, "crate_brain_batch_items_count", kind=kind) == 0.0
 
 
 @pytest.fixture

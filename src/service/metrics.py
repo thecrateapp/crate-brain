@@ -204,6 +204,16 @@ class ServiceMetrics:
         self._miss_errors = Counter(
             "crate_brain_miss_log_write_errors", "Failed writes to the miss log.",
             registry=self.registry)
+        # The label sets below are closed. Creating them now makes every series exist at
+        # zero: a series born at its first increment is invisible to increase(), so the
+        # first burst after a restart would read as nothing.
+        for kind in LOOKUP_KINDS:
+            for outcome in ("found", "not_found"):
+                self._lookups.labels(kind, outcome)
+        for kind, field in (("artist", "name"), ("album", "title"), ("album", "artist")):
+            self._mismatches.labels(kind, field)
+        for kind in ("artist", "album"):
+            self._items.labels(kind)
         self.registry.register(_Collector(Path(catalog), Path(miss_log),
                                           None if status_file is None else Path(status_file)))
 
