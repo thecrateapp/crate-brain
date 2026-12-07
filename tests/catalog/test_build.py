@@ -14,11 +14,13 @@ import pytest
 
 from src.catalog import build as catalog_build
 from src.catalog.build import CatalogError, Control, build
+from src.common.mbid import mbid_key
 from src.common.names import normalize_name
 from src.merge import build_canonical
 from src.merge.scenes import Place, SceneDefinition
 from tests.merge.conftest import build_root, sample_tables
 from tests.merge.test_canonical_labels import UA, dated_tables
+from tests.merge.test_recordings import _release, _track, recording_tables
 from tests.merge.test_tracks import track_tables
 
 TODAY = date(2026, 12, 3)
@@ -346,9 +348,11 @@ def cli(monkeypatch, out):
     """Run the command line on a synthetic canonical, whose artists meet no real control."""
     monkeypatch.setattr(catalog_build, "DEFAULT_CONTROLS", ())
 
-    def run(canonical, *options):
+    def run(canonical, *options, min_recordings="0"):
+        floor = [] if min_recordings is None else ["--min-recordings", min_recordings]
         monkeypatch.setattr(sys, "argv", ["build", "--canonical", str(canonical),
-                                          "--out-dir", str(out), "--min-artists", "1", *options])
+                                          "--out-dir", str(out), "--min-artists", "1",
+                                          *floor, *options])
         catalog_build.main()
 
     return run
@@ -662,3 +666,81 @@ def test_an_unreviewed_registry_publishes_empty_tables(tmp_path, out):
     # Edition years do not depend on any label.
     assert rows_of(db, "release_years")
     db.close()
+
+
+RECORDING_UUID = "00000000-0000-4000-8000-000000000001"
+
+
+def recording_canonical(root, library=False):
+    """Two recordings of A on one official release, one with a duration and one without."""
+    tables = recording_tables(
+        [_track("r1", RECORDING_UUID, title="Song One"), _track("r1", "rec2", length=None)],
+        [_release("r1", "rg1")])
+    if not library:
+        del tables["local_library"]
+    return make_canonical(root, tables)
+
+
+def test_a_catalog_built_without_a_library_has_recordings(tmp_path, out):
+    db = sqlite3.connect(build(recording_canonical(tmp_path / "2026-12-07"), out, 1, [],
+                               min_recordings=2))
+    rows = {row[0]: row for row in db.execute(
+        "SELECT recording_mbid, artist_mbid, title, title_norm, release_mbid, rg_mbid, "
+        "track_number, disc_number, length_ms, appearances, prominence FROM recordings")}
+    # A canonical UUID is stored as 16 bytes; a fixture identifier stays text.
+    assert {type(key) for key in rows} == {bytes, str}
+    assert rows[mbid_key(RECORDING_UUID)] == (
+        mbid_key(RECORDING_UUID), "A", "Song One", "song one", "r1", "rg1", 1, 1, 200_000, 1, None)
+    assert rows["rec2"][8] is None
+    assert "WITHOUT ROWID" in db.execute(
+        "SELECT sql FROM sqlite_master WHERE name='recordings'").fetchone()[0]
+    assert db.execute("SELECT name FROM sqlite_master WHERE name='recordings_artist'"
+                      ).fetchall() == [("recordings_artist",)]
+    meta = dict(db.execute("SELECT key, value FROM meta"))
+    assert meta["recordings"] == "2"
+    assert json.loads(meta["coverage"])["recordings"] == 2
+    assert json.loads(meta["coverage"])["recordings_with_album"] == 2
+    assert json.loads(meta["coverage"])["recordings_with_duration"] == 1
+    db.close()
+
+
+def test_min_recordings_stops_a_truncated_build(tmp_path, out):
+    canonical = recording_canonical(tmp_path / "2026-12-07")
+    with pytest.raises(CatalogError, match="only 2 recordings, expected at least 3"):
+        build(canonical, out, 1, [], min_recordings=3)
+    assert catalogs(out) == []
+
+
+def test_the_loaded_recordings_must_match_the_manifest(tmp_path, out):
+    canonical = recording_canonical(tmp_path / "2026-12-07")
+    manifest = json.loads((canonical / "manifest.json").read_text(encoding="utf-8"))
+    manifest["recordings"] = 5
+    (canonical / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(CatalogError, match="2 recordings loaded, but the manifest declares 5"):
+        build(canonical, out, 1, [])
+
+
+def test_min_recordings_zero_allows_a_catalog_without_recordings(canonical, out):
+    db = sqlite3.connect(build(canonical, out, 1, [], min_recordings=0))
+    assert db.execute("SELECT count(*) FROM recordings").fetchone() == (0,)
+    assert json.loads(dict(db.execute("SELECT key, value FROM meta"))["coverage"]).keys() \
+        .isdisjoint({"recordings", "recordings_with_album", "recordings_with_duration"})
+    db.close()
+
+
+def test_an_old_canonical_without_recordings_builds_with_the_table_empty(tmp_path, out):
+    canonical = recording_canonical(tmp_path / "2026-12-07")
+    (canonical / "recordings.parquet").unlink()
+    manifest = json.loads((canonical / "manifest.json").read_text(encoding="utf-8"))
+    for key in [key for key in manifest if key.startswith("recordings")]:
+        del manifest[key]
+    (canonical / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    db = sqlite3.connect(build(canonical, out, 1, []))
+    assert db.execute("SELECT count(*) FROM recordings").fetchone() == (0,)
+    db.close()
+
+
+def test_cli_requires_twenty_million_recordings_by_default(canonical, cli, out):
+    with pytest.raises(CatalogError, match="only 0 recordings, expected at least 20,000,000"):
+        cli(canonical, "--min-albums", "0", min_recordings=None)
+    assert catalogs(out) == []

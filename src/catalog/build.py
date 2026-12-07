@@ -23,13 +23,16 @@ import pyarrow.parquet as pq
 from src.catalog import coverage
 from src.catalog.names import CURRENT, DATED, SUFFIX
 from src.common.album_order import ALBUM_ORDER
+from src.common.mbid import mbid_key
 from src.common.names import facet_slug
 
 BATCH = 20_000
 KEEP_PREVIOUS = 2
-# Floors of a real build, from the command line; ``build`` itself asks for no albums.
+# Floors of a real build, from the command line; ``build`` itself asks for no albums or
+# recordings. About half of the 36.8M recordings the 2026-12-03 dumps hold.
 MIN_ARTISTS = 3_000_000
 MIN_ALBUMS = 4_000_000
+MIN_RECORDINGS = 20_000_000
 SCHEMA = """
 CREATE TABLE artists(
   mbid TEXT PRIMARY KEY, name TEXT, disambiguation TEXT, country TEXT, begin_date TEXT,
@@ -57,6 +60,13 @@ CREATE TABLE albums(
 CREATE TABLE tracks(
   entity_id TEXT PRIMARY KEY, recording_mbid TEXT, artist_key TEXT, title_norm TEXT,
   profile_json TEXT, facets_json TEXT);
+-- Columns, not profiles: 36.8M profile_json rows would be about 20 GB. The four
+-- identifiers are 16-byte keys (see src/common/mbid.py); the service assembles the
+-- TrackProfile on read. ``prominence`` stays NULL until it is computed.
+CREATE TABLE recordings(
+  recording_mbid BLOB PRIMARY KEY, artist_mbid BLOB, title TEXT, title_norm TEXT,
+  release_mbid BLOB, rg_mbid BLOB, track_number INTEGER, disc_number INTEGER,
+  length_ms INTEGER, genres_json TEXT, appearances INTEGER, prominence INTEGER) WITHOUT ROWID;
 CREATE TABLE vocabulary(term TEXT PRIMARY KEY);
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
 """
@@ -69,7 +79,12 @@ INDEXES = (
     "CREATE INDEX tracks_recording ON tracks(recording_mbid)",
     "CREATE INDEX album_labels_slug ON album_labels(slug, role, rg_mbid)",
     "CREATE INDEX album_labels_artist ON album_labels(artist_mbid)",
+    "CREATE INDEX recordings_artist ON recordings(artist_mbid, title_norm)",
 )
+RECORDING_COLUMNS = ("recording_mbid", "artist_mbid", "title", "title_norm", "release_mbid",
+                     "rg_mbid", "track_number", "disc_number", "length_ms", "genres_json",
+                     "appearances")
+RECORDING_KEYS = ("recording_mbid", "artist_mbid", "release_mbid", "rg_mbid")
 # Written next to the canonical tables since the featured labels; older directories
 # declare and hold neither.
 DISCOGRAPHY_TABLES = ("album_labels", "release_years")
@@ -132,6 +147,16 @@ def _load_optional(db: sqlite3.Connection, canonical: Path, table: str,
                      published(row, json.loads(row["profile_json"])), row["facets_json"])
             rows.append(tuple(row[column] for column in columns))
         db.executemany(insert, rows)
+
+
+def _load_recordings(db: sqlite3.Connection, canonical: Path) -> None:
+    """Copy the recordings batch by batch, turning their identifiers into 16-byte keys."""
+    insert = (f"INSERT INTO recordings ({', '.join(RECORDING_COLUMNS)}) "
+              f"VALUES ({', '.join('?' for _ in RECORDING_COLUMNS)})")
+    for rows in _batches(canonical / "recordings.parquet"):
+        db.executemany(insert, [
+            tuple(mbid_key(row[column]) if column in RECORDING_KEYS else row[column]
+                  for column in RECORDING_COLUMNS) for row in rows])
 
 
 def _read_list(path: Path) -> list:
@@ -246,10 +271,12 @@ def _load(db: sqlite3.Connection, canonical: Path) -> None:
     db.executemany("INSERT OR IGNORE INTO vocabulary VALUES (?)", [(term,) for term in terms])
     for table in OPTIONAL_TABLES:
         _load_optional(db, canonical, table, counts)
+    _load_recordings(db, canonical)
     _load_discography(db, canonical)
     for index in INDEXES:
         db.execute(index)
     _count_featured_labels(db)
+    counts.update(coverage.recording_counts(db))
     db.execute("INSERT INTO meta VALUES (?,?)", [coverage.META_KEY, json.dumps(dict(counts))])
 
 
@@ -295,8 +322,18 @@ def _check_discography(db: sqlite3.Connection, canonical: Path, manifest: dict) 
                 f"{loaded:,} {table} loaded, but the manifest declares {declared:,}")
 
 
+def _check_recordings(db: sqlite3.Connection, manifest: dict, min_recordings: int) -> None:
+    loaded = _count(db, "recordings")
+    # A manifest written before the recordings declares none.
+    if (declared := manifest.get("recordings")) is not None and loaded != declared:
+        raise CatalogError(
+            f"{loaded:,} recordings loaded, but the manifest declares {declared:,}")
+    if loaded < min_recordings:
+        raise CatalogError(f"only {loaded:,} recordings, expected at least {min_recordings:,}")
+
+
 def _validate(db: sqlite3.Connection, canonical: Path, manifest: dict, min_artists: int,
-              controls: list[Control], min_albums: int) -> None:
+              controls: list[Control], min_albums: int, min_recordings: int = 0) -> None:
     _check_integrity(db)
     _check_discography(db, canonical, manifest)
     count = _count(db, "artists")
@@ -311,6 +348,7 @@ def _validate(db: sqlite3.Connection, canonical: Path, manifest: dict, min_artis
     albums = _count(db, "albums")
     if albums < min_albums:
         raise CatalogError(f"only {albums:,} albums, expected at least {min_albums:,}")
+    _check_recordings(db, manifest, min_recordings)
     for control in controls:
         row = db.execute("SELECT profile_json FROM artists WHERE mbid=?", [control.mbid]).fetchone()
         profile = json.loads(row[0]) if row else None
@@ -353,10 +391,12 @@ def _prune(out_dir: Path, published: Path, served: Path, keep_previous: int) -> 
 
 def build(canonical: Path, out_dir: Path, min_artists: int, controls: list[Control],
           keep_previous: int = KEEP_PREVIOUS, min_albums: int = 0,
-          baseline: Path | None = None, allow_drop: Sequence[str] = ()) -> Path:
+          baseline: Path | None = None, allow_drop: Sequence[str] = (),
+          min_recordings: int = 0) -> Path:
     """Publish ``canonical`` as the current catalog.
 
-    A candidate with fewer than ``min_artists`` artists or ``min_albums`` albums, or
+    A candidate with fewer than ``min_artists`` artists, ``min_albums`` albums or
+    ``min_recordings`` recordings, or
     losing facet coverage against ``baseline`` outside ``allow_drop``, is neither
     published nor followed by any deletion. Once it is published, only the
     ``keep_previous`` newest earlier versions stay, plus the one that was being served
@@ -379,12 +419,13 @@ def build(canonical: Path, out_dir: Path, min_artists: int, controls: list[Contr
             _load(db, canonical)
             meta = {"catalog_version": version, "artists": manifest["artists"],
                     "with_genres": manifest["with_genres"],
-                    **{table: _count(db, table) for table in OPTIONAL_TABLES},
+                    **{table: _count(db, table) for table in (*OPTIONAL_TABLES, "recordings")},
                     "missing_sources": json.dumps(manifest["missing_sources"])}
             db.executemany("INSERT INTO meta VALUES (?,?)",
                            [(key, str(value)) for key, value in meta.items()])
             db.commit()
-            _validate(db, canonical, manifest, min_artists, controls, min_albums)
+            _validate(db, canonical, manifest, min_artists, controls, min_albums,
+                      min_recordings)
             if before is not None:
                 _check_coverage(db, before, allow_drop)
         finally:
@@ -419,6 +460,9 @@ def main() -> None:
     parser.add_argument("--min-albums", type=_non_negative, default=MIN_ALBUMS,
                         help="fail, before publishing, with fewer albums (default: %(default)s; "
                              "0 publishes a canonical without albums)")
+    parser.add_argument("--min-recordings", type=_non_negative, default=MIN_RECORDINGS,
+                        help="fail, before publishing, with fewer recordings (default: "
+                             "%(default)s; 0 publishes a canonical without recordings)")
     parser.add_argument("--keep-previous", type=_non_negative, default=KEEP_PREVIOUS,
                         help="earlier versions kept after publishing; older ones are deleted "
                              "(default: %(default)s)")
@@ -436,7 +480,8 @@ def main() -> None:
         baseline = args.out_dir / CURRENT
     published = build(args.canonical, args.out_dir, args.min_artists, list(DEFAULT_CONTROLS),
                       keep_previous=args.keep_previous, min_albums=args.min_albums,
-                      baseline=baseline, allow_drop=args.allow_drop)
+                      baseline=baseline, allow_drop=args.allow_drop,
+                      min_recordings=args.min_recordings)
     print(f"Published {published} ({published.stat().st_size / 1e9:.2f} GB)")
 
 
