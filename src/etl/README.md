@@ -1,64 +1,63 @@
-# Extractores
+# Extractors
 
-Cada extractor lee una fuente y escribe Parquet en `<snapshot>/<fuente>/`, en partes
-`<tabla>-NNNNN.parquet` citadas por un `manifest.json`. Las órdenes de construcción, los
-snapshots en disco y las mediciones están en el [`README.md`](../../README.md) de la raíz.
+Each extractor reads a source and writes Parquet to `<snapshot>/<source>/`, in parts
+`<table>-NNNNN.parquet` cited by a `manifest.json`. The build commands, the snapshots on
+disk and the measurements are in the root [`README.md`](../../README.md).
 
-Desde la raíz, como módulo y siempre con `--snapshot-dir`:
+From the root, as a module and always with `--snapshot-dir`:
 
 ```sh
 .venv/bin/python -m src.etl.extract_mb_artists --snapshot-dir data/processed/snapshots/AAAA-MM-DD
 ```
 
-Antes, comprueba que no haya otro proceso en marcha:
+First, check that no other process is running:
 
 ```sh
 ps -eo pid,etime,args | grep -E 'src[./](etl|merge|catalog)' | grep -v grep
 ```
 
-## Extractores del catálogo
+## Catalog extractors
 
-| Módulo | Entrada por defecto (`--dump`) | Fuentes que escribe: tablas |
+| Module | Default input (`--dump`) | Sources it writes: tables |
 |---|---|---|
 | `extract_mb_artists` | `data/artist.tar.xz` | `mb_artist`: `artists`, `aliases`, `tags`, `links` |
 | `extract_mb_release_groups` | `data/release-group.tar.xz` | `mb_release_group`: `release_groups`, `credits`, `tags`, `links` |
 | `extract_mb_releases` | `data/release.tar.xz` | `mb_release`: `releases`, `labels`, `tracks` |
 | `extract_mb_labels` | `data/label.tar.xz` | `mb_label`: `labels`, `links` |
-| `extract_discogs_artists` | el `*_artists.xml.gz` más reciente de `data/` | `discogs_artist`: `artists` |
-| `extract_discogs_masters` | el `*_masters.xml.gz` más reciente | `discogs_master`: `master_artists`, `styles` |
-| `extract_discogs_releases` | el `*_releases.xml.gz` más reciente | `discogs_release`: `releases`, `artists`, `labels`, `styles` |
+| `extract_discogs_artists` | the most recent `*_artists.xml.gz` in `data/` | `discogs_artist`: `artists` |
+| `extract_discogs_masters` | the most recent `*_masters.xml.gz` | `discogs_master`: `master_artists`, `styles` |
+| `extract_discogs_releases` | the most recent `*_releases.xml.gz` | `discogs_release`: `releases`, `artists`, `labels`, `styles` |
 | `extract_wikidata` | `data/latest-all.json.bz2` | `wikidata_artist`: `artists`, `claims`; `wikidata_term`: `terms` |
-| `extract_local_library` | Postgres (`--dsn` o `CRATE_DATABASE_URL`) | `local_library`: `artists`, `audio`, `genres`, `tracks` |
+| `extract_local_library` | Postgres (`--dsn` or `CRATE_DATABASE_URL`) | `local_library`: `artists`, `audio`, `genres`, `tracks` |
 
-- Los que leen un volcado reanudan desde el manifiesto: descomprimen desde el principio y
-  saltan lo confirmado. Una fuente ya completa no se repite, y un volcado distinto (nombre
-  o tamaño) exige otro directorio de snapshot.
-- Fallan si los registros mal formados superan el 0,1 % (en Wikidata, de las líneas que
-  decodifica).
-- `extract_local_library` no reanuda: cada ejecución escribe en un subdirectorio y solo al
-  terminar sustituye a la extracción anterior.
-- Los de MusicBrainz descomprimen con `xz -T0` sin expandir el archivo en disco;
-  `--xz-threads 1` usa el lector LZMA de Python.
+- Those that read a dump resume from the manifest: they decompress from the beginning and
+  skip what is confirmed. A source that is already complete is not repeated, and a
+  different dump (name or size) requires another snapshot directory.
+- They fail if malformed records exceed 0.1% (in Wikidata, of the lines it decodes).
+- `extract_local_library` does not resume: each run writes to a subdirectory and only on
+  finishing replaces the previous extraction.
+- The MusicBrainz ones decompress with `xz -T0` without expanding the archive on disk;
+  `--xz-threads 1` uses Python's LZMA reader.
 
-## Módulos de apoyo
+## Support modules
 
-| Módulo | Contenido |
+| Module | Contents |
 |---|---|
-| `snapshot.py` | escritura por lotes, manifiesto, reanudación y sustitución de una fuente |
-| `streaming_tar.py` | lectura línea a línea de un miembro de un `tar.xz` |
-| `discogs_xml.py` | recorrido de los XML de Discogs liberando cada registro |
-| `incremental.py` | `content_hash`, que usa la fusión; las tablas de hashes son de los importadores antiguos |
+| `snapshot.py` | batched writing, manifest, resumption and replacement of a source |
+| `streaming_tar.py` | line-by-line reading of a member of a `tar.xz` |
+| `discogs_xml.py` | traversal of the Discogs XML files, freeing each record |
+| `incremental.py` | `content_hash`, which the merge uses; the hash tables belong to the old importers |
 
-## Anteriores al catálogo
+## Predating the catalog
 
-Se conservan sin borrar. El catálogo no lee sus bases DuckDB.
+They are kept, not deleted. The catalog does not read their DuckDB databases.
 
-| Script | Situación |
+| Script | Status |
 |---|---|
-| `parse_musicbrainz_releases.py` | **sustituido** por `extract_mb_releases` |
-| `parse_musicbrainz_reference.py` | **sustituido** por `extract_mb_labels` en los sellos; los lugares no tienen sustituto |
-| `parse_discogs.py` | **sustituido** por los tres `extract_discogs_*`; el volcado de sellos no tiene sustituto |
-| `parse_musicbrainz.py` | su sustituto es `extract_mb_artists` |
-| `parse_wikidata.py` | su sustituto es `extract_wikidata` |
-| `aggregate_audio_features.py` | escribe `artist_audio_profiles` en `music_kb.duckdb`; `extract_local_library` reutiliza su cálculo |
-| `enrich_lastfm.py` | único importador de Last.fm hasta la fase 4 |
+| `parse_musicbrainz_releases.py` | **replaced** by `extract_mb_releases` |
+| `parse_musicbrainz_reference.py` | **replaced** by `extract_mb_labels` for labels; places have no replacement |
+| `parse_discogs.py` | **replaced** by the three `extract_discogs_*`; the labels dump has no replacement |
+| `parse_musicbrainz.py` | its replacement is `extract_mb_artists` |
+| `parse_wikidata.py` | its replacement is `extract_wikidata` |
+| `aggregate_audio_features.py` | writes `artist_audio_profiles` in `music_kb.duckdb`; `extract_local_library` reuses its computation |
+| `enrich_lastfm.py` | sole Last.fm importer until phase 4 |
