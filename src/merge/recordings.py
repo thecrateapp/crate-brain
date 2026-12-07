@@ -79,13 +79,19 @@ def _aggregate(db: duckdb.DuckDBPyConnection, root: Path) -> None:
       SELECT DISTINCT mbid FROM mb_artist__artists
       WHERE nullif(trim(name), '') IS NOT NULL AND mbid NOT IN (SELECT mbid FROM placeholders);
     -- The groups that publish an album: a title and a first credited artist that counts.
+    -- The ordered first() over every credit at once ran out of memory: slice it like albums.
+    {partitioned("first_credits", f'''
+      SELECT rg_mbid, first(artist_mbid ORDER BY filename, file_row_number) AS artist_mbid
+      FROM {credits}
+      WHERE artist_mbid IS NOT NULL AND hash(rg_mbid) % {{slice}}
+      GROUP BY rg_mbid''')}
     CREATE TABLE album_groups AS
       SELECT g.rg_mbid
       FROM (SELECT DISTINCT rg_mbid FROM mb_release_group__release_groups
             WHERE nullif(trim(title), '') IS NOT NULL) g
-      JOIN (SELECT rg_mbid, first(artist_mbid ORDER BY filename, file_row_number) AS artist_mbid
-            FROM {credits} WHERE artist_mbid IS NOT NULL GROUP BY rg_mbid) c USING (rg_mbid)
+      JOIN first_credits c USING (rg_mbid)
       WHERE c.artist_mbid IN (SELECT mbid FROM known_artists);
+    DROP TABLE first_credits;
     CREATE TABLE official_releases AS
       SELECT DISTINCT ON (release_mbid) release_mbid, rg_mbid,
              edition_sort_key(date) AS sort_key, coalesce(track_count, 0) > 0 AS has_tracks
