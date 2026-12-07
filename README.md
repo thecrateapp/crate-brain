@@ -387,7 +387,8 @@ Python process (598 MB at most, in `mb_release`). The directory name
 | `GET /v1/albums/{rg_mbid}` | album profile and provenance |
 | `GET /v1/artists/{mbid}/albums?limit=100&offset=0` | the artist's albums by first date |
 | `GET /v1/albums?artist={mbid}&q=title` | `found`, `ambiguous` with candidates, or 404 |
-| `GET /v1/tracks/{recording_mbid or entity_id}` | profile of a library track |
+| `GET /v1/tracks/{recording_mbid or entity_id}` | profile of a track: the library's own row if it has one, else the MusicBrainz recording (no audio analysis: `audio` is all `null` and `moods` empty) |
+| `GET /v1/tracks?artist={mbid}&q=title` | `found`, `ambiguous` with candidates (`id`, `title`, `album`, `first_date`) or 404; the title must match exactly once normalized |
 | `GET /v1/tags/normalize?q=80s%20spanish%20rap` | breaks the tag down into `genres`, `eras`, `origin_countries`, `labels`, `scenes`, `moods` and `sonic_traits` |
 | `GET /v1/labels?q=` | featured labels whose name or alias contains `q`, with records by role and artists |
 | `GET /v1/labels/{slug}` | one label, with its MBIDs and Discogs IDs |
@@ -398,7 +399,8 @@ Python process (598 MB at most, in `mb_release`). The directory name
 | `GET /v1/scenes/{slug}/artists?limit=100&offset=0` | its artists, the most prolific first, with how many albums they have within the years |
 | `POST /v1/artists/batch` | up to 200 artists by `id` and `name`; each result indicates `name_match` |
 | `POST /v1/albums/batch` | up to 200 albums by `id` (`release-group`), `title` and `artist`, and optionally `release_mbid` (your copy); indicates `title_match` and `artist_match` |
-| `GET /v1/health` | version, counts (artists, albums, tracks) and missing sources |
+| `POST /v1/tracks/batch` | up to 200 tracks, each by `id` (recording MBID or entity ID) or by its `artist` MBID and exact `title`; by `id` it also indicates `title_match` and `artist_match` when you send them, and a name lookup can answer `ambiguous` |
+| `GET /v1/health` | version, counts (artists, albums, tracks, recordings) and missing sources |
 
 The API listens on `127.0.0.1` unless `--host` is given; it has no authentication, so
 outside this machine it must only be reachable on a private network. The image
@@ -440,8 +442,8 @@ The names, types and label values are a contract that Crate reads
 | Metric | What it counts |
 |---|---|
 | `http_requests_total` (`route`, `method`, `status_class`) and `http_request_duration_seconds` (`route`) | requests; `route` is the FastAPI template (`/v1/artists/{artist_id}`) or `other`, never the requested path |
-| `batch_items` (`kind`) | size of batch requests (buckets 1–200) |
-| `lookups_total` (`kind`, `outcome`) | lookups found and not found |
+| `batch_items` (`kind`: `artist`, `album`, `track`) | size of batch requests (buckets 1–200) |
+| `lookups_total` (`kind`, `outcome`) | lookups found and not found; `kind` is one of a closed set (`batch_artist`, `batch_album`, `batch_track`, `name`, `id`, `album_id`, `album_title`, `artist_albums`, `track`, `track_title`) |
 | `batch_mismatches_total` (`kind`, `field`) | items in a batch whose name or title does not match the catalog |
 | `catalog_available`, `catalog_info` (`version`), `catalog_version_timestamp_seconds`, `catalog_loaded_timestamp_seconds`, `catalog_entities` (`kind`) | served version, its date (00:00 UTC; absent if the version is not a date), the file's modification time and the counts from `meta` |
 | `activation_state` (`state`) and `activation_timestamp_seconds` | last result of the activator (`active`, `rejected`, `rolled_back`) |
@@ -481,7 +483,8 @@ do not talk about the label (`sarah`, `sun`, `chess`) give a label. The `munster
 tag. A catalog built before featured labels answers `labels: []`.
 
 The batch routes receive `{"items": [...]}` and return `{"catalog_version",
-"results"}` in the requested order, with `status` (`found` or `not_found`), `profile`, `meta` and
+"results"}` in the requested order, with `status` (`found` or `not_found`; a track asked by artist and
+title can also be `ambiguous`, with its `alternatives`), `profile`, `meta` and
 the matches, which are `null` if nothing was found. A name matches if, normalized,
 it is a name or alias of the artist. What is not found goes to the lookup log.
 

@@ -46,7 +46,11 @@ METRIC_NAMES = frozenset({
 })
 METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
 LOOKUP_KINDS = frozenset({"batch_artist", "batch_album", "name", "id", "album_id",
-                          "album_title", "artist_albums", "track"})
+                          "album_title", "artist_albums", "track", "batch_track",
+                          "track_title"})
+BATCH_KINDS = ("artist", "album", "track")
+MISMATCH_FIELDS = (("artist", "name"), ("album", "title"), ("album", "artist"),
+                   ("track", "title"), ("track", "artist"))
 ENTITIES = ("artists", "with_genres", "albums", "tracks")
 STATES = frozenset({"active", "rejected", "rolled_back"})
 OTHER_ROUTE = "other"
@@ -210,9 +214,9 @@ class ServiceMetrics:
         for kind in LOOKUP_KINDS:
             for outcome in ("found", "not_found"):
                 self._lookups.labels(kind, outcome)
-        for kind, field in (("artist", "name"), ("album", "title"), ("album", "artist")):
+        for kind, field in MISMATCH_FIELDS:
             self._mismatches.labels(kind, field)
-        for kind in ("artist", "album"):
+        for kind in BATCH_KINDS:
             self._items.labels(kind)
         self.registry.register(_Collector(Path(catalog), Path(miss_log),
                                           None if status_file is None else Path(status_file)))
@@ -226,7 +230,7 @@ class ServiceMetrics:
         if kind in LOOKUP_KINDS:
             self._lookups.labels(kind, "found" if found else "not_found").inc()
 
-    def observe_batch(self, kind: Literal["artist", "album"], body: dict) -> None:
+    def observe_batch(self, kind: Literal["artist", "album", "track"], body: dict) -> None:
         results = body["results"]
         self._items.labels(kind).observe(len(results))
         for result in results:

@@ -21,7 +21,7 @@ from src.common.mbid import mbid_key, mbid_text
 from src.common.names import normalize_name
 from src.dataset.schema import TrackProfile
 from src.service import facets
-from src.service.db import _has_table, _key, _rows
+from src.service.db import _has_table, _key, _marks, _rows
 
 DOMINANCE = 10
 MAX_ALTERNATIVES = 10
@@ -223,20 +223,54 @@ def _recording_facets(profile: dict) -> dict:
     return found
 
 
+def _recording_entry(db: sqlite3.Connection, row: sqlite3.Row) -> dict:
+    profile = _recording_profile(db, row)
+    meta = {"id": profile["entity_id"], "catalog_version": _version(db),
+            "facets": _recording_facets(profile)}
+    if facets.available(db):
+        meta["facet_values"] = facets.for_track(db, {"profile_json": json.dumps(profile)})
+    return _envelope("found", profile, meta)
+
+
 def _recording(db: sqlite3.Connection, key: str) -> dict | None:
     """A MusicBrainz recording served as a track; ``None`` in a catalog without them."""
     if not _has_table(db, "recordings"):
         return None
     rows = _rows(db, f"SELECT {RECORDING_COLUMNS} FROM recordings WHERE recording_mbid=? LIMIT 1",
                  [mbid_key(_key(key))])
+    return _recording_entry(db, rows[0]) if rows else None
+
+
+def _recording_alternatives(db: sqlite3.Connection, rows: Sequence[sqlite3.Row]) -> list[dict]:
+    groups = sorted({mbid_text(row["rg_mbid"]) for row in rows if row["rg_mbid"] is not None})
+    albums = {row["rg_mbid"]: row for row in _rows(
+        db, f"SELECT rg_mbid, first_date, profile_json FROM albums "
+            f"WHERE rg_mbid IN ({_marks(groups)})", groups)} if groups else {}
+    found = []
+    for row in rows:
+        album = albums.get(mbid_text(row["rg_mbid"]))
+        found.append({"id": mbid_text(row["recording_mbid"]), "title": row["title"],
+                      "album": json.loads(album["profile_json"])["album"] if album else None,
+                      "first_date": album["first_date"] if album else None})
+    return found
+
+
+def find_track(db: sqlite3.Connection, artist_id: str, title: str) -> dict:
+    """The artist's recording with exactly this normalised title; candidates if several.
+
+    The most widely released come first, so the candidates read from the likeliest down.
+    """
+    if not _has_table(db, "recordings"):
+        return not_found()
+    rows = _rows(db, f"""
+      SELECT {RECORDING_COLUMNS} FROM recordings WHERE artist_mbid=? AND title_norm=?
+      ORDER BY appearances DESC, recording_mbid LIMIT ?
+    """, [mbid_key(_key(artist_id)), normalize_name(title), MAX_ALTERNATIVES])
     if not rows:
-        return None
-    profile = _recording_profile(db, rows[0])
-    meta = {"id": profile["entity_id"], "catalog_version": _version(db),
-            "facets": _recording_facets(profile)}
-    if facets.available(db):
-        meta["facet_values"] = facets.for_track(db, {"profile_json": json.dumps(profile)})
-    return _envelope("found", profile, meta)
+        return not_found()
+    if len(rows) == 1:
+        return _recording_entry(db, rows[0])
+    return _envelope("ambiguous", alternatives=_recording_alternatives(db, rows))
 
 
 def get_track(db: sqlite3.Connection, key: str) -> dict | None:
