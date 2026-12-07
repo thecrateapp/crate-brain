@@ -48,9 +48,21 @@ def compose():
         ["docker", "compose", "-f", str(DEPLOY / "compose.example.yml"), "config", "--format",
          "json"], capture_output=True, text=True,
         env={**os.environ, "CRATE_BRAIN_CATALOG_DIR": "/srv/catalog",
-             "CRATE_BRAIN_UID": "1234", "CRATE_BRAIN_GID": "1234"})
+             "CRATE_BRAIN_UID": "1234", "CRATE_BRAIN_GID": "1234",
+             "CRATE_BRAIN_IMAGE": "registry.example/crate-brain:abc@sha256:" + "0" * 64})
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)["services"]
+
+
+def test_example_uses_an_explicit_image_reference():
+    text = (DEPLOY / "compose.example.yml").read_text(encoding="utf-8")
+    assert text.count("image: ${CRATE_BRAIN_IMAGE:?}") == 2
+    assert "crate-brain:latest" not in text
+
+
+def test_example_healthcheck_waits_for_the_first_catalog():
+    text = (DEPLOY / "compose.example.yml").read_text(encoding="utf-8")
+    assert "retries:" in text and "start_period:" in text
 
 
 def catalog_mount(service):

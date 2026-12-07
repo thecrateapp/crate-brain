@@ -87,6 +87,19 @@ def test_the_image_serves_the_mounted_catalog_without_privileges():
     assert re.search(r"^USER (?!root)\S+", dockerfile, re.MULTILINE)
 
 
+def test_the_image_exposes_metrics_on_its_own_port():
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert re.search(r"^EXPOSE 8077 9200$", dockerfile, re.MULTILINE)
+    for argument in ('"--metrics-host", "0.0.0.0"', '"--metrics-port", "9200"',
+                     '"--status-file", "/catalog/status/status.json"'):
+        assert argument in dockerfile
+
+
+def test_base_image_is_pinned_by_digest():
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert re.search(r"^FROM python:3\.14-slim@sha256:[0-9a-f]{64}$", dockerfile, re.MULTILINE)
+
+
 def test_data_and_history_stay_out_of_the_image():
     assert {"data/", ".venv/", ".git/", "eval/"} <= lines(".dockerignore")
 

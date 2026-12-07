@@ -1,9 +1,12 @@
 # Catalog service for the server. Merge these services into the stack that consumes
 # them and put them on its private network. The API has no authentication: publish
-# no port.
+# no port, neither 8077 nor the metrics port 9200.
+#
+# Inside Crate this file is not used: Crate ships its own crate-brain services. Set
+# CRATE_BRAIN_IMAGE to an immutable reference (the published digest, or a local build).
 services:
   crate-brain:
-    image: crate-brain:latest
+    image: ${CRATE_BRAIN_IMAGE:?}
     restart: unless-stopped
     volumes:
       - ${CRATE_BRAIN_CATALOG_DIR:?}:/catalog:ro
@@ -14,9 +17,12 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8077/v1/health')"]
       interval: 30s
       timeout: 10s
+      # Until the first catalog arrives the API answers 503, so allow it time.
+      retries: 3
+      start_period: 30s
 
   crate-brain-activator:
-    image: crate-brain:latest
+    image: ${CRATE_BRAIN_IMAGE:?}
     restart: unless-stopped
     # The account that receives the files: only their owner may adjust and move them.
     user: "${CRATE_BRAIN_UID:?}:${CRATE_BRAIN_GID:?}"
