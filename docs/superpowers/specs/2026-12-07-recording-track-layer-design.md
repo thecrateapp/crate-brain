@@ -339,15 +339,15 @@ are read. Each line is `{"user_id": N, "data": [...]}`. An artist item has `list
 `artist_name` and `artist_mbid`; a recording item has `listen_count`, `track_name`,
 `recording_mbid`, `artist_mbids`, `release_name`, `release_mbid`. The other windows and the
 activity files are not read. The file list was read from the archive on 2026-12-07; per-user
-`releases_*` files exist too (listed, not read); whether release-group files do was still being
-listed when this was written.
+`releases_*` files exist too (`releases_all_time.jsonl`, 17,156,306,082 bytes, not read); there are no
+release-group files. The archive was listed in full on 2026-12-07.
 
 Extraction streams the two files from the archive (`tarfile` line by line, as for every
 dump) and sums across users into two tables, `lb_artists(artist_mbid, listens, listeners)`
 and `lb_recordings(recording_mbid, listens, listeners)`, where `listens` is the sum of
 `listen_count` and `listeners` is the number of users whose list holds the item. An album's
 `listens` is the sum over its recordings, through each item's `release_mbid` and the release
-to release-group map already extracted; a release-group file, if one exists, replaces that.
+to release-group map already extracted. There is no release-group file to use instead.
 
 What this does and does not measure, so the response does not overclaim:
 
