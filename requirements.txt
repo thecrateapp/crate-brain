@@ -12,6 +12,7 @@ uvicorn>=0.30,<1
 httpx>=0.27,<1
 prometheus_client>=0.21,<1
 pytest>=8,<10
+pyyaml>=6,<7
 msgspec>=0.19,<1
 indexed_bzip2>=1.6,<3
 

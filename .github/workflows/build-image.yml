@@ -1,0 +1,132 @@
+name: Build image
+
+# Merging into main publishes ghcr.io/<owner>/crate-brain:<full sha> (see AGENTS.md).
+# One image for linux/amd64 and linux/arm64 on native runners, pushed by digest and
+# joined in one manifest list. The only tag is the full commit SHA: no floating tag of
+# any kind. Crate pins the digest printed in the summary of the merge job.
+on:
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - requirements-service.txt
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/build-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE: crate-brain
+
+jobs:
+  test:
+    uses: ./.github/workflows/tests.yml
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE }}
+
+      - uses: docker/build-push-action@v7
+        id: build
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=crate-brain-${{ matrix.arch }}
+          cache-to: type=gha,scope=crate-brain-${{ matrix.arch }},mode=max,ignore-error=true
+
+      - name: Keep the digest
+        run: |
+          mkdir -p /tmp/digests
+          digest="${{ steps.build.outputs.digest }}"
+          touch "/tmp/digests/${digest#sha256:}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: /tmp/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE }}
+          tags: |
+            type=sha,prefix=,format=long
+
+      - name: Create the manifest list
+        working-directory: /tmp/digests
+        env:
+          NAME: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE }}
+        run: |
+          tags=$(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          # shellcheck disable=SC2046,SC2086
+          docker buildx imagetools create $tags $(printf "${NAME}@sha256:%s " *)
+
+      - name: Report the digest to pin
+        env:
+          NAME: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE }}
+        run: |
+          digest=$(docker buildx imagetools inspect "${NAME}:${{ github.sha }}" --format '{{json .Manifest}}' | jq -r .digest)
+          {
+            echo "### Image to pin in Crate"
+            echo
+            echo '```'
+            echo "${NAME}:${{ github.sha }}@${digest}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
