@@ -17,7 +17,9 @@ import sqlite3
 from typing import Sequence
 
 from src.common.album_order import ALBUM_ORDER
+from src.common.mbid import mbid_key, mbid_text
 from src.common.names import normalize_name
+from src.dataset.schema import TrackProfile
 from src.service import facets
 from src.service.db import _has_table, _key, _rows
 
@@ -28,6 +30,14 @@ COLUMNS = ("a.mbid, a.name, a.disambiguation, a.country, a.begin_date, a.end_dat
            "a.rg_count, a.local_priority, a.profile_json, a.facets_json")
 ALBUM_COLUMNS = "rg_mbid, first_date, official, profile_json, facets_json"
 TRACK_COLUMNS = "entity_id, profile_json, facets_json"
+RECORDING_COLUMNS = ("recording_mbid, artist_mbid, title, release_mbid, rg_mbid, track_number, "
+                     "disc_number, length_ms, genres_json")
+# The sources a recording's facets name: the release it was found on and its tags.
+RELEASE_SOURCE = "musicbrainz_release"
+GENRE_SOURCE = "musicbrainz_release_group"
+NO_AUDIO = {key: None for key in ("bpm", "key", "scale", "energy", "danceability", "valence",
+                                  "acousticness", "instrumentalness", "loudness",
+                                  "dynamic_range")} | {"moods": []}
 
 
 def _version(db: sqlite3.Connection) -> str:
@@ -184,16 +194,63 @@ def artist_albums(db: sqlite3.Connection, artist_id: str, limit: int, offset: in
             "albums": _albums(db, rows, version)}
 
 
-def get_track(db: sqlite3.Connection, key: str) -> dict | None:
-    """A library track by its entity ID, else by its recording MBID."""
-    if not _has_table(db, "tracks"):
+def _recording_profile(db: sqlite3.Connection, row: sqlite3.Row) -> dict:
+    """The validated :class:`TrackProfile` of a recording, which no library has analysed."""
+    artist_mbid, rg_mbid = mbid_text(row["artist_mbid"]), mbid_text(row["rg_mbid"])
+    artist = _rows(db, "SELECT name FROM artists WHERE mbid=?", [artist_mbid])
+    album = (_rows(db, "SELECT profile_json FROM albums WHERE rg_mbid=?", [rg_mbid])
+             if rg_mbid else [])
+    length, recording = row["length_ms"], mbid_text(row["recording_mbid"])
+    profile = TrackProfile.model_validate({
+        "entity_id": recording, "track": row["title"], "recording_mbid": recording,
+        "release_mbid": mbid_text(row["release_mbid"]), "release_group_mbid": rg_mbid,
+        "album": json.loads(album[0]["profile_json"])["album"] if album else None,
+        "artist": artist[0]["name"] if artist else "", "artist_mbid": artist_mbid,
+        "track_number": row["track_number"], "disc_number": row["disc_number"],
+        "duration_seconds": length / 1000 if length is not None else None,
+        "genres": json.loads(row["genres_json"] or "[]"), "raw_genres": [],
+        "audio": NO_AUDIO, "confidence": "high" if artist_mbid else "medium"})
+    return profile.model_dump(mode="json")
+
+
+def _recording_facets(profile: dict) -> dict:
+    """Source and confidence of each non-empty facet a recording row supports."""
+    found = {}
+    if profile["release_group_mbid"]:
+        found["release_group_mbid"] = {"sources": [RELEASE_SOURCE], "confidence": "high"}
+    if profile["genres"]:
+        found["genres"] = {"sources": [GENRE_SOURCE], "confidence": "medium"}
+    return found
+
+
+def _recording(db: sqlite3.Connection, key: str) -> dict | None:
+    """A MusicBrainz recording served as a track; ``None`` in a catalog without them."""
+    if not _has_table(db, "recordings"):
         return None
-    for column in ("entity_id", "recording_mbid"):
-        rows = _rows(db, f"SELECT {TRACK_COLUMNS} FROM tracks WHERE {column}=? LIMIT 1",
-                     [_key(key)])
-        if rows:
-            entry = _entry(rows[0], rows[0]["entity_id"], _version(db))
-            if facets.available(db):
-                entry["meta"]["facet_values"] = facets.for_track(db, rows[0])
-            return _envelope("found", **entry)
-    return None
+    rows = _rows(db, f"SELECT {RECORDING_COLUMNS} FROM recordings WHERE recording_mbid=? LIMIT 1",
+                 [mbid_key(_key(key))])
+    if not rows:
+        return None
+    profile = _recording_profile(db, rows[0])
+    meta = {"id": profile["entity_id"], "catalog_version": _version(db),
+            "facets": _recording_facets(profile)}
+    if facets.available(db):
+        meta["facet_values"] = facets.for_track(db, {"profile_json": json.dumps(profile)})
+    return _envelope("found", profile, meta)
+
+
+def get_track(db: sqlite3.Connection, key: str) -> dict | None:
+    """A library track by its entity ID, else by its recording MBID, else a recording.
+
+    The library row wins when both exist: only it carries an audio analysis.
+    """
+    if _has_table(db, "tracks"):
+        for column in ("entity_id", "recording_mbid"):
+            rows = _rows(db, f"SELECT {TRACK_COLUMNS} FROM tracks WHERE {column}=? LIMIT 1",
+                         [_key(key)])
+            if rows:
+                entry = _entry(rows[0], rows[0]["entity_id"], _version(db))
+                if facets.available(db):
+                    entry["meta"]["facet_values"] = facets.for_track(db, rows[0])
+                return _envelope("found", **entry)
+    return _recording(db, key)

@@ -201,6 +201,7 @@ def create_app(catalog: Path, miss_log: Path, metrics: ServiceMetrics | None = N
                 "with_genres": int(meta["with_genres"]),
                 # Catalogs published before albums and tracks do not count them.
                 "albums": int(meta.get("albums", 0)), "tracks": int(meta.get("tracks", 0)),
+                "recordings": int(meta.get("recordings", 0)),
                 "missing_sources": json.loads(meta["missing_sources"])}
 
     return app
