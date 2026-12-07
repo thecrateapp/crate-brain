@@ -347,7 +347,43 @@ que fuera de esta máquina solo debe ser accesible en una red privada. La imagen
 (`docker build -t crate-brain:dev .`) lleva el código y las dependencias de
 `requirements-service.txt`, sin datos: arranca en `0.0.0.0:8077` como usuario sin
 privilegios, lee `/catalog/catalog.sqlite` y anota las consultas sin respuesta en
-`/state/misses.jsonl`.
+`/state/misses.jsonl`. Todavía no hay CI ni imagen publicada: la imagen se construye en
+local.
+
+#### Métricas
+
+El servicio expone métricas de Prometheus en un puerto aparte del de la API, apagado por
+defecto:
+
+```sh
+.venv/bin/python -m src.service.app --metrics-port 9108 \
+  --status-file /ruta/a/status/status.json
+```
+
+- `--metrics-port` (0 = apagado) y `--metrics-host` (por defecto `127.0.0.1`). Como la
+  API, no tiene autenticación: en una red privada.
+- `--status-file` es el `status/status.json` del activador; sin él no hay métricas de
+  activación.
+- La imagen no abre el puerto por sí sola: hay que pasarle `--metrics-port` en el
+  arranque y publicarlo solo en la red interna.
+
+Los nombres, tipos y valores de etiqueta son un contrato que lee Crate
+(`METRIC_NAMES` en `src/service/metrics.py`; todos empiezan por `crate_brain_`):
+
+| Métrica | Qué cuenta |
+|---|---|
+| `http_requests_total` (`route`, `method`, `status_class`) y `http_request_duration_seconds` (`route`) | peticiones; `route` es la plantilla de FastAPI (`/v1/artists/{artist_id}`) o `other`, nunca la ruta pedida |
+| `batch_items` (`kind`) | tamaño de las peticiones por lotes (cubetas 1–200) |
+| `lookups_total` (`kind`, `outcome`) | consultas encontradas y no encontradas |
+| `batch_mismatches_total` (`kind`, `field`) | elementos de un lote cuyo nombre o título no coincide con el catálogo |
+| `catalog_available`, `catalog_info` (`version`), `catalog_version_timestamp_seconds`, `catalog_loaded_timestamp_seconds`, `catalog_entities` (`kind`) | versión servida, su fecha (00:00 UTC; sin ella, si la versión no es una fecha), la modificación del fichero y los recuentos de `meta` |
+| `activation_state` (`state`) y `activation_timestamp_seconds` | último resultado del activador (`active`, `rejected`, `rolled_back`) |
+| `miss_log_bytes` y `miss_log_write_errors_total` | tamaño del registro de fallos y escrituras fallidas |
+
+El catálogo se lee de `meta` al recoger, con caché por fichero (inodo, mtime y tamaño),
+así que una versión nueva se refleja sin reiniciar. Si no se puede leer, `catalog_available`
+vale 0 y la exposición sigue funcionando. Las métricas nunca cambian una respuesta: un
+fallo al anotarlas se ignora.
 
 En la normalización de tags, `origin_countries` sale de `src/merge/demonyms.py`:
 gentilicios en inglés y español, adjetivos y nombres de regiones (`vasco`, `catalan`,
@@ -406,6 +442,11 @@ Las consultas sin respuesta se anotan en `data/processed/service/misses.jsonl` (
 `id`, `name`, `album_id`, `album_title` —con `artist`—, `artist_albums`, `track`, `label`
 o `scene`). Si no se puede escribir, la respuesta sigue siendo 404 y la API deja un aviso
 en su registro.
+
+El registro tiene tope: al superar `--miss-log-max-bytes` (64 MiB por defecto; 0 = sin
+tope) pasa a `misses.jsonl.1`, sustituyendo la copia anterior, y empieza uno nuevo. Solo
+se conserva esa copia, así que quien lo analice debe leer ambos ficheros. Si la rotación
+falla, la respuesta no cambia: se avisa y cuenta en `miss_log_write_errors_total`.
 
 `src.eval.run_eval` mide además la latencia de álbumes (por ID, por título y la lista del
 artista) y de tracks, cuántos artistas y álbumes tienen sellos (`label_coverage`) y

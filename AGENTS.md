@@ -39,6 +39,14 @@ lances entrenamientos salvo que se pida.
 - La base de trabajo es el Postgres local (`127.0.0.1:55439`). No te conectes a
   servidores de producción sin una petición expresa en la conversación actual.
 
+### Contrato con Crate
+
+- Las métricas de `src/service/metrics.py` (`METRIC_NAMES`, tipos y valores de etiqueta)
+  son un contrato que lee Crate. Cambiarlas exige cambiar Crate a la vez (su panel y sus
+  reglas) y actualizar la tabla de «Métricas» del `README.md`.
+- Una etiqueta nunca lleva un valor abierto (rutas pedidas, identificadores, consultas):
+  solo conjuntos cerrados.
+
 ### Memoria
 
 - Prohibido cargar volcados completos (`json.load`, `ElementTree.parse`).
