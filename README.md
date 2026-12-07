@@ -26,6 +26,56 @@ The project started as an SFT/QLoRA pipeline for a small model (Qwen 2.5 3B).
 A model that memorizes artists tends to invent data, is slow on CPU and has to be
 retrained to be updated, so that path is parked.
 
+## Your first catalog
+
+You need neither Crate nor Postgres nor any library: the catalog is built from the public
+MusicBrainz, Discogs and Wikidata dumps alone.
+
+```sh
+make setup      # creates .venv and installs the dependencies
+make check      # reports what would be downloaded and the free disk space; downloads nothing
+make catalog    # downloads, extracts, merges and builds data/processed/catalog/catalog.sqlite
+make serve      # serves it on http://127.0.0.1:8077
+```
+
+What to expect: about 145 GB of dumps to download (Wikidata alone is 104 GB), about
+200 GB on disk with the derived files, and several hours (Wikidata's extraction takes
+about 1 h on all cores). `make catalog` is one resumable command: if it fails, run
+`.venv/bin/python -m src.update.run --resume YYYY-MM-DD`. It publishes nothing and sends
+nothing anywhere; `make help` lists every target, and `DATA=/big/disk` moves the data
+directory. Be aware that it **permanently replaces the previous dumps in `data/` once the
+new ones pass their checksum** and keeps only the two newest automatic snapshots (see
+"Updating with new dumps").
+
+## The Crate library is optional
+
+crate-brain aims to be a very large, curated brain of the music industry, not a mirror of
+one Crate instance. A Crate library (a PostgreSQL copy of its database) only does three
+things, and none is needed to build or serve a catalog:
+
+- it marks the artists it holds with `local_priority`, a tie-breaker when several artists
+  match a name;
+- it adds the **library tracks** (`TrackProfile`): without a library the catalog has no
+  tracks;
+- it adds local evidence: genres, an origin country, and the Bliss vectors that feed
+  `sonic_peers`.
+
+`--library` (or `CRATE_BRAIN_LIBRARY`, `make catalog LIBRARY=...`) says how the update
+command treats it:
+
+| Mode | Behavior |
+|---|---|
+| `off` | Never read it and carry none over. The Makefile default. |
+| `auto` | The command default: use it when its database answers, otherwise reuse the copy in the previous snapshot, otherwise go on without it. |
+| `required` | As `auto`, but stop when there is no library at all. Use it on the machine whose catalog must keep its tracks, so a stopped database cannot silently drop them. |
+
+`--no-library` is the same as `--library off`.
+
+What still depends on a library today: track profiles, `sonic_peers`, local genre evidence
+and name-based identity for library artists without an MBID. A track layer built from
+MusicBrainz recordings, and acoustic similarity that does not need a library, are not
+built yet; they would be architecture changes and need an approved design first.
+
 ## Artist profile
 
 Defined in [`src/dataset/schema.py`](src/dataset/schema.py). What is unknown is `null`
@@ -80,7 +130,8 @@ version control. "In the catalog" refers to the published one.
 | `lastfm_tags.db` + `lastfm_subset.zip` | 0.6 GB | phase 4 (old importer only) |
 | `lastfm_similars.db` | 4.1 GB | unused |
 
-The local library is a PostgreSQL copy of the Crate database: 1,141 artists
+The optional local library (see "The Crate library is optional") is a PostgreSQL copy of
+the Crate database; in the author's setup it holds 1,141 artists
 (1,080 with MBID, 1,079 distinct), 11,806 albums and 146,121 tracks, of them 145,979
 with a 20-dimension `bliss_vector` and 119,160 with an acoustic fingerprint. Tracks do not
 have `artist_mbid`: the artist is reached through the album or by name.
@@ -122,11 +173,18 @@ docker-compose.yml  local Postgres with pgvector
 
 ## Getting started
 
-Requires Python 3.14 (the version used so far), Docker and the `xz` utility.
+Requires Python 3.14 (the version used so far) and the `xz` utility. `make setup` does the
+rest; to do it by hand:
 
 ```sh
 python -m venv .venv
 .venv/bin/pip install -r requirements.txt
+```
+
+Docker and Postgres are needed only for the optional local library (see "The Crate library
+is optional"):
+
+```sh
 docker compose up -d
 ```
 
@@ -697,13 +755,19 @@ above has not been counted again.
 .venv/bin/python -m src.update.run --check          # only reports: downloads nothing
 .venv/bin/python -m src.update.run                  # updates
 .venv/bin/python -m src.update.run --resume YYYY-MM-DD   # continues the failed run
+.venv/bin/python -m src.update.run --no-library --no-publish   # what `make catalog` runs
 ```
+
+The same, through the Makefile: `make check`, `make catalog` (no library, no publishing) and
+`make catalog-publish LIBRARY=auto` (publishes when `CRATE_BRAIN_PUSH_TARGET` is set). The
+machine whose catalog must keep its library tracks should set `CRATE_BRAIN_LIBRARY=required`
+in its `update.env`, so that an unreachable database stops the run instead of dropping them.
 
 The command looks for the most recent verifiable dump of MusicBrainz, Discogs and Wikidata,
 downloads it to `data/downloads/` (resumable) and, **with the correct checksum, replaces and
 permanently deletes the previous one**. Then it extracts into `data/processed/snapshots/auto/<date>/`
-(unchanged sources are linked), exports the library from the local Postgres (if it does not
-respond, it reuses the previous one), merges, builds and publishes the catalog with the
+(unchanged sources are linked), exports the library from the local Postgres if there is one
+(see `--library` in "The Crate library is optional"), merges, builds and publishes the catalog with the
 coverage limit, and keeps **only the two most recent completed automatic snapshots**
 (the remains of failed runs are deleted when a later one completes); the ones made by
 hand are not touched. If there are no new dumps or extractors, it builds nothing. If

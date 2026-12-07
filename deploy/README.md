@@ -31,9 +31,11 @@ go in each machine's configuration.
 6. **Miss log:** `/state/misses.jsonl` is rotated once to `misses.jsonl.1` when it
    exceeds 64 MiB (`--miss-log-max-bytes`). Its size is the metric
    `crate_brain_miss_log_bytes`.
-7. **With Crate:** inside Crate this file is not used. Crate defines its own service
-   (in its development stack, behind the `brain` profile) and points to it with
-   `CRATE_BRAIN_URL`.
+7. **With Crate:** inside Crate this file is not used. Crate's production and home compose
+   files define both services behind the `brain` profile, pinned by digest, and point
+   Crate at them with `CRATE_BRAIN_URL`; its deploy creates the directories above. Turn
+   it on with `COMPOSE_PROFILES=brain` and `CRATE_BRAIN_URL=http://crate-brain:8077` in
+   Crate's `.env`.
 
 Until the first catalog arrives the API responds 503.
 
