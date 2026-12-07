@@ -62,7 +62,12 @@ def test_an_album_carries_its_signals_with_their_sources(client):
     assert meta(client, f"/v1/albums/{RG}")["signals"] == {
         "editions": {"value": 2, "source": "musicbrainz_release"},
         "countries": {"value": 2, "source": "musicbrainz_release"},
-        "discogs_versions": {"value": 2, "source": "discogs"}}
+        "discogs_versions": {"value": 2, "source": "discogs"},
+        # MusicBrainz and Discogs are two independent families: enough for an estimate,
+        # which, the only album ranked, sits at the middle.
+        "prominence": {"value": 50, "source": "estimated",
+                       "basis": ["countries", "discogs_versions", "editions"],
+                       "coverage": 0.38}}
 
 
 def test_an_artist_carries_its_rating_and_external_ids(client):

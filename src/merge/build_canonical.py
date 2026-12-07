@@ -23,6 +23,7 @@ from src.merge.evidence import ArtistEvidence, genre_vocabulary, iter_evidence, 
 from src.merge.facets import build_profile, principal_decades
 from src.merge.featured_labels import FeaturedLabel
 from src.merge.memberships import write_discography
+from src.merge.prominence import write_prominence
 from src.merge.recordings import has_recording_details, iter_recordings, last_counts
 from src.merge.scenes import SceneDefinition
 from src.merge.signals import write_signals
@@ -235,6 +236,8 @@ def run(root: Path, today: date, labels: Sequence[FeaturedLabel] | None = None,
     counts.update(_write_labels(root, out, labels, scenes, today))
     # After the artists and albums: it keeps only the signals of what was published.
     counts.update(write_signals(root, out))
+    # After the signals and recordings it ranks; adds to the signals rows in place.
+    counts.update(write_prominence(root, out))
     missing = [*missing_sources(root), *(() if details else ("mb_release_recording_details",))]
     manifest = {"version": root.name, **counts, "missing_sources": missing}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

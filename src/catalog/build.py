@@ -90,6 +90,8 @@ RECORDING_COLUMNS = ("recording_mbid", "artist_mbid", "title", "title_norm", "re
                      "rg_mbid", "track_number", "disc_number", "length_ms", "genres_json",
                      "appearances")
 RECORDING_KEYS = ("recording_mbid", "artist_mbid", "release_mbid", "rg_mbid")
+# ``recordings_prominence.parquet``; its manifest count is ``prominence_recordings``.
+RECORDING_PROMINENCE = "recordings_prominence"
 # Written next to the canonical tables since the featured labels; older directories
 # declare and hold neither.
 DISCOGRAPHY_TABLES = ("album_labels", "release_years")
@@ -162,6 +164,11 @@ def _load_recordings(db: sqlite3.Connection, canonical: Path) -> None:
         db.executemany(insert, [
             tuple(mbid_key(row[column]) if column in RECORDING_KEYS else row[column]
                   for column in RECORDING_COLUMNS) for row in rows])
+    # The estimated prominence, written apart so recordings.parquet is written once; a
+    # canonical without it leaves the column NULL.
+    for rows in _batches(canonical / f"{RECORDING_PROMINENCE}.parquet"):
+        db.executemany("UPDATE recordings SET prominence=? WHERE recording_mbid=?",
+                       [(row["prominence"], mbid_key(row["recording_mbid"])) for row in rows])
 
 
 def _load_signals(db: sqlite3.Connection, canonical: Path) -> None:
@@ -338,7 +345,8 @@ def _check_discography(db: sqlite3.Connection, canonical: Path, manifest: dict) 
                 f"{loaded:,} {table} loaded, but the manifest declares {declared:,}")
 
 
-def _check_recordings(db: sqlite3.Connection, manifest: dict, min_recordings: int) -> None:
+def _check_recordings(db: sqlite3.Connection, canonical: Path, manifest: dict,
+                      min_recordings: int) -> None:
     loaded = _count(db, "recordings")
     # A manifest written before the recordings declares none.
     if (declared := manifest.get("recordings")) is not None and loaded != declared:
@@ -346,6 +354,17 @@ def _check_recordings(db: sqlite3.Connection, manifest: dict, min_recordings: in
             f"{loaded:,} recordings loaded, but the manifest declares {declared:,}")
     if loaded < min_recordings:
         raise CatalogError(f"only {loaded:,} recordings, expected at least {min_recordings:,}")
+    # A manifest written before the prominence declares none.
+    if (declared := manifest.get("prominence_recordings")) is None:
+        return
+    if declared and not (canonical / f"{RECORDING_PROMINENCE}.parquet").exists():
+        raise CatalogError(f"the manifest declares {declared:,} estimates, but "
+                           f"{RECORDING_PROMINENCE}.parquet is missing")
+    joined = db.execute("SELECT count(*) FROM recordings WHERE prominence IS NOT NULL"
+                        ).fetchone()[0]
+    if joined != declared:
+        raise CatalogError(f"{joined:,} recording estimates joined, but the manifest "
+                           f"declares {declared:,}")
 
 
 def _validate(db: sqlite3.Connection, canonical: Path, manifest: dict, min_artists: int,
@@ -364,7 +383,7 @@ def _validate(db: sqlite3.Connection, canonical: Path, manifest: dict, min_artis
     albums = _count(db, "albums")
     if albums < min_albums:
         raise CatalogError(f"only {albums:,} albums, expected at least {min_albums:,}")
-    _check_recordings(db, manifest, min_recordings)
+    _check_recordings(db, canonical, manifest, min_recordings)
     for control in controls:
         row = db.execute("SELECT profile_json FROM artists WHERE mbid=?", [control.mbid]).fetchone()
         profile = json.loads(row[0]) if row else None

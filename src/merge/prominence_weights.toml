@@ -1,0 +1,30 @@
+# Weights of the estimated prominence (src/merge/prominence.py), per kind and signal.
+# They start equal; `python -m src.eval.prominence_report --fit` rewrites this file from
+# the owner's reference pairs (eval/prominence_pairs.toml). A weight of 0 leaves a signal
+# out of the score and out of its basis. Every signal of a kind must be named.
+
+[artist]
+events = 1.0
+listeners = 1.0
+listens = 1.0
+rating = 1.0
+sitelinks = 1.0
+
+[album]
+artist_prominence = 1.0
+countries = 1.0
+discogs_versions = 1.0
+editions = 1.0
+listeners = 1.0
+listens = 1.0
+rating = 1.0
+sitelinks = 1.0
+
+[recording]
+album_prominence = 1.0
+appearances = 1.0
+artist_prominence = 1.0
+listeners = 1.0
+listens = 1.0
+recordings_of_work = 1.0
+sitelinks = 1.0
