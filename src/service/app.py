@@ -18,10 +18,12 @@ from typing import Iterator
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
+from prometheus_client import start_http_server
 
 from src.merge.featured_labels import FeaturedLabel, from_record
 from src.merge.taxonomy import Taxonomy
 from src.service import batch, browse
+from src.service.metrics import RouteMetricsMiddleware, ServiceMetrics, guarded
 from src.service.browse import MAX_OFFSET, MAX_PAGE, MAX_QUERY
 from src.service.resolve import (_has_table, artist_albums, find_album, get_album,
                                  get_by_id, get_track, not_found, resolve)
@@ -46,10 +48,15 @@ def _featured_labels(db: sqlite3.Connection) -> list[FeaturedLabel]:
             for name, aliases, mbids, discogs_ids, tag_match, takes_genre in rows]
 
 
-def create_app(catalog: Path, miss_log: Path) -> FastAPI:
+def create_app(catalog: Path, miss_log: Path, metrics: ServiceMetrics | None = None) -> FastAPI:
     catalog, miss_log = Path(catalog), Path(miss_log)
+    metrics = metrics or ServiceMetrics(catalog, miss_log)
     app = FastAPI(title="crate-brain")
+    app.add_middleware(RouteMetricsMiddleware, metrics=metrics)
     taxonomies: dict[str, Taxonomy] = {}
+
+    def seen(kind: str, found: bool) -> None:
+        guarded(metrics.observe_lookup, kind, found)
 
     @contextmanager
     def open_catalog() -> Iterator[sqlite3.Connection]:
@@ -71,6 +78,7 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
                 handle.write(lines)
         except OSError as error:
             LOGGER.warning("cannot write the miss log %s: %s", miss_log, error)
+            guarded(metrics.observe_miss_log_error)
 
     def miss(kind: str, query: str, **context: str) -> JSONResponse:
         record([{"kind": kind, "q": query, **context}])
@@ -91,12 +99,14 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
     def artist_batch(request: batch.ArtistBatch):
         with open_catalog() as db:
             body = batch.artists(db, request.items)
+        guarded(metrics.observe_batch, "artist", body)
         return answered("batch_artist", body)
 
     @app.post("/v1/albums/batch")
     def album_batch(request: batch.AlbumBatch):
         with open_catalog() as db:
             body = batch.albums(db, request.items)
+        guarded(metrics.observe_batch, "album", body)
         return answered("batch_album", body)
 
     def checked(query: str, name: str = "q") -> str:
@@ -108,6 +118,7 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
     def artist_by_id(artist_id: str):
         with open_catalog() as db:
             body = get_by_id(db, artist_id)
+        seen("id", bool(body))
         return body or miss("id", artist_id[:MAX_QUERY])
 
     @app.get("/v1/artists")
@@ -115,6 +126,7 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
         checked(q)
         with open_catalog() as db:
             body = resolve(db, q)
+        seen("name", body["status"] != "not_found")
         return miss("name", q) if body["status"] == "not_found" else body
 
     @app.get("/v1/artists/{artist_id}/albums")
@@ -122,6 +134,7 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
                          offset: int = Query(0, ge=0, le=MAX_OFFSET)):
         with open_catalog() as db:
             body = artist_albums(db, artist_id, limit, offset)
+        seen("artist_albums", bool(body))
         # A page is large and already plain JSON: answering directly skips re-encoding it.
         return JSONResponse(body) if body else miss("artist_albums", artist_id[:MAX_QUERY])
 
@@ -129,6 +142,7 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
     def album_by_id(rg_mbid: str):
         with open_catalog() as db:
             body = get_album(db, rg_mbid)
+        seen("album_id", bool(body))
         return body or miss("album_id", rg_mbid[:MAX_QUERY])
 
     @app.get("/v1/albums")
@@ -138,12 +152,14 @@ def create_app(catalog: Path, miss_log: Path) -> FastAPI:
         checked(q)
         with open_catalog() as db:
             body = find_album(db, artist, q)
+        seen("album_title", body["status"] != "not_found")
         return miss("album_title", q, artist=artist) if body["status"] == "not_found" else body
 
     @app.get("/v1/tracks/{track_key}")
     def track_by_key(track_key: str):
         with open_catalog() as db:
             body = get_track(db, track_key)
+        seen("track", bool(body))
         return body or miss("track", track_key[:MAX_QUERY])
 
     @app.get("/v1/tags/normalize")
@@ -181,13 +197,22 @@ def parser() -> argparse.ArgumentParser:
     # The API has no authentication: listen beyond loopback only on a private network.
     arguments.add_argument("--host", default="127.0.0.1")
     arguments.add_argument("--port", type=int, default=8077)
+    # Metrics have their own listener, off unless a port is given; also unauthenticated.
+    arguments.add_argument("--metrics-host", default="127.0.0.1")
+    arguments.add_argument("--metrics-port", type=int, default=0,
+                           help="serve Prometheus metrics on this port; 0 turns them off")
+    arguments.add_argument("--status-file", type=Path, default=None,
+                           help="status/status.json of the activator, exported as metrics")
     return arguments
 
 
 def main() -> None:
     args = parser().parse_args()
-    uvicorn.run(create_app(args.catalog, args.miss_log), host=args.host, port=args.port,
-                log_level="warning")
+    metrics = ServiceMetrics(args.catalog, args.miss_log, args.status_file)
+    if args.metrics_port > 0:
+        start_http_server(args.metrics_port, addr=args.metrics_host, registry=metrics.registry)
+    uvicorn.run(create_app(args.catalog, args.miss_log, metrics), host=args.host,
+                port=args.port, log_level="warning")
 
 
 if __name__ == "__main__":
