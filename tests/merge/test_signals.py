@@ -271,6 +271,85 @@ def test_a_snapshot_without_work_or_event_gives_neither_signal(tmp_path):
                    for entry in found.values())
 
 
+def _listen(user, mbid, count, release=None, column="artist_mbid"):
+    return {"user_id": user, column: mbid, "listen_count": count,
+            **({"release_mbid": release} if column == "recording_mbid" else {})}
+
+
+def test_listens_sum_and_listeners_count_users(tmp_path):
+    data = tables()
+    data["lb_artist"] = {"listens": [
+        _listen(1, "A", 10), _listen(1, "A", 5),  # the same user listing A twice
+        _listen(2, "A", 3), _listen(2, "B", 1), _listen(3, "ghost", 9)]}
+    found = signals(tmp_path, data)
+    assert found[("artist", "A")]["listens"] == {"value": 18, "source": "listenbrainz"}
+    assert found[("artist", "A")]["listeners"] == {"value": 2, "source": "listenbrainz"}
+    assert found[("artist", "B")] == {"listens": {"value": 1, "source": "listenbrainz"},
+                                      "listeners": {"value": 1, "source": "listenbrainz"}}
+    # Only published artists carry signals.
+    assert ("artist", "ghost") not in found
+
+
+def listened(tmp_path, rows, library=True):
+    """Recordings rec1 and rec2 on release r1 of album rg1, with ``rows`` of listens."""
+    data = recording_tables([_track("r1", "rec1"), _track("r1", "rec2", position=2)],
+                            [_release("r1", "rg1")])
+    data["lb_recording"] = {"listens": [
+        _listen(user, mbid, count, release, "recording_mbid")
+        for user, mbid, count, release in rows]}
+    if not library:
+        del data["local_library"]
+    root = build_root(tmp_path / "snap", data)
+    build_canonical.run(root, TODAY, labels=(), scenes=())
+    table = pq.read_table(root / "canonical" / "signals.parquet")
+    return {(row["kind"], row["mbid"]): json.loads(row["signals_json"])
+            for row in table.to_pylist()}
+
+
+ROWS = [(1, "rec1", 5, "r1"), (1, "rec2", 3, "r1"), (2, "rec1", 2, "r1"),
+        (2, "rec9", 7, "r1"), (3, "rec1", 4, None)]
+
+
+def test_recording_listens_sum_and_count_distinct_users(tmp_path):
+    found = listened(tmp_path, ROWS)
+    assert found[("recording", "rec1")]["listens"]["value"] == 11
+    assert found[("recording", "rec1")]["listeners"]["value"] == 3
+    assert found[("recording", "rec2")]["listens"]["value"] == 3
+    assert found[("recording", "rec2")]["listeners"]["value"] == 1
+    # Only published recordings carry signals.
+    assert ("recording", "rec9") not in found
+
+
+def test_album_listens_go_through_the_release_group_map(tmp_path):
+    found = listened(tmp_path, ROWS)
+    # Every item whose release is r1, published recording or not; the item with no release
+    # cannot be placed. Users 1 and 2 listened, user 1 twice.
+    assert found[("album", "rg1")]["listens"] == {"value": 17, "source": "listenbrainz"}
+    assert found[("album", "rg1")]["listeners"] == {"value": 2, "source": "listenbrainz"}
+    # Beside the album's other signals, in the same row.
+    assert found[("album", "rg1")]["editions"]["value"] == 1
+
+
+def test_a_release_with_no_group_gives_no_album_listens(tmp_path):
+    found = listened(tmp_path, [(1, "rec1", 5, "unknown-release")])
+    assert "listens" not in found.get(("album", "rg1"), {})
+    assert found[("recording", "rec1")]["listens"]["value"] == 5
+
+
+def test_a_catalog_built_with_no_library_still_gets_listens(tmp_path):
+    found = listened(tmp_path, ROWS, library=False)
+    assert found[("recording", "rec1")]["listens"]["value"] == 11
+    assert found[("album", "rg1")]["listens"]["value"] == 17
+
+
+def test_a_snapshot_without_listenbrainz_gives_no_listens(tmp_path):
+    data = tables()
+    del data["lb_artist"], data["lb_recording"]
+    found = signals(tmp_path, data)
+    assert found and not any("listens" in entry or "listeners" in entry
+                             for entry in found.values())
+
+
 def test_without_albums_nothing_is_written_but_the_files_exist(tmp_path):
     root = build_root(tmp_path / "snapshot", sample_tables())
     out = root / "canonical"

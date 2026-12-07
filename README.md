@@ -128,6 +128,7 @@ version control. "In the catalog" refers to the published one.
 | `discogs_20261201_masters.xml.gz` | 0.6 GB | in the catalog |
 | `discogs_20261201_releases.xml.gz` | 11.4 GB | in the catalog |
 | `latest-all.json.bz2` (Wikidata) | 104 GB | in the catalog |
+| `listenbrainz-statistics.tar.zst` (ListenBrainz) | 25 GB (`Content-Length` on 2026-12-07) | in the catalog (required: listens and listeners of artists, recordings and albums) |
 | `lastfm_tags.db` + `lastfm_subset.zip` | 0.6 GB | phase 4 (old importer only) |
 | `lastfm_similars.db` | 4.1 GB | unused |
 

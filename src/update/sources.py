@@ -23,6 +23,12 @@ WIKIDATA = "https://dumps.wikimedia.org/wikidatawiki/entities/"
 WIKIDATA_TARGET = "latest-all.json.bz2"
 # Dated Wikidata directories looked into, newest first; a month holds about eight.
 WIKIDATA_DEPTH = 8
+LISTENBRAINZ = "https://data.metabrainz.org/pub/musicbrainz/listenbrainz/fullexport/"
+LISTENBRAINZ_TARGET = "listenbrainz-statistics.tar.zst"
+# Full exports looked into, newest first: the newest may still be being written.
+LISTENBRAINZ_DEPTH = 4
+LISTENBRAINZ_DIRECTORY = re.compile(
+    r'href="(listenbrainz-dump-(\d+)-(\d{8})-(\d{6})-full)/"')
 
 Fetch = Callable[[str], str]
 
@@ -105,6 +111,35 @@ def discogs(fetch: Fetch, today: date) -> Release | None:
             # The file does not name its algorithm; the digest length is SHA-256's.
             return Release("discogs", day, tuple(
                 DumpFile(name, base + name, "sha256", digests[name], name) for name in names))
+    return None
+
+
+def _bare_digest(text: str, name: str) -> str | None:
+    """The SHA-256 of ``name`` from a checksum file: a bare digest, or ``<digest> <name>``."""
+    match = re.fullmatch(r"\s*([0-9a-f]{64})(?:\s+\*?(\S+))?\s*", text)
+    if match is None or match.group(2) not in (None, name):
+        return None
+    return match.group(1)
+
+
+def listenbrainz(fetch: Fetch) -> Release | None:
+    """The statistics archive of the newest full export that has one and its checksum."""
+    try:
+        index = fetch(LISTENBRAINZ)
+    except NotFound:
+        return None
+    exports = sorted(set(LISTENBRAINZ_DIRECTORY.findall(index)),
+                     key=lambda found: (found[2], found[3], int(found[1])), reverse=True)
+    for directory, _, day, clock in exports[:LISTENBRAINZ_DEPTH]:
+        name = f"listenbrainz-statistics-dump-{day}-{clock}.tar.zst"
+        base = f"{LISTENBRAINZ}{directory}/"
+        try:
+            digest = _bare_digest(fetch(f"{base}{name}.sha256"), name)
+        except NotFound:
+            continue
+        if digest:
+            return Release("listenbrainz", f"{day}-{clock}", (DumpFile(
+                name, base + name, "sha256", digest, LISTENBRAINZ_TARGET),))
     return None
 
 

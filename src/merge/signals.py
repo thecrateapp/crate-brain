@@ -45,6 +45,7 @@ RATING_SOURCE = "musicbrainz"
 WIKIDATA_SOURCE = "wikidata"
 WORK_SOURCE = "musicbrainz_work"
 EVENT_SOURCE = "musicbrainz_event"
+LISTEN_SOURCE = "listenbrainz"
 BATCH = 50_000
 
 
@@ -105,6 +106,27 @@ def _published_sitelinks(db: duckdb.DuckDBPyConnection, kind: str, table: str,
       JOIN sitelink_counts s ON s.kind = '{kind}' AND s.mbid = lower(p.{column})""")
 
 
+def _published_listens(db: duckdb.DuckDBPyConnection, kind: str, ids: str, column: str,
+                       table: str, source_column: str, via: str = "") -> None:
+    """``<kind>_listens(column, listens, listeners)`` for the published ids of ``ids``.
+
+    ``listens`` sums every user's count and ``listeners`` counts each user once, however
+    many times they list the item. ``via`` is an extra join that leads from the source's
+    column to the published one (an album is reached through its releases).
+    """
+    db.execute(f"""
+      CREATE TABLE {kind}_listens AS
+      SELECT p.{column}, CAST(sum(l.listen_count) AS BIGINT) AS listens,
+             CAST(count(DISTINCT l.user_id) AS BIGINT) AS listeners
+      FROM {table} l {via} JOIN {ids} p ON p.{column} = {source_column}
+      GROUP BY p.{column}""")
+
+
+def _listen_signals(row: dict) -> dict:
+    return {name: _signal(row[name], LISTEN_SOURCE) for name in ("listens", "listeners")
+            if row[name]}
+
+
 def _artist_signals(db: duckdb.DuckDBPyConnection, artists: Path,
                     ratings: bool = False) -> Iterator[dict]:
     db.execute("CREATE TABLE artist_ids AS SELECT mbid FROM read_parquet(?)", [str(artists)])
@@ -123,17 +145,20 @@ def _artist_signals(db: duckdb.DuckDBPyConnection, artists: Path,
       SELECT e.artist_mbid AS mbid, count(DISTINCT e.event_mbid) AS events
       FROM mb_event__event_performers e JOIN artist_ids a ON a.mbid = e.artist_mbid
       GROUP BY e.artist_mbid""")
+    _published_listens(db, "artist", "artist_ids", "mbid", "lb_artist__listens", "l.artist_mbid")
     reader = db.execute("""
-      SELECT k.mbid, r.rating_value, r.rating_votes, s.sitelinks, v.events
+      SELECT k.mbid, r.rating_value, r.rating_votes, s.sitelinks, v.events,
+             l.listens, l.listeners
       FROM (SELECT mbid FROM artist_ratings UNION SELECT mbid FROM artist_sitelinks
-            UNION SELECT mbid FROM artist_events) k
+            UNION SELECT mbid FROM artist_events UNION SELECT mbid FROM artist_listens) k
       LEFT JOIN artist_ratings r USING (mbid)
       LEFT JOIN artist_sitelinks s USING (mbid)
       LEFT JOIN artist_events v USING (mbid)
+      LEFT JOIN artist_listens l USING (mbid)
       ORDER BY k.mbid""").to_arrow_reader(BATCH)
     for batch in reader:
         for row in batch.to_pylist():
-            found = {}
+            found = _listen_signals(row)
             if rating := _rating(row):
                 found["rating"] = rating
             if row["sitelinks"]:
@@ -161,16 +186,20 @@ def _recording_signals(db: duckdb.DuckDBPyConnection, recordings: Path,
           JOIN recording_ids r ON r.recording_mbid = t.recording_mbid
           JOIN mb_work__works w ON w.work_mbid = t.work_mbid
           GROUP BY t.recording_mbid""")
+    _published_listens(db, "recording", "recording_ids", "recording_mbid",
+                       "lb_recording__listens", "l.recording_mbid")
     reader = db.execute("""
-      SELECT k.recording_mbid AS mbid, s.sitelinks, c.recordings
+      SELECT k.recording_mbid AS mbid, s.sitelinks, c.recordings, l.listens, l.listeners
       FROM (SELECT recording_mbid FROM recording_sitelinks
-            UNION SELECT recording_mbid FROM work_counts) k
+            UNION SELECT recording_mbid FROM work_counts
+            UNION SELECT recording_mbid FROM recording_listens) k
       LEFT JOIN recording_sitelinks s USING (recording_mbid)
       LEFT JOIN work_counts c USING (recording_mbid)
+      LEFT JOIN recording_listens l USING (recording_mbid)
       ORDER BY k.recording_mbid""").to_arrow_reader(BATCH)
     for batch in reader:
         for row in batch.to_pylist():
-            found = {}
+            found = _listen_signals(row)
             if row["sitelinks"]:
                 found["sitelinks"] = _signal(row["sitelinks"], WIKIDATA_SOURCE)
             if row["recordings"]:
@@ -213,20 +242,26 @@ def _album_signals(db: duckdb.DuckDBPyConnection, albums: Path,
       JOIN discogs_release__releases d ON d.master_id = m.master_id
       WHERE NOT coalesce(d.unofficial, false)
       GROUP BY m.rg_mbid""")
+    # An album is listened to through its recordings, each of which names its release.
+    _published_listens(
+        db, "album", "album_ids", "rg_mbid", "lb_recording__listens", "r.rg_mbid",
+        via="JOIN mb_release__releases r ON r.release_mbid = l.release_mbid")
     reader = db.execute("""
       SELECT k.rg_mbid AS mbid, e.editions, e.countries, v.versions,
-             r.rating_value, r.rating_votes, s.sitelinks
+             r.rating_value, r.rating_votes, s.sitelinks, l.listens, l.listeners
       FROM (SELECT rg_mbid FROM edition_counts UNION SELECT rg_mbid FROM version_counts
             UNION SELECT rg_mbid FROM album_ratings
-            UNION SELECT rg_mbid FROM album_sitelinks) k
+            UNION SELECT rg_mbid FROM album_sitelinks
+            UNION SELECT rg_mbid FROM album_listens) k
       LEFT JOIN edition_counts e USING (rg_mbid)
       LEFT JOIN version_counts v USING (rg_mbid)
       LEFT JOIN album_ratings r USING (rg_mbid)
       LEFT JOIN album_sitelinks s USING (rg_mbid)
+      LEFT JOIN album_listens l USING (rg_mbid)
       ORDER BY mbid""").to_arrow_reader(BATCH)
     for batch in reader:
         for row in batch.to_pylist():
-            found = {}
+            found = _listen_signals(row)
             if rating := _rating(row):
                 found["rating"] = rating
             if row["editions"]:

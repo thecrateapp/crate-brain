@@ -30,6 +30,7 @@ ps -eo pid,etime,args | grep -E 'src[./](etl|merge|catalog)' | grep -v grep
 | `extract_discogs_masters` | the most recent `*_masters.xml.gz` | `discogs_master`: `master_artists`, `styles` |
 | `extract_discogs_releases` | the most recent `*_releases.xml.gz` | `discogs_release`: `releases`, `artists`, `labels`, `styles` |
 | `extract_wikidata` | `data/latest-all.json.bz2` | `wikidata_artist`: `artists`, `claims`; `wikidata_term`: `terms` |
+| `extract_listenbrainz` | `data/listenbrainz-statistics.tar.zst` | `lb_artist`: `listens`; `lb_recording`: `listens` (one row per user and item) |
 | `extract_local_library` | Postgres (`--dsn` or `CRATE_DATABASE_URL`) | `local_library`: `artists`, `audio`, `genres`, `tracks` |
 
 - Those that read a dump resume from the manifest: they decompress from the beginning and

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.etl import (extract_discogs_artists, extract_discogs_masters, extract_discogs_releases,
+from src.etl import (extract_listenbrainz, extract_discogs_artists, extract_discogs_masters, extract_discogs_releases,
                      extract_local_library, extract_mb_artists, extract_mb_labels,
                      extract_mb_events, extract_mb_release_groups, extract_mb_releases,
                      extract_mb_works, extract_wikidata)
@@ -19,6 +19,8 @@ RELEASE_SOURCES = (extract_mb_releases.SOURCE, extract_mb_labels.SOURCE,
 NO_LABEL_MBID = "157afde4-4bf5-4039-8ad2-5a15acc85176"
 SOURCES[extract_wikidata.ARTIST_SOURCE] = extract_wikidata.ARTIST_SCHEMAS
 SOURCES[extract_wikidata.TERM_SOURCE] = extract_wikidata.TERM_SCHEMAS
+SOURCES[extract_listenbrainz.ARTIST_SOURCE] = extract_listenbrainz.ARTIST_SCHEMAS
+SOURCES[extract_listenbrainz.RECORDING_SOURCE] = extract_listenbrainz.RECORDING_SCHEMAS
 
 
 def _wd_claim(qid, prop, target, ordinal=0, preferred=False):
@@ -110,6 +112,8 @@ def sample_tables() -> dict[str, dict[str, list[dict]]]:
             {"qid": "Q20", "label": "United Kingdom", "iso": "GB"}]},
         "mb_work": {"works": []},
         "mb_event": {"event_performers": []},
+        "lb_artist": {"listens": []},
+        "lb_recording": {"listens": []},
         "local_library": {
             "artists": [{"local_id": 1, "name": "Local A", "mbid": "A"},
                         {"local_id": 2, "name": "Local Only", "mbid": "LOCAL", "country": "ES",

@@ -64,7 +64,13 @@ EXTRACTORS = (
     _extractor("discogs_release", "extract_discogs_releases", "discogs_*_releases.xml.gz"),
     _extractor("wikidata", "extract_wikidata", "latest-all.json.bz2",
                "wikidata_artist", "wikidata_term"),
+    _extractor("listenbrainz", "extract_listenbrainz", sources.LISTENBRAINZ_TARGET,
+               "lb_artist", "lb_recording"),
 )
+# A file of each downloaded source. When a source has no verifiable dump the one already
+# here is kept; with none here the update stops at the download, before extracting anything.
+SOURCE_FILES = {"musicbrainz": "artist.tar.xz", "discogs": "discogs_*_artists.xml.gz",
+                "wikidata": "latest-all.json.bz2", "listenbrainz": sources.LISTENBRAINZ_TARGET}
 
 
 LIBRARY_MODES = ("auto", "off", "required")
@@ -232,6 +238,10 @@ def build_stages(settings: Settings, tools: Tools) -> list[pipeline.Stage]:
         def stage(context: pipeline.Context) -> None:
             release = context.values["releases"].get(source)
             if release is None:
+                if not any(settings.data.glob(SOURCE_FILES[source])):
+                    raise RuntimeError(
+                        f"{source}: there is no verifiable dump to download and none here; "
+                        "every source is required")
                 print(f"{source}: keeping the dump already here", flush=True)
                 return
             for item in release["files"]:
@@ -305,7 +315,7 @@ def build_stages(settings: Settings, tools: Tools) -> list[pipeline.Stage]:
         prune_snapshots(settings.snapshots)
 
     return [pipeline.Stage("discover", discover),
-            *(fetch(source) for source in ("musicbrainz", "discogs", "wikidata")),
+            *(fetch(source) for source in SOURCE_FILES),
             *(extract(extractor) for extractor in EXTRACTORS),
             pipeline.Stage("library", library), pipeline.Stage("canonical", canonical),
             pipeline.Stage("catalog", catalog), pipeline.Stage("publish", publish),
@@ -329,7 +339,8 @@ def discover_all(client: httpx.Client, today: date) -> dict[str, Release | None]
     fetch = sources.http_fetch(client)
     return {"musicbrainz": sources.musicbrainz(fetch),
             "discogs": sources.discogs(fetch, today),
-            "wikidata": sources.wikidata(fetch)}
+            "wikidata": sources.wikidata(fetch),
+            "listenbrainz": sources.listenbrainz(fetch)}
 
 
 def check_report(data: Path, releases: dict[str, Release | None],

@@ -21,8 +21,8 @@ import pyarrow.parquet as pq
 
 from src.common.names import normalize_name
 from src.etl import (extract_discogs_artists, extract_discogs_masters, extract_discogs_releases,
-                     extract_local_library, extract_mb_artists, extract_mb_events,
-                     extract_mb_labels, extract_mb_release_groups, extract_mb_releases,
+                     extract_listenbrainz, extract_local_library, extract_mb_artists,
+                     extract_mb_events, extract_mb_labels, extract_mb_release_groups, extract_mb_releases,
                      extract_mb_works, extract_wikidata)
 from src.etl.snapshot import SourceError, part_paths, read_manifest
 from src.merge import releases
@@ -35,6 +35,8 @@ SOURCES = {module.SOURCE: module.SCHEMAS for module in (
     extract_local_library, extract_mb_works, extract_mb_events)}
 SOURCES[extract_wikidata.ARTIST_SOURCE] = extract_wikidata.ARTIST_SCHEMAS
 SOURCES[extract_wikidata.TERM_SOURCE] = extract_wikidata.TERM_SCHEMAS
+SOURCES[extract_listenbrainz.ARTIST_SOURCE] = extract_listenbrainz.ARTIST_SCHEMAS
+SOURCES[extract_listenbrainz.RECORDING_SOURCE] = extract_listenbrainz.RECORDING_SCHEMAS
 # "Various Artists" and "[unknown]" are placeholders, not artists; MusicBrainz's
 # other bracketed "special purpose" entries are recognised from the dump.
 SPECIAL_MBIDS = ("89ad4ac3-39f7-470e-963a-56509c546377", "125ec42a-7229-4250-afc5-e057484327fe")

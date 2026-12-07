@@ -70,7 +70,7 @@ class World:
 
     def __init__(self, root):
         self.data, self.executed = root / "data", []
-        self.versions = dict.fromkeys(("musicbrainz", "discogs", "wikidata"), "a")
+        self.versions = dict.fromkeys(("musicbrainz", "discogs", "wikidata", "listenbrainz"), "a")
         self.fail_download = None
         self.library = True
         self.probes = 0
@@ -82,6 +82,7 @@ class World:
             "musicbrainz": [f"{n}.tar.xz" for n in ("artist", "release-group", "release", "label", "work", "event")],
             "discogs": [f"discogs_20261201_{k}.xml.gz" for k in ("artists", "masters", "releases")],
             "wikidata": ["latest-all.json.bz2"],
+            "listenbrainz": ["listenbrainz-statistics.tar.zst"],
         }
         return {source: Release(source, self.versions[source], tuple(
             DumpFile(name, f"https://x/{name}", "sha256", f"{self.versions[source]}-{name}", name)
@@ -318,8 +319,56 @@ def test_check_reports_what_would_be_downloaded_and_touches_nothing(world):
     assert "latest-all.json.bz2: up to date" in report
     assert "artist.tar.xz: 2.00 GB; a file is already there" in report
     assert "discogs: no verifiable dump" in report
-    assert "to download, at most: 12.0 GB; free: 50.0 GB" in report
+    assert "to download, at most: 14.0 GB; free: 50.0 GB" in report
     assert sorted(path.name for path in world.data.rglob("*")) == before
+
+
+def test_check_counts_the_archive_in_the_required_disk(world):
+    releases = {source: release for source, release in world.releases().items()
+                if source == "listenbrainz"}
+    archive = 25 * 10**9
+    report = run.check_report(world.data, releases, lambda url: archive, 114 * 10**9)
+    assert "listenbrainz: a" in report
+    assert "listenbrainz-statistics.tar.zst: 25.00 GB" in report
+    assert "to download, at most: 25.0 GB; free: 114.0 GB" in report
+
+
+def test_a_missing_archive_stops_the_update_before_extracting(world):
+    full = world.releases
+    world.releases = lambda: {**full(), "listenbrainz": None}
+    with pytest.raises(RuntimeError, match="listenbrainz"):
+        world.update("2027-01-05")
+    assert not any(step.startswith(("extract", "build")) for step in world.executed)
+    assert world.published == []
+
+
+def test_a_truncated_archive_stops_the_update_before_extracting(world):
+    world.fail_download = "listenbrainz-statistics.tar.zst"
+    with pytest.raises(download.DownloadError):
+        world.update("2027-01-05")
+    assert not any(step.startswith(("extract", "build")) for step in world.executed)
+    assert world.published == []
+
+
+def test_a_listenbrainz_archive_already_here_is_kept_when_none_is_found(world):
+    world.update("2027-01-05")
+    world.new_dumps("second", "musicbrainz", "discogs", "wikidata")
+    full = world.releases
+    world.releases = lambda: {**full(), "listenbrainz": None}
+    world.update("2027-02-02")
+    assert "extract_listenbrainz" not in world.executed
+    assert (world.snapshot("2027-02-02") / "lb_artist" / "part-0.parquet").exists()
+
+
+def test_discovery_asks_for_the_listenbrainz_archive_too(monkeypatch):
+    asked = []
+    for name in ("musicbrainz", "wikidata", "listenbrainz"):
+        monkeypatch.setattr(run.sources, name, lambda fetch, name=name: asked.append(name))
+    monkeypatch.setattr(run.sources, "discogs", lambda fetch, today: asked.append("discogs"))
+    monkeypatch.setattr(run.sources, "http_fetch", lambda client: None)
+    found = run.discover_all(None, date(2027, 1, 5))
+    assert sorted(asked) == ["discogs", "listenbrainz", "musicbrainz", "wikidata"]
+    assert set(found) == set(asked)
 
 
 def test_a_failing_module_run_reports_its_log(tmp_path):
