@@ -25,7 +25,7 @@ Success means:
   change.
 
 Out of scope: acoustic features and `sonic_peers` (they need audio, and AcousticBrainz is
-discontinued), a popularity score from plays (section 6 has the estimate that needs none), and any fuzzy merge of different
+discontinued), a per-play popularity from the full listens dump (section 6 uses the statistics dump instead), and any fuzzy merge of different
 recordings of the same song. Signals of breadth and attention are in section 6.
 
 ## 2. What the data already holds
@@ -187,11 +187,10 @@ facet and not part of any profile: it travels in `meta.signals` of the response,
 | album | `editions`, `countries`: official releases and their distinct countries | MusicBrainz releases | already in `editions`; exposed |
 | album | `discogs_versions`: Discogs releases of its master | Discogs releases | join on the existing `discogs_master_id`; no extraction change |
 | album, artist | `rating`: `{value, votes}` | MusicBrainz `rating` | two columns in the artist and release-group extractors |
-| artist, album, recording | `sitelinks`: Wikipedia language editions of its Wikidata entity, and the article titles | Wikidata | counts and titles in `extract_wikidata`; a re-extraction of about 1 h; albums and recordings need the P436 and P4404 entities, which the first pass skips today |
-| artist, album, recording | `pageviews`: user page views of its Wikipedia articles over a window | Wikimedia pageviews | phase R7; joins on the sitelink titles |
+| artist, album, recording | `sitelinks`: Wikipedia language editions of its Wikidata entity | Wikidata | a count in `extract_wikidata`; a re-extraction of about 1 h; albums and recordings need the P436 and P4404 entities, which the first pass skips today |
 | work (shown on its recordings) | `recordings_of_work`: how many recordings the work has, a count of covers and versions | MusicBrainz `work` | phase R6 |
 | artist | `events`: events where it is the main performer | MusicBrainz `event` | phase R6 |
-| recording, album, artist | `listens`, `listeners` | ListenBrainz | phase R8 |
+| recording, artist, album | `listens`, `listeners` | ListenBrainz statistics dump | phase R7, required |
 
 `appearances` measures how widely a recording was released, not how often it was played.
 Measured on the 2026-12-03 snapshot over the 36,793,645 official recordings: 34,303,048
@@ -216,8 +215,8 @@ which kinds `extract_mb_artists` keeps in `links`.
 Without plays, the closest honest number is a **prominence** estimate, published as
 `meta.signals.prominence`: an integer from 0 to 100 for every artist, album and recording
 with enough evidence, with `basis` (which signals entered) and `coverage` (how many of
-the kind's signals the entity has). It is not called popularity: the name `popularity` is
-reserved for a score built from listens (R8).
+the kind's signals the entity has). Listens are its strongest signal and the rest
+fills in where there are none.
 
 Method, the same for the three kinds:
 
@@ -229,18 +228,19 @@ Method, the same for the three kinds:
 
 | Kind | Signals that can enter |
 |---|---|
-| artist | `pageviews`, `sitelinks`, `rating`, `events`, discography size, streaming presence |
-| album | `pageviews`, `sitelinks`, `editions`, `countries`, `discogs_versions`, `rating`, its artist's prominence |
-| recording | `pageviews`, `sitelinks`, `appearances`, `recordings_of_work`, its album's and its artist's prominence |
+| artist | `listens`, `listeners`, `sitelinks`, `rating`, `events`, discography size, streaming presence |
+| album | `listens`, `listeners`, `sitelinks`, `editions`, `countries`, `discogs_versions`, `rating`, its artist's prominence |
+| recording | `listens`, `listeners`, `sitelinks`, `appearances`, `recordings_of_work`, its album's and its artist's prominence |
 
 A recording's own signals are flat for 93% of them (`appearances` = 1), so most of its score
 is inherited from its album and artist. It ranks the tracks of a well known artist above
-those of an obscure one; it does not tell the hit from the b-side of one album, unless the
-track has its own article or its work has many recordings. The response says which.
+those of an obscure one; with listens it does tell the hit from the b-side, but only where
+ListenBrainz users played it. The response says which signals each score used.
 
-Known biases, stated in the response's documentation: MusicBrainz, Discogs and Wikipedia
-cover Western and older music better; a recent viral track scores low until it has an
-article; the score is a rank, so 97 against 99 means nothing.
+Known biases, stated in the response's documentation: ListenBrainz's listeners are a
+specific community, so its counts say what that community plays; MusicBrainz, Discogs and
+Wikidata cover Western and older music better; a track nobody there played has no `listens`
+and falls back to the other signals; the score is a rank, so 97 against 99 means nothing.
 
 **Acceptance.** A reference set of about 50 pairs (a well known artist or album against an
 obscure one) curated by the owner, in `eval/`. The score must order at least 90% of the
@@ -248,17 +248,53 @@ pairs correctly (a proposed threshold, to be confirmed) before it is published. 
 column `prominence SMALLINT` is added to `recordings`; albums and artists keep it in
 `signals_json`.
 
-### ListenBrainz
+### ListenBrainz (required)
 
-The only source of real play counts that is keyed by MBID, so the join is exact and no name
-matching is involved. It is optional and comes last (R8), because it is a new download and
-three things are unverified: which file holds the per-recording, per-artist and
-per-release-group counts, its size, and how often it changes. The public dump documentation
-lists `listenbrainz-public-dump.tar.zst` as holding "statistics derived from listens...
-calculated from users, artists, recordings etc.", without a schema. The per-MBID API is not
-a bulk route: 36.8M recordings would be as many requests. The first task of R8 is to read
-the real dump and report its fields before any design is fixed. Like the library, it is
-a stage that may be absent: a catalog without it simply has no `listens`.
+The only source of real play counts keyed by MBID, so the join is exact and no name
+matching is involved. It is a required stage of `make catalog`, like the MusicBrainz dumps.
+
+Read on 2026-12-07 from `data.metabrainz.org/pub/musicbrainz/listenbrainz/fullexport/`
+(full exports dated 2026-11-01 and 2026-11-15, so about twice a month):
+
+| File (2026-11-15) | Size | Content | Used |
+|---|---|---|---|
+| `listenbrainz-statistics-dump-20261115-000003.tar.zst` | 25,142,301,974 bytes | per-user statistics, one JSON line per user: `artists_*`, `recordings_*`, `daily_activity_*`, `listening_activity_*`, each for all time and eight windows | **yes**, two files |
+| `listenbrainz-listens-dump-2789-20261115-000003-full.tar.zst` | 264,526,959,488 bytes | every listen, one file per month | no |
+| `listenbrainz-spark-dump-2789-...-full.tar` | about 245 GB | the listens as Parquet for Spark | no |
+
+The statistics dump is the route. Inside `lbdump/statistics/`, only `artists_all_time.jsonl`
+(4,210,268,943 bytes uncompressed) and `recordings_all_time.jsonl` (25,267,217,903 bytes)
+are read. Each line is `{"user_id": N, "data": [...]}`. An artist item has `listen_count`,
+`artist_name` and `artist_mbid`; a recording item has `listen_count`, `track_name`,
+`recording_mbid`, `artist_mbids`, `release_name`, `release_mbid`. The other windows and the
+activity files are not read. The file list was read from the archive on 2026-12-07; whether
+release-group files exist after `recordings_*` was still being listed when this was written.
+
+Extraction streams the two files from the archive (`tarfile` line by line, as for every
+dump) and sums across users into two tables, `lb_artists(artist_mbid, listens, listeners)`
+and `lb_recordings(recording_mbid, listens, listeners)`, where `listens` is the sum of
+`listen_count` and `listeners` is the number of users whose list holds the item. An album's
+`listens` is the sum over its recordings, through each item's `release_mbid` and the release
+to release-group map already extracted; a release-group file, if one exists, replaces that.
+
+What this does and does not measure, so the response does not overclaim:
+
+- A user's list is capped at an unknown top-N, so a long-tail recording's `listens` and
+  `listeners` are lower bounds, and a recording played once by many users may be missing.
+  It orders well; it is not a census.
+- A recording MBID that MusicBrainz merged since a user's list was written is a different
+  key from the surviving one; its counts are not carried over (the redirect table is not in
+  the JSON dumps).
+- Items whose recording is on no official release are ignored by the join.
+
+Not used, and why: the listens dump is 264 GB, and the sample read (2003) holds names and a
+`recording_msid` with no MBID, with mapping to MBIDs in a separate dump; the API takes at
+most one call per second, which for 36.8M recordings is not a bulk route.
+
+**Disk and time.** About 25 GB more to download per update; the archive is read in one pass
+and may be deleted after extraction like any replaced dump. At the time of writing `/home`
+has 114 GB free (87% used), so `make check` must count this download before it says go. Time
+is not measured; R7 measures it on the real archive.
 
 ### Storage
 
@@ -282,9 +318,7 @@ Checked on 2026-12-07 against the official listings.
 | MusicBrainz JSON `work.tar.xz` | listed in `json-dumps/20261205-001001/`, 680 MB | work-to-recording relations, so `recordings_of_work` (covers and versions); work language and type | trivial; same extractor pattern, same host as the dumps we fetch |
 | MusicBrainz JSON `event.tar.xz` | listed, 49 MB | concerts and festivals with performers, dates and places: `events` per artist | trivial |
 | MusicBrainz JSON `series.tar.xz`, `instrument.tar.xz`, `area.tar.xz` | listed, 31 MB, 459 KB and 34 MB | series membership (box sets, "best of" lists), instrument names, area hierarchy | not needed yet |
-| Wikimedia `pageviews-YYYYMM-user.bz2` | listed for 2026-11: 3.86 GB (`-automated` is 12.9 GB and is not wanted) | page views per article per month: the strongest public proxy for how well known an artist, album or song is | about 4 GB per month; a 12-month window is about 46 GB. The monthly line format is not documented in the readme and must be read first |
-| AcousticBrainz high-level and low-level dumps | the official page lists 29,460,584 submissions (2022-07-06) and the two JSON dump types; sizes are not on the page (a 2015 paper put the whole set at about 118 GB) | per recording MBID: BPM, key, danceability, mood and genre estimates, so `TrackAudioFeatures` without a library | large; R8, and it is not the same analysis as Crate's |
-| ListenBrainz public dump | `listenbrainz-public-dump.tar.zst`, described as statistics derived from listens "by users, artists, recordings etc."; the schema could not be read | real listen counts per MBID | unknown size; R8 |
+| AcousticBrainz high-level and low-level dumps | the official page lists 29,460,584 submissions (2022-07-06) and the two JSON dump types; sizes are not on the page (a 2015 paper put the whole set at about 118 GB) | per recording MBID: BPM, key, danceability, mood and genre estimates, so `TrackAudioFeatures` without a library | large; optional and not decided, and it is not the same analysis as Crate's |
 | MusicBrainz canonical data dump | not reachable when checked; a mapping of each release and recording to one canonical version | would replace the own edition order of section 3, decision 4 | read it before R2 |
 | Million Song Dataset metadata | the paper lists artist familiarity, artist hotness and song hotness; the current download location was not found | 2011 popularity numbers for about a million songs | low value, not planned |
 
@@ -319,8 +353,9 @@ needs the owner's approval, so facts such as language or credits start as signal
 | R4 | `README.md`, `deploy/README.md`, the catalog design sections 7 and 14, Crate's `docs/technical/crate-brain.md` | the library-optional section no longer lists tracks as library-only |
 | R5 | full rebuild end to end, with the owner's permission | size, time and coverage measured and reported as measured |
 | R6 | the other signals of section 6 and `external_ids`: ratings, Discogs versions, sitelinks and titles, the `work` and `event` dumps, links, and the extra fields of "More from the dumps already downloaded" | each appears in `meta.signals` with its source; the profiles and metrics are unchanged |
-| R7 | Wikipedia pageviews and `prominence` (6.1) | the reference set is ordered correctly at the accepted threshold; a catalog without pageviews still builds, with a lower `coverage` |
-| R8 | ListenBrainz and AcousticBrainz, optional | each one's real files and fields are documented first; a catalog without them still builds and serves |
+| R7 | ListenBrainz statistics dump: download stage, extraction of the two files, `lb_artists`, `lb_recordings`, `listens` and `listeners` signals | the real archive is read in one pass; counts for known artists and recordings are spot-checked; `make check` counts the 25 GB; a failed download stops the update like any other required dump |
+| R8 | `prominence` (6.1) with the reference set | the reference set is ordered correctly at the accepted threshold |
+| R9 | AcousticBrainz, optional and not decided | its real files and fields are documented first |
 
 R0 gates the rest: if 36.8M rows do not fit, the table design is reworked (blob keys, a
 narrower index) before R1, not the scope.
@@ -341,6 +376,10 @@ narrower index) before R1, not the scope.
 - Signals: `appearances` counts a recording once per release group however many editions
   carry it; a rating without votes is omitted; a catalog without the `signals` table answers
   as before; `meta.signals` is absent, not empty, when there is no evidence.
+- ListenBrainz: on a tiny archive of three users, `listens` is the sum and `listeners` the
+  number of users; an item with no MBID is skipped; a user listing a recording twice counts
+  once as a listener; a missing or truncated archive stops the update; a catalog built with
+  `--no-library` still gets `listens`.
 - Service: lookup by MBID, `found`, `ambiguous`, 404, batch, health counts; a catalog
   with no `recordings` table answers as before. The assembled profile validates against
   `TrackProfile`.
