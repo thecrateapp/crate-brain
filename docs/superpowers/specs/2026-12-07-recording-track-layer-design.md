@@ -149,6 +149,77 @@ row and a MusicBrainz row of the same recording differ only where the library ha
 
 Listing an artist's tracks is left out until something asks for it.
 
+### Response shapes
+
+Every response keeps today's envelope. Nothing inside `profile` changes; the new data is only
+in `meta`.
+
+```
+{ "status": "found" | "ambiguous" | "not_found",
+  "profile": { ...ArtistProfile | AlbumProfile | TrackProfile... },
+  "meta": { "id", "catalog_version", "facets": { field: {confidence, sources[]} },
+            "facet_values": [ ...optional... ],
+            "signals": { ...new, optional... },
+            "external_ids": { ...new, artists only, optional... } },
+  "alternatives": [ ...up to 10 candidates... ] }
+```
+
+An album response has no `status` and no `alternatives` and its `meta` adds `first_date` and
+`official`; an artist's `meta` adds `local_priority`. The three profiles are those of
+`src/dataset/schema.py`, as published today.
+
+**`meta.signals`.** An object keyed by signal name; an entity carries only the signals it has
+evidence for, and the key is absent otherwise (never `null`, never 0 for "unknown").
+
+| Key | Shape | On |
+|---|---|---|
+| `listens`, `listeners` | `{"value": int, "source": "listenbrainz"}` | artist, album, recording |
+| `appearances` | `{"value": int, "source": "musicbrainz_release"}` | recording |
+| `editions`, `countries` | `{"value": int, "source": "musicbrainz_release"}` | album |
+| `discogs_versions` | `{"value": int, "source": "discogs"}` | album |
+| `rating` | `{"value": float 0-5, "votes": int, "source": "musicbrainz"}` | artist, album |
+| `sitelinks` | `{"value": int, "source": "wikidata"}` | artist, album, recording |
+| `events` | `{"value": int, "source": "musicbrainz_event"}` | artist |
+| `recordings_of_work` | `{"value": int, "source": "musicbrainz_work"}` | recording |
+| `prominence` | `{"score": int 0-100, "basis": [signal names], "coverage": "k/n"}` | artist, album, recording |
+
+`coverage` is how many of the kind's signals the entity has, out of how many exist for the
+kind. `prominence` is absent when fewer than two independent signals exist.
+
+**`meta.external_ids`** (artists): `{kind: value}` for the kinds found, from `streaming`,
+`allmusic`, `lastfm`, `songkick`, `imdb`, `official_homepage`, `isni`, `ipi`. A kind with
+several values holds a list.
+
+**A MusicBrainz-only recording** (no library row) is a valid `TrackProfile`:
+
+```json
+"profile": {
+  "entity_id": "<recording mbid>", "track": "<title>",
+  "recording_mbid": "<recording mbid>", "release_mbid": "<release mbid>",
+  "release_group_mbid": "<group mbid>", "album": "<group title>",
+  "artist": "<credited artist string>", "artist_mbid": "<first credited artist>",
+  "track_number": 7, "disc_number": 1, "duration_seconds": 259.787,
+  "genres": [], "raw_genres": [],
+  "audio": {"bpm": null, "key": null, "scale": null, "energy": null, "danceability": null,
+            "valence": null, "acousticness": null, "instrumentalness": null,
+            "loudness": null, "dynamic_range": null, "moods": []},
+  "confidence": "high"
+},
+"meta": {"id": "<recording mbid>", "catalog_version": "...",
+         "facets": {"release_group_mbid": {"confidence": "high", "sources": ["musicbrainz_release"]}, "...": "..."},
+         "signals": {"appearances": {"value": 3, "source": "musicbrainz_release"}}}
+```
+
+A library track keeps its `audio` and its `local_library` sources exactly as today.
+
+**Artists built without a library** have `mood`, `rhythm`, `sonic_traits` and `sonic_peers`
+empty or `null`: today those come from the library's audio (`local_audio`), and the rule is
+no evidence, no value.
+
+**`GET /v1/tracks?artist=&q=`** answers with the same envelope: `found` with the profile;
+`ambiguous` with `alternatives` of `{id, title, album, first_date}`; `not_found` otherwise.
+**`POST /v1/tracks/batch`** takes up to 200 items and returns one envelope per item in order.
+
 ### Metrics
 
 No metric name changes. The route label takes two new values, the templates of the two new
@@ -267,8 +338,9 @@ The statistics dump is the route. Inside `lbdump/statistics/`, only `artists_all
 are read. Each line is `{"user_id": N, "data": [...]}`. An artist item has `listen_count`,
 `artist_name` and `artist_mbid`; a recording item has `listen_count`, `track_name`,
 `recording_mbid`, `artist_mbids`, `release_name`, `release_mbid`. The other windows and the
-activity files are not read. The file list was read from the archive on 2026-12-07; whether
-release-group files exist after `recordings_*` was still being listed when this was written.
+activity files are not read. The file list was read from the archive on 2026-12-07; per-user
+`releases_*` files exist too (listed, not read); whether release-group files do was still being
+listed when this was written.
 
 Extraction streams the two files from the archive (`tarfile` line by line, as for every
 dump) and sums across users into two tables, `lb_artists(artist_mbid, listens, listeners)`
