@@ -1,144 +1,153 @@
 # AGENTS.md
 
-Instrucciones para los agentes que trabajen en `crate-brain`.
+Instructions for the agents working on `crate-brain`.
 
-## Qué estamos construyendo
+## What we are building
 
-Un catálogo musical precalculado y una API que devuelven facetas de artistas, álbumes y
-tracks de la biblioteca en milisegundos, sin GPU y con la mayor cobertura posible. Lee
-antes de cambiar nada:
+A precomputed music catalog and an API that return facets of artists, albums and library
+tracks in milliseconds, without a GPU and with the greatest possible coverage. Read
+before changing anything:
 
-1. [`README.md`](README.md): estado real, comandos y limitaciones.
-2. [`docs/superpowers/specs/2026-12-03-music-catalog-service-design.md`](docs/superpowers/specs/2026-12-03-music-catalog-service-design.md): diseño.
+1. [`README.md`](README.md): actual status, commands and limitations.
+2. [`docs/superpowers/specs/2026-12-03-music-catalog-service-design.md`](docs/superpowers/specs/2026-12-03-music-catalog-service-design.md): design.
 
-El SFT/QLoRA de un SLM está aparcado. No generes más datasets de entrenamiento ni
-lances entrenamientos salvo que se pida.
+The goal is a very large, curated brain of the music industry: every artist, release and
+label the open sources let us consolidate, with facets and evidence for each. A Crate
+library is never a requirement and never a limit. It only marks priority and adds local
+tracks. A new user must be able to build the whole catalog from the public dumps alone
+(`make catalog`), with no Crate and no Postgres running. Do not add a step, a table or a
+feature that cannot work without a library; if some part still needs one, say so in the
+README.
 
-## Reglas críticas
+The SFT/QLoRA of an SLM is shelved. Do not generate more training datasets or
+launch trainings unless asked.
 
-### Procesos y datos
+## Critical rules
 
-- Antes de ejecutar un ETL, mira qué está corriendo:
+### Processes and data
+
+- Before running an ETL, look at what is running:
   `ps -eo pid,etime,args | grep -E 'src[./](etl|merge|catalog)' | grep -v grep`.
-- No detengas, reinicies ni relances una importación sin permiso expreso. Cada permiso
-  vale para esa acción.
-- Excepción aprobada con el plan de la fase 2b (2026-12-04): las ejecuciones mensuales
-  del temporizador de actualización (`deploy/`), con sus borrados de volcados sustituidos,
-  snapshots automáticos y catálogos antiguos. Activarlo lo hace el usuario. Reanudar o
-  relanzar una ejecución fallida, o actualizar a mano, sigue necesitando permiso.
-- Antes de decir que algo se puede reanudar, comprueba el checkpoint guardado (tabla o
-  manifiesto) y que el proceso en memoria lo esté escribiendo. Un proceso lanzado antes
-  de un cambio de código sigue ejecutando el código antiguo. Ya se perdió trabajo por
-  no comprobarlo.
-- No abras para escritura un DuckDB que otro proceso tenga en uso. Si está bloqueado,
-  dilo; no inventes recuentos.
-- Con importaciones activas, ejecuta análisis y pruebas con `nice -n 19 ionice -c3` y
-  escribe en un directorio temporal.
-- No borres ni sobrescribas nada de `data/` sin permiso. Comprueba el espacio libre
-  antes de generar salidas grandes.
-- La base de trabajo es el Postgres local (`127.0.0.1:55439`). No te conectes a
-  servidores de producción sin una petición expresa en la conversación actual.
+- Do not stop, restart or relaunch an import without express permission. Each permission
+  is valid for that action.
+- Exception approved with the phase 2b plan (2026-12-04): the monthly runs
+  of the update timer (`deploy/`), with their deletions of replaced dumps,
+  automatic snapshots and old catalogs. Enabling it is done by the user. Resuming or
+  relaunching a failed run, or updating by hand, still needs permission.
+- Before saying that something can be resumed, check the saved checkpoint (table or
+  manifest) and that the in-memory process is writing it. A process launched before
+  a code change keeps running the old code. Work has already been lost by
+  not checking.
+- Do not open for writing a DuckDB that another process has in use. If it is locked,
+  say so; do not invent counts.
+- With active imports, run analyses and tests with `nice -n 19 ionice -c3` and
+  write to a temporary directory.
+- Do not delete or overwrite anything in `data/` without permission. Check the free space
+  before generating large outputs.
+- The working database is the local Postgres (`127.0.0.1:55439`). Do not connect to
+  production servers without an express request in the current conversation.
 
-### Contrato con Crate
+### Contract with Crate
 
-- Las métricas de `src/service/metrics.py` (`METRIC_NAMES`, tipos y valores de etiqueta)
-  son un contrato que lee Crate. Cambiarlas exige cambiar Crate a la vez (su panel y sus
-  reglas) y actualizar la tabla de «Métricas» del `README.md`.
-- Una etiqueta nunca lleva un valor abierto (rutas pedidas, identificadores, consultas):
-  solo conjuntos cerrados.
-- Fusionar en `main` publica `ghcr.io/<owner>/crate-brain:<sha>` (`build-image.yml`).
-  Fusionar, hacer push o lanzar un workflow requiere permiso expreso, y cada permiso
-  vale para esa acción. Crate fija la imagen por el digest que imprime el trabajo.
+- The metrics in `src/service/metrics.py` (`METRIC_NAMES`, types and label values)
+  are a contract that Crate reads. Changing them requires changing Crate at the same time (its dashboard and its
+  rules) and updating the "Metrics" table in `README.md`.
+- A label never carries an open value (requested paths, identifiers, queries):
+  only closed sets.
+- Merging into `main` publishes `ghcr.io/<owner>/crate-brain:<sha>` (`build-image.yml`).
+  Merging, pushing or launching a workflow requires express permission, and each permission
+  is valid for that action. Crate pins the image by the digest that the job prints.
 
-### Memoria
+### Memory
 
-- Prohibido cargar volcados completos (`json.load`, `ElementTree.parse`).
-- Usa `tarfile` línea a línea (`src/etl/streaming_tar.py`), `iterparse` liberando el
-  elemento y sus hermanos anteriores, `ijson`, DuckDB o SQLite.
-- Para cargas masivas escribe lotes Arrow o Parquet. No uses `executemany` en DuckDB.
+- Loading complete dumps is forbidden (`json.load`, `ElementTree.parse`).
+- Use `tarfile` line by line (`src/etl/streaming_tar.py`), `iterparse` freeing the
+  element and its previous siblings, `ijson`, DuckDB or SQLite.
+- For bulk loads write Arrow or Parquet batches. Do not use `executemany` in DuckDB.
 
-### Identidad
+### Identity
 
-- `artist_mbid` es la clave canónica. Los nombres normalizados son el último recurso,
-  solo con candidato único, y la unión se marca con confianza baja.
-- Discogs se cruza desde las relaciones de MusicBrainz hacia `discogs.com/artist/<id>`.
-- Wikidata se cruza por P434.
-- La biblioteca local marca prioridad; nunca limita qué artistas se importan.
-- Un artista local sin MBID se une por nombre solo con candidato único (`name_match`);
-  si no, conserva `local:<entity_uid>`.
-- Deduplica tracks por recording MBID, después por huella Chromaprint y por último por
-  ID local.
+- `artist_mbid` is the canonical key. Normalized names are the last resort,
+  only with a single candidate, and the join is marked with low confidence.
+- Discogs is joined from the MusicBrainz relations towards `discogs.com/artist/<id>`.
+- Wikidata is joined by P434.
+- The local library sets priority; it never limits which artists are imported.
+- A local artist without an MBID is joined by name only with a single candidate (`name_match`);
+  otherwise it keeps `local:<entity_uid>`.
+- Deduplicate tracks by recording MBID, then by Chromaprint fingerprint and finally by
+  local ID.
 
-### Veracidad
+### Veracity
 
-- No inventes facetas. Sin evidencia: `null` o `[]`.
-- Cada faceta no vacía conserva fuente y confianza.
-- `sonic_peers` sale solo de vectores Bliss. Otras similitudes van en otro campo.
-- En solistas, `life-span` de MusicBrainz es nacimiento y muerte, no carrera.
-- Los perfiles cumplen exactamente `ArtistProfile`, `AlbumProfile` y `TrackProfile`
-  (`src/dataset/schema.py`). Cambiar esos contratos requiere aprobación.
-- De `src/merge/scenes.toml` solo se publican las escenas con `reviewed = true`; no
-  marques ninguna sin revisión del usuario. Las descartadas se quedan con
-  `reviewed = false`. Aparte, los nueve nombres fijos de `SCENES`
-  (`src/merge/taxonomy.py`) se publican desde tags y P135 sin pasar revisión:
+- Do not invent facets. Without evidence: `null` or `[]`.
+- Each non-empty facet keeps source and confidence.
+- `sonic_peers` comes only from Bliss vectors. Other similarities go in another field.
+- For solo artists, MusicBrainz's `life-span` is birth and death, not career.
+- Profiles comply exactly with `ArtistProfile`, `AlbumProfile` and `TrackProfile`
+  (`src/dataset/schema.py`). Changing those contracts requires approval.
+- From `src/merge/scenes.toml` only the scenes with `reviewed = true` are published; do not
+  mark any without review by the user. The discarded ones stay with
+  `reviewed = false`. Separately, the nine fixed names in `SCENES`
+  (`src/merge/taxonomy.py`) are published from tags and P135 without going through review:
   `madchester`, `detroit techno`, `seattle grunge`, `east bay punk`,
-  `bristol trip hop`, `motown`, `riot grrrl`, `new york punk` y `c86`. Seis de ellos
-  son además entradas sin revisar de `scenes.toml` (todos salvo `madchester`, `motown`
-  y `riot grrrl`); su regla de lugar, época y sonido no se aplica hasta revisarlas.
+  `bristol trip hop`, `motown`, `riot grrrl`, `new york punk` and `c86`. Six of them
+  are also unreviewed entries in `scenes.toml` (all except `madchester`, `motown`
+  and `riot grrrl`); their place, era and sound rule is not applied until they are reviewed.
 
-### Servicios externos, secretos y publicación
+### External services, secrets and publishing
 
-- No envíes peticiones a Gemini ni a otra API de pago sin aprobación expresa.
-  `run_gemini_pilot.py` solo envía con `--execute`; sin él es una simulación.
-- Las claves van en variables de entorno, nunca en ficheros ni en el chat.
-- `data/` y `.venv/` no se versionan. `crate-prod.dump` contiene datos de producción.
-- No escribas en el repositorio direcciones de servidores, accesos ni datos personales.
-- No publiques datos derivados antes de revisar las licencias de cada fuente.
+- Do not send requests to Gemini or any other paid API without express approval.
+  `run_gemini_pilot.py` only sends with `--execute`; without it, it is a simulation.
+- Keys go in environment variables, never in files or in the chat.
+- `data/` and `.venv/` are not versioned. `crate-prod.dump` contains production data.
+- Do not write server addresses, credentials or personal data in the repository.
+- Do not publish derived data before reviewing the licenses of each source.
 
-## Forma de trabajar
+## Way of working
 
-- Cambios de arquitectura: diseño y plan aprobados antes de implementar.
-- Código nuevo con pruebas en `tests/`. Prueba los parsers con muestras pequeñas, nunca
-  con el volcado completo.
-- Rust está pospuesto, no descartado: ver riesgos del diseño antes de proponerlo.
-- Presenta las estimaciones como tales, separadas de lo medido.
-- Al informar de un ETL indica: proceso, tiempo, último checkpoint confirmado y qué no
-  se ha podido comprobar.
-- Si cambias el estado, los comandos o las limitaciones, actualiza `README.md`.
-- Documentación en español; código, identificadores, docstrings y mensajes en inglés.
+- Architecture changes: design and plan approved before implementing.
+- New code with tests in `tests/`. Test the parsers with small samples, never
+  with the complete dump.
+- Rust is postponed, not ruled out: see the design's risks before proposing it.
+- Present estimates as such, separate from what was measured.
+- When reporting on an ETL state: process, time, last confirmed checkpoint and what
+  could not be checked.
+- If you change the status, the commands or the limitations, update `README.md`.
+- Documentation, code, identifiers, docstrings and messages in English. (Dated plans and
+  specs under `docs/superpowers/` written before 2026-12-07 stay in Spanish as records.)
 
-## Convenciones de código
+## Code conventions
 
-- Python con anotaciones de tipo y `from __future__ import annotations`.
-- Un extractor por fuente en `src/etl/`, con `argparse` y reanudación desde el
-  manifiesto de `src/etl/snapshot.py`.
-- Los JSON de MusicBrainz se decodifican con estructuras tipadas de `msgspec`.
-- Ejecuta desde la raíz como módulo: `.venv/bin/python -m src.…`.
-- Escritura atómica: fichero temporal y renombrado.
-- Modelos Pydantic estrictos (`extra="forbid"`) para todo lo que se publique.
-- Dependencias en `requirements.txt` con límites de versión.
+- Python with type annotations and `from __future__ import annotations`.
+- One extractor per source in `src/etl/`, with `argparse` and resumption from the
+  manifest of `src/etl/snapshot.py`.
+- MusicBrainz JSON is decoded with typed `msgspec` structures.
+- Run from the root as a module: `.venv/bin/python -m src.…`.
+- Atomic writing: temporary file and rename.
+- Strict Pydantic models (`extra="forbid"`) for everything that is published.
+- Dependencies in `requirements.txt` with version bounds.
 
-## Estructura
+## Layout
 
-| Ruta | Contenido |
+| Path | Contents |
 |---|---|
-| `src/etl/` | extractores, snapshots y agregación acústica |
-| `src/merge/` | taxonomía, escenas, evidencia, reglas de faceta y tablas canónicas |
-| `src/catalog/`, `src/service/` | catálogo SQLite y API local |
-| `src/eval/`, `eval/` | evaluación, informe de escenas y conjunto de referencia |
-| `src/common/` | utilidades compartidas |
-| `src/update/`, `src/publish/`, `deploy/` | actualización con volcados nuevos, envío y activación en el servidor |
-| `src/dataset/` | contrato Pydantic; generadores ChatML aparcados |
-| `src/distillation/` | piloto con Gemini |
-| `data/`, `data/processed/` | volcados y derivados |
+| `src/etl/` | extractors, snapshots and acoustic aggregation |
+| `src/merge/` | taxonomy, scenes, evidence, facet rules and canonical tables |
+| `src/catalog/`, `src/service/` | SQLite catalog and local API |
+| `src/eval/`, `eval/` | evaluation, scene report and reference set |
+| `src/common/` | shared utilities |
+| `src/update/`, `src/publish/`, `deploy/` | updating with new dumps, sending and activation on the server |
+| `src/dataset/` | Pydantic contract; shelved ChatML generators |
+| `src/distillation/` | Gemini pilot |
+| `data/`, `data/processed/` | dumps and derivatives |
 
-## Verificación
+## Verification
 
 ```sh
-.venv/bin/pytest -q                                              # sin volcados ni Postgres
-.venv/bin/python src/distillation/run_gemini_pilot.py --limit 3   # simulación, sin red
+.venv/bin/pytest -q                                              # without dumps or Postgres
+.venv/bin/python src/distillation/run_gemini_pilot.py --limit 3   # simulation, no network
 docker compose ps
 ```
 
-Un cambio en extractores, reglas o catálogo se da por bueno cuando las pruebas pasan.
-Para comprobarlo con datos reales, usa un directorio de snapshot nuevo.
+A change in extractors, rules or catalog is considered good when the tests pass.
+To check it with real data, use a new snapshot directory.

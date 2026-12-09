@@ -11,7 +11,8 @@ import pytest
 from src.catalog import build as catalog_build
 from src.catalog import coverage
 from src.catalog.build import CatalogError, build
-from tests.catalog.test_build import canonical, catalogs, make_canonical, out
+from tests.catalog.test_build import (canonical, catalogs, make_canonical, out,
+                                      recording_canonical)
 from tests.merge.test_tracks import track_tables
 
 
@@ -87,7 +88,8 @@ def test_unreadable_baseline_publishes_nothing(canonical, out, tmp_path):
 
 def run_cli(monkeypatch, canonical, out, *extra):
     monkeypatch.setattr(sys, "argv", ["build", "--canonical", str(canonical), "--out-dir",
-                                      str(out), "--min-artists", "1", "--min-albums", "0", *extra])
+                                      str(out), "--min-artists", "1", "--min-albums", "0",
+                                      "--min-recordings", "0", *extra])
     monkeypatch.setattr(catalog_build, "DEFAULT_CONTROLS", ())
     catalog_build.main()
 
@@ -107,3 +109,29 @@ def test_command_line_can_skip_the_comparison(monkeypatch, canonical, served, ou
 def test_first_publication_has_nothing_to_compare_with(monkeypatch, canonical, out):
     run_cli(monkeypatch, canonical, out)
     assert len(catalogs(out)) == 1
+
+
+def test_published_catalog_records_its_recording_coverage(tmp_path):
+    published = build(recording_canonical(tmp_path / "2026-12-07"), tmp_path / "catalog", 1, [])
+    db = sqlite3.connect(published)
+    stored = json.loads(db.execute("SELECT value FROM meta WHERE key='coverage'").fetchone()[0])
+    assert stored == coverage.measure(db)
+    assert {key: stored[key] for key in
+            ("recordings", "recordings_with_album", "recordings_with_duration")} == {
+        "recordings": 2, "recordings_with_album": 2, "recordings_with_duration": 1}
+    db.close()
+
+
+def test_coverage_regression_on_recordings_refuses_publication(tmp_path, out):
+    canonical = recording_canonical(tmp_path / "2026-12-07")
+    build(canonical, out, 1, [])
+    served = out / "catalog.sqlite"
+    db = sqlite3.connect(served)
+    db.execute("UPDATE meta SET value=? WHERE key='coverage'",
+               [json.dumps({"recordings": 30_000_000})])
+    db.commit()
+    db.close()
+    before = catalogs(out)
+    with pytest.raises(CatalogError, match="recordings"):
+        build(canonical, out, 1, [], baseline=served, keep_previous=0)
+    assert catalogs(out) == before

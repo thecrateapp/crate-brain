@@ -10,7 +10,7 @@ from src.update import sources
 
 MB = "https://data.metabrainz.org/pub/musicbrainz/data/json-dumps/"
 WD = "https://dumps.wikimedia.org/wikidatawiki/entities/"
-MB_NAMES = ("artist", "release-group", "release", "label")
+MB_NAMES = ("artist", "release-group", "release", "label", "work", "event")
 
 
 def pages(content: dict[str, str]):
@@ -31,7 +31,7 @@ def discogs_sums(day: str) -> str:
 
 
 def musicbrainz_pages(names=MB_NAMES):
-    sums = "".join(f"{'a' * 64} *{name}.tar.xz\n" for name in (*names, "work"))
+    sums = "".join(f"{'a' * 64} *{name}.tar.xz\n" for name in names)
     return {f"{MB}LATEST": "20261202-001001\n", f"{MB}20261202-001001/SHA256SUMS": sums}
 
 
@@ -42,6 +42,65 @@ def test_musicbrainz_checksum_lines_with_asterisk():
     first = release.files[0]
     assert (first.algorithm, first.digest) == ("sha256", "a" * 64)
     assert first.url == f"{MB}20261202-001001/artist.tar.xz"
+
+
+LB = "https://data.metabrainz.org/pub/musicbrainz/listenbrainz/fullexport/"
+OLD, NEW = "listenbrainz-dump-2759-20261101-000003-full", "listenbrainz-dump-2789-20261115-000003-full"
+
+
+def listenbrainz_pages(*directories, digest=None, missing=()):
+    """An index of ``directories`` and, for each, a statistics archive with its checksum."""
+    content = {LB: "".join(f'<a href="{directory}/">{directory}/</a>\n'
+                           for directory in directories)}
+    for directory in directories:
+        stamp = directory.split("-", 3)[3].removesuffix("-full")
+        name = f"listenbrainz-statistics-dump-{stamp}.tar.zst"
+        if directory not in missing:
+            content[f"{LB}{directory}/{name}.sha256"] = digest or f"{'c' * 64}\n"
+    return content
+
+
+def test_the_newest_full_export_is_chosen():
+    release = sources.listenbrainz(pages(listenbrainz_pages(OLD, NEW)))
+    assert (release.source, release.version) == ("listenbrainz", "20261115-000003")
+    (archive,) = release.files
+    name = "listenbrainz-statistics-dump-20261115-000003.tar.zst"
+    assert (archive.name, archive.url) == (name, f"{LB}{NEW}/{name}")
+    assert (archive.algorithm, archive.digest) == ("sha256", "c" * 64)
+    assert archive.target == "listenbrainz-statistics.tar.zst"
+
+
+def test_an_export_still_being_written_gives_way_to_the_previous_one():
+    release = sources.listenbrainz(pages(listenbrainz_pages(OLD, NEW, missing={NEW})))
+    assert release.version == "20261101-000003"
+
+
+def test_a_bare_digest_file_verifies_the_archive():
+    named = f"{'d' * 64}  listenbrainz-statistics-dump-20261115-000003.tar.zst\n"
+    for text in (f"{'d' * 64}\n", f"{'d' * 64}", named):
+        release = sources.listenbrainz(pages(listenbrainz_pages(NEW, digest=text)))
+        assert release.files[0].digest == "d" * 64
+
+
+def test_a_digest_file_that_is_not_a_digest_cannot_be_used():
+    assert sources.listenbrainz(pages(listenbrainz_pages(NEW, digest="<html>oops</html>"))) is None
+
+
+def test_no_listenbrainz_dump_is_none():
+    assert sources.listenbrainz(pages({})) is None
+    assert sources.listenbrainz(pages({LB: "<html>nothing here</html>"})) is None
+    assert sources.listenbrainz(pages(listenbrainz_pages(NEW, missing={NEW}))) is None
+
+
+def test_the_musicbrainz_release_lists_work_and_event():
+    release = sources.musicbrainz(pages(musicbrainz_pages()))
+    assert {"work.tar.xz", "event.tar.xz"} <= {f.target for f in release.files}
+
+
+@pytest.mark.parametrize("missing", ("work", "event"))
+def test_musicbrainz_without_work_or_event_cannot_be_used(missing):
+    names = tuple(name for name in MB_NAMES if name != missing)
+    assert sources.musicbrainz(pages(musicbrainz_pages(names))) is None
 
 
 def test_musicbrainz_missing_an_archive_cannot_be_used():

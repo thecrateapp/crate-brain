@@ -55,10 +55,11 @@ def test_closed_label_sets_exist_at_zero_before_the_first_lookup(tmp_path):
         for outcome in ("found", "not_found"):
             assert value(metrics, "crate_brain_lookups_total",
                          kind=kind, outcome=outcome) == 0.0
-    for kind, field in (("artist", "name"), ("album", "title"), ("album", "artist")):
+    for kind, field in (("artist", "name"), ("album", "title"), ("album", "artist"),
+                        ("track", "title"), ("track", "artist")):
         assert value(metrics, "crate_brain_batch_mismatches_total",
                      kind=kind, field=field) == 0.0
-    for kind in ("artist", "album"):
+    for kind in ("artist", "album", "track"):
         assert value(metrics, "crate_brain_batch_items_count", kind=kind) == 0.0
 
 

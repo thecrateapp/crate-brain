@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
@@ -23,13 +24,25 @@ from src.etl.snapshot import SnapshotWriter, SourceError, part_paths
 ARTIST_SOURCE = "wikidata_artist"
 TERM_SOURCE = "wikidata_term"
 MUSICBRAINZ_ARTIST_ID = "P434"
+# MusicBrainz identifier properties, and what each names. Only artists contribute claims;
+# the other two are kept for their sitelink count.
+MUSICBRAINZ_IDS = {MUSICBRAINZ_ARTIST_ID: "artist", "P436": "album", "P4404": "recording"}
+ID_MARKER = re.compile(rb'"(?:' + b"|".join(p.encode() for p in MUSICBRAINZ_IDS) + rb')"')
+# Site keys ending in ``wiki`` that are not a Wikipedia language edition.
+NOT_WIKIPEDIAS = frozenset({
+    "commonswiki", "wikidatawiki", "specieswiki", "metawiki", "mediawikiwiki", "incubatorwiki",
+    "outreachwiki", "foundationwiki", "sourceswiki", "wikimaniawiki", "strategywiki",
+    "usabilitywiki", "nostalgiawiki", "donatewiki", "labswiki", "testwiki", "test2wiki"})
 # genre, movement, record label, country of origin, place of formation, language
 PROPERTIES = ("P135", "P136", "P264", "P495", "P740", "P1412")
 ISO_ALPHA2 = "P297"
 LANGUAGES = ("en", "mul", "es")
 CHECKPOINT_LINES = 100_000
 ARTIST_SCHEMAS = {
-    "artists": pa.schema([("qid", pa.string()), ("mbid", pa.string())]),
+    # ``kind`` is artist, album (a release group) or recording; ``sitelinks`` counts the
+    # Wikipedia language editions and is null for none. Older snapshots have neither.
+    "artists": pa.schema([("qid", pa.string()), ("mbid", pa.string()), ("kind", pa.string()),
+                          ("sitelinks", pa.int64())]),
     "claims": pa.schema([("qid", pa.string()), ("property", pa.string()), ("target", pa.string()),
                          ("preferred", pa.bool_()), ("ordinal", pa.int32())]),
 }
@@ -55,6 +68,7 @@ class Entity(msgspec.Struct):
     # Raw must not be optional: msgspec would then accept only null.
     claims: msgspec.Raw = msgspec.Raw()
     labels: msgspec.Raw = msgspec.Raw()
+    sitelinks: msgspec.Raw = msgspec.Raw()
 
 
 class Label(msgspec.Struct):
@@ -65,6 +79,14 @@ ENTITY = msgspec.json.Decoder(Entity)
 CLAIMS = msgspec.json.Decoder(dict[str, msgspec.Raw])
 STATEMENTS = msgspec.json.Decoder(list[Statement])
 LABELS = msgspec.json.Decoder(dict[str, Label])
+SITELINKS = msgspec.json.Decoder(dict[str, msgspec.Raw])
+
+
+def _sitelink_count(raw: msgspec.Raw) -> int | None:
+    """Wikipedia language editions of the entity; ``None`` when it has none."""
+    sites = _mapping(raw, SITELINKS)
+    count = sum(1 for site in sites if site.endswith("wiki") and site not in NOT_WIKIPEDIAS)
+    return count or None
 
 
 def _mapping(raw: msgspec.Raw, decoder) -> dict:
@@ -88,13 +110,20 @@ def _values(claims: dict, prop: str) -> list[tuple[Any, bool]]:
 def _artist_rows(line: bytes) -> dict[str, list[dict]]:
     entity = ENTITY.decode(line)
     claims = _mapping(entity.claims, CLAIMS)
-    mbids = dict.fromkeys(value.strip().lower()
-                          for value, _ in _values(claims, MUSICBRAINZ_ARTIST_ID)
-                          if isinstance(value, str))
-    if not entity.id or not mbids:
+    if not entity.id:
         return {}
+    sitelinks = _sitelink_count(entity.sitelinks)
+    found: dict[str, dict[str, None]] = {}
+    for prop, kind in MUSICBRAINZ_IDS.items():
+        found[kind] = dict.fromkeys(value.strip().lower() for value, _ in _values(claims, prop)
+                                    if isinstance(value, str))
+    if not any(found.values()):
+        return {}
+    mbids = found["artist"]
+    members = [{"qid": entity.id, "mbid": mbid, "kind": kind, "sitelinks": sitelinks}
+               for kind, values in found.items() for mbid in values]
     rows = []
-    for prop in PROPERTIES:
+    for prop in PROPERTIES if mbids else ():
         targets: dict[str, bool] = {}
         for value, preferred in _values(claims, prop):
             if isinstance(value, dict) and value.get("id"):
@@ -102,7 +131,7 @@ def _artist_rows(line: bytes) -> dict[str, list[dict]]:
         rows.extend({"qid": entity.id, "property": prop, "target": target,
                      "preferred": preferred, "ordinal": ordinal}
                     for ordinal, (target, preferred) in enumerate(targets.items()))
-    return {"artists": [{"qid": entity.id, "mbid": mbid} for mbid in mbids], "claims": rows}
+    return {"artists": members, "claims": rows}
 
 
 def _term_rows(line: bytes) -> dict[str, list[dict]]:
@@ -162,8 +191,7 @@ def run(dump: Path, root: Path, batch_records: int = 2_000_000, threads: int = 0
     # Most lines are never decoded, so they cannot count towards the error ratio.
     artists = SnapshotWriter(root, ARTIST_SOURCE, dump, ARTIST_SCHEMAS, batch_records=batch_records,
                              errors_over_decoded=True)
-    marker = f'"{MUSICBRAINZ_ARTIST_ID}"'.encode()
-    _scan(artists, dump, threads, lambda line: marker in line, _artist_rows)
+    _scan(artists, dump, threads, lambda line: ID_MARKER.search(line) is not None, _artist_rows)
 
     targets = {target.encode() for path in part_paths(root, ARTIST_SOURCE, "claims")
                for target in pq.read_table(path, columns=["target"]).column("target").to_pylist()}

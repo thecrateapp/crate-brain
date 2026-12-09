@@ -70,3 +70,17 @@ def test_types_dates_and_tags(extract):
     assert (row["primary_type"], row["secondary_types"], row["first_release_date"]) == (
         "Album", ["Live"], "1971-04-23")
     assert table("tags") == [{"rg_mbid": "rg1", "tag": "rock", "votes": 3, "is_genre": True}]
+
+
+def test_rating_is_kept_with_its_votes(extract):
+    table = extract([{"id": "rg1", "rating": {"value": 4.2, "votes-count": 7}}])
+    row = table("release_groups")[0]
+    assert (row["rating_value"], row["rating_votes"]) == (4.2, 7)
+
+
+def test_a_rating_with_zero_votes_gives_no_signal(extract):
+    table = extract([{"id": "rg1", "rating": {"value": None, "votes-count": 0}},
+                     {"id": "rg2", "rating": {"value": 5.0, "votes-count": 0}}, {"id": "rg3"}])
+    rows = {r["rg_mbid"]: (r["rating_value"], r["rating_votes"])
+            for r in table("release_groups")}
+    assert rows == {"rg1": (None, None), "rg2": (None, None), "rg3": (None, None)}

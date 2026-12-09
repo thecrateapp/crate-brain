@@ -8,7 +8,7 @@ from pathlib import Path
 import msgspec
 import pyarrow as pa
 
-from src.etl.extract_mb_artists import Relation, Tag, merged_tags
+from src.etl.extract_mb_artists import Rating, Relation, Tag, merged_tags, rating_columns
 from src.etl.snapshot import SnapshotWriter, run_extraction
 from src.etl.streaming_tar import iter_jsonl_member
 
@@ -18,7 +18,9 @@ DISCOGS_MASTER = re.compile(r"discogs\.com/master/(\d+)")
 SCHEMAS = {
     "release_groups": pa.schema([
         ("rg_mbid", pa.string()), ("title", pa.string()), ("primary_type", pa.string()),
-        ("secondary_types", pa.list_(pa.string())), ("first_release_date", pa.string())]),
+        ("secondary_types", pa.list_(pa.string())), ("first_release_date", pa.string()),
+        # Set only with at least one vote; snapshots from before them have neither column.
+        ("rating_value", pa.float64()), ("rating_votes", pa.int64())]),
     "credits": pa.schema([("rg_mbid", pa.string()), ("artist_mbid", pa.string())]),
     "tags": pa.schema([("rg_mbid", pa.string()), ("tag", pa.string()), ("votes", pa.int64()),
                        ("is_genre", pa.bool_())]),
@@ -44,6 +46,7 @@ class ReleaseGroup(msgspec.Struct):
     tags: list[Tag] | None = None
     genres: list[Tag] | None = None
     relations: list[Relation] | None = None
+    rating: Rating | None = None
 
 
 DECODER = msgspec.json.Decoder(ReleaseGroup)
@@ -62,7 +65,8 @@ def convert(group: ReleaseGroup) -> dict[str, list[dict]] | None:
             "rg_mbid": group.id, "title": group.title or None,
             "primary_type": group.primary_type or None,
             "secondary_types": group.secondary_types or [],
-            "first_release_date": group.first_release_date or None}],
+            "first_release_date": group.first_release_date or None,
+            **rating_columns(group.rating)}],
         "credits": [{"rg_mbid": group.id, "artist_mbid": mbid} for mbid in artists],
         "tags": [{"rg_mbid": group.id, "tag": tag, "votes": votes, "is_genre": is_genre}
                  for tag, votes, is_genre in merged_tags(group.tags, group.genres)],

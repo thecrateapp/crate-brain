@@ -57,12 +57,24 @@ EXTRACTORS = (
     _extractor("mb_artist", "extract_mb_artists", "artist.tar.xz"),
     _extractor("mb_release_group", "extract_mb_release_groups", "release-group.tar.xz"),
     _extractor("mb_release", "extract_mb_releases", "release.tar.xz"),
+    _extractor("mb_work", "extract_mb_works", "work.tar.xz"),
+    _extractor("mb_event", "extract_mb_events", "event.tar.xz"),
     _extractor("discogs_artist", "extract_discogs_artists", "discogs_*_artists.xml.gz"),
     _extractor("discogs_master", "extract_discogs_masters", "discogs_*_masters.xml.gz"),
     _extractor("discogs_release", "extract_discogs_releases", "discogs_*_releases.xml.gz"),
     _extractor("wikidata", "extract_wikidata", "latest-all.json.bz2",
                "wikidata_artist", "wikidata_term"),
+    _extractor("listenbrainz", "extract_listenbrainz", sources.LISTENBRAINZ_TARGET,
+               "lb_artist", "lb_recording"),
 )
+# A file of each downloaded source. When a source has no verifiable dump the one already
+# here is kept; with none here the update stops at the download, before extracting anything.
+SOURCE_FILES = {"musicbrainz": "artist.tar.xz", "discogs": "discogs_*_artists.xml.gz",
+                "wikidata": "latest-all.json.bz2", "listenbrainz": sources.LISTENBRAINZ_TARGET}
+
+
+LIBRARY_MODES = ("auto", "off", "required")
+LIBRARY_VARIABLE = "CRATE_BRAIN_LIBRARY"
 
 
 @dataclass(frozen=True)
@@ -70,6 +82,13 @@ class Settings:
     data: Path
     today: date
     publish: bool = True
+    # The Crate library only adds a priority mark and local tracks; the catalogue is
+    # built from the public dumps alone.
+    #   auto      use it when its database answers, else reuse the previous snapshot's
+    #             copy, else go without
+    #   off       never read it, and carry none over
+    #   required  as ``auto``, but stop when there is no library at all
+    library: str = "auto"
 
     @property
     def state_path(self) -> Path:
@@ -219,6 +238,10 @@ def build_stages(settings: Settings, tools: Tools) -> list[pipeline.Stage]:
         def stage(context: pipeline.Context) -> None:
             release = context.values["releases"].get(source)
             if release is None:
+                if not any(settings.data.glob(SOURCE_FILES[source])):
+                    raise RuntimeError(
+                        f"{source}: there is no verifiable dump to download and none here; "
+                        "every source is required")
                 print(f"{source}: keeping the dump already here", flush=True)
                 return
             for item in release["files"]:
@@ -249,15 +272,22 @@ def build_stages(settings: Settings, tools: Tools) -> list[pipeline.Stage]:
         return pipeline.Stage(name, stage)
 
     def library(context: pipeline.Context) -> None:
+        if settings.library == "off":
+            print("library: off; building from the public dumps alone", flush=True)
+            return
         if tools.library_available():
             launch(context, "library", extract_local_library.__name__,
                    ["--snapshot-dir", str(snapshot)])
             return
         previous = _previous_snapshot(settings)
-        if not _completed(previous, extract_local_library.SOURCE):
+        if _completed(previous, extract_local_library.SOURCE):
+            _link(previous, snapshot, extract_local_library.SOURCE)
+            return
+        if settings.library == "required":
             raise RuntimeError("the library database is unreachable and there is no previous "
                                "library snapshot to reuse")
-        _link(previous, snapshot, extract_local_library.SOURCE)
+        print("library: no database and no earlier copy; building from the public dumps "
+              "alone (--library required makes this an error)", flush=True)
 
     def canonical(context: pipeline.Context) -> None:
         launch(context, "canonical", "src.merge.build_canonical",
@@ -285,7 +315,7 @@ def build_stages(settings: Settings, tools: Tools) -> list[pipeline.Stage]:
         prune_snapshots(settings.snapshots)
 
     return [pipeline.Stage("discover", discover),
-            *(fetch(source) for source in ("musicbrainz", "discogs", "wikidata")),
+            *(fetch(source) for source in SOURCE_FILES),
             *(extract(extractor) for extractor in EXTRACTORS),
             pipeline.Stage("library", library), pipeline.Stage("canonical", canonical),
             pipeline.Stage("catalog", catalog), pipeline.Stage("publish", publish),
@@ -309,7 +339,8 @@ def discover_all(client: httpx.Client, today: date) -> dict[str, Release | None]
     fetch = sources.http_fetch(client)
     return {"musicbrainz": sources.musicbrainz(fetch),
             "discogs": sources.discogs(fetch, today),
-            "wikidata": sources.wikidata(fetch)}
+            "wikidata": sources.wikidata(fetch),
+            "listenbrainz": sources.listenbrainz(fetch)}
 
 
 def check_report(data: Path, releases: dict[str, Release | None],
@@ -374,6 +405,14 @@ def parser() -> argparse.ArgumentParser:
                            help="continue the failed run of that day")
     arguments.add_argument("--no-publish", action="store_true",
                            help="do not send the catalogue to the server")
+    arguments.add_argument(
+        "--library", choices=LIBRARY_MODES, dest="library",
+        default=os.environ.get(LIBRARY_VARIABLE, "auto"),
+        help="how to use the Crate library, which only marks priority and adds local "
+             f"tracks: auto (default; ${LIBRARY_VARIABLE} sets another default), off, or "
+             "required (stop when there is none)")
+    arguments.add_argument("--no-library", action="store_const", const="off", dest="library",
+                           help="same as --library off: build from the public dumps alone")
     return arguments
 
 
@@ -386,7 +425,8 @@ def main() -> None:
             print(check_report(args.data, releases, _size_of(client),
                                download.free_bytes(args.data)))
             return
-        settings = Settings(args.data, args.resume or date.today(), publish=not args.no_publish)
+        settings = Settings(args.data, args.resume or date.today(), publish=not args.no_publish,
+                            library=args.library)
         if args.resume and not settings.state_path.exists():
             command.error(f"there is no run of {args.resume} to resume")
         if not args.resume and settings.state_path.exists():

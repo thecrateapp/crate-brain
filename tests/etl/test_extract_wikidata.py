@@ -20,11 +20,13 @@ def statement(value, rank="normal"):
     return {"mainsnak": {"datavalue": {"value": value}}, "rank": rank}
 
 
-def entity(qid, claims=None, labels=None):
+def entity(qid, claims=None, labels=None, sitelinks=None):
     return {"type": "item", "id": qid,
             "labels": {lang: {"language": lang, "value": value}
                        for lang, value in (labels or {}).items()},
-            "claims": claims or []}  # the dumps write an empty map as []
+            "claims": claims or [],  # the dumps write an empty map as []
+            "sitelinks": {site: {"site": site, "title": "T"} for site in sitelinks or ()}
+            or []}
 
 
 def write_dump(path, entities, extra_lines=()):
@@ -58,7 +60,8 @@ def root(tmp_path):
 
 
 def test_only_entities_with_a_musicbrainz_id_are_artists(root):
-    assert table(root, "wikidata_artist", "artists") == [{"qid": "Q1", "mbid": MBID}]
+    assert table(root, "wikidata_artist", "artists") == [
+        {"qid": "Q1", "mbid": MBID, "kind": "artist", "sitelinks": None}]
 
 
 def test_claims_keep_rank_and_order_and_drop_deprecated(root):
@@ -71,6 +74,53 @@ def test_terms_cover_referenced_items_only(root):
     terms = {t["qid"]: (t["label"], t["iso"]) for t in table(root, "wikidata_term", "terms")}
     assert terms == {"Q10": ("rock music", None), "Q11": ("Blues", None),
                      "Q20": ("United Kingdom", "GB")}
+
+
+RG = "6b3e4f1a-0000-4000-8000-000000000001"
+RECORDING = "6b3e4f1a-0000-4000-8000-000000000002"
+WIKIPEDIAS = ("enwiki", "eswiki", "be_x_oldwiki")
+# The same site key for a project that is not a Wikipedia, and the shared ones.
+NOT_WIKIPEDIAS = ("commonswiki", "wikidatawiki", "specieswiki", "enwikiquote", "enwikisource",
+                  "enwiktionary")
+
+
+def sitelink_tables(tmp_path, entities):
+    run(write_dump(tmp_path / "d.json.bz2", entities), tmp_path / "snap", threads=2)
+    return {(row["kind"], row["mbid"]): row["sitelinks"]
+            for row in table(tmp_path / "snap", "wikidata_artist", "artists")}
+
+
+def test_sitelinks_are_counted_per_entity(tmp_path):
+    found = sitelink_tables(tmp_path, [entity(
+        "Q1", {"P434": [statement(MBID)]}, sitelinks=(*WIKIPEDIAS, *NOT_WIKIPEDIAS))])
+    # Only the Wikipedia language editions count, not Commons, Wikidata or the sister projects.
+    assert found == {("artist", MBID): 3}
+
+
+def test_an_entity_without_sitelinks_has_none(tmp_path):
+    found = sitelink_tables(tmp_path, [
+        entity("Q1", {"P434": [statement(MBID)]}),
+        entity("Q2", {"P436": [statement(RG)]}, sitelinks=NOT_WIKIPEDIAS)])
+    assert found == {("artist", MBID): None, ("album", RG): None}
+
+
+def test_a_release_group_entity_is_kept_through_p436(tmp_path):
+    found = sitelink_tables(tmp_path, [
+        entity("Q2", {"P436": [statement(RG.upper())]}, sitelinks=("enwiki", "dewiki"))])
+    assert found == {("album", RG): 2}
+
+
+def test_a_recording_entity_is_kept_through_p4404(tmp_path):
+    found = sitelink_tables(tmp_path, [
+        entity("Q3", {"P4404": [statement(RECORDING)]}, sitelinks=("enwiki",))])
+    assert found == {("recording", RECORDING): 1}
+
+
+def test_only_artists_contribute_claims(tmp_path):
+    run(write_dump(tmp_path / "d.json.bz2", [
+        entity("Q2", {"P436": [statement(RG)], "P136": [statement("Q10")]}),
+        entity("Q10", labels={"en": "rock music"})]), tmp_path / "snap", threads=2)
+    assert table(tmp_path / "snap", "wikidata_artist", "claims") == []
 
 
 BAD_ARTIST = '{"type":"item","id":"Q2","claims":{"P434": nope'

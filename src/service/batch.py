@@ -10,11 +10,12 @@ from __future__ import annotations
 import sqlite3
 from typing import Iterable
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.common.names import normalize_name
 from src.service.db import _has_table, _key, _marks, _rows
-from src.service.resolve import ALBUM_COLUMNS, COLUMNS, _albums, _artists, _version
+from src.service.resolve import (ALBUM_COLUMNS, COLUMNS, _albums, _artists, _version,
+                                 find_track, get_track, not_found)
 
 MAX_ITEMS = 200
 MAX_ID = 200
@@ -37,6 +38,24 @@ class AlbumItem(_Strict):
     artist: str = Field(max_length=MAX_TEXT)
     # The release the caller holds, to say which edition their copy is.
     release_mbid: str | None = Field(default=None, max_length=MAX_ID)
+
+
+class TrackItem(_Strict):
+    """A track by recording (or entity) ``id``, or by its artist's MBID and exact ``title``."""
+
+    id: str | None = Field(default=None, max_length=MAX_ID)
+    artist: str | None = Field(default=None, max_length=MAX_ID)
+    title: str | None = Field(default=None, max_length=MAX_TEXT)
+
+    @model_validator(mode="after")
+    def _identified(self) -> TrackItem:
+        if not self.id and not (self.artist and self.title):
+            raise ValueError("an item needs an id, or both an artist and a title")
+        return self
+
+
+class TrackBatch(_Strict):
+    items: list[TrackItem] = Field(min_length=1, max_length=MAX_ITEMS)
 
 
 class ArtistBatch(_Strict):
@@ -103,3 +122,26 @@ def albums(db: sqlite3.Connection, items: list[AlbumItem]) -> dict:
         results.append(_result(item.id, entries.get(index), title_match=title_match,
                                artist_match=artist_match))
     return {"catalog_version": version, "results": results}
+
+
+def tracks(db: sqlite3.Connection, items: list[TrackItem]) -> dict:
+    """Each item by id when it has one, else by artist and exact title.
+
+    An item found by id also says whether the title and artist the client holds agree
+    with the catalog's; one found by name agrees by construction, so says nothing.
+    """
+    results = []
+    for item in items:
+        by_id = bool(item.id)
+        entry = (get_track(db, item.id) if by_id else find_track(db, item.artist, item.title)
+                 ) or not_found()
+        title_match = artist_match = None
+        if by_id and entry["status"] == "found":
+            profile = entry["profile"]
+            if item.title is not None:
+                title_match = normalize_name(item.title) == normalize_name(profile["track"])
+            if item.artist is not None:
+                artist_match = _key(item.artist) == profile["artist_mbid"]
+        results.append({"id": item.id or None, **entry, "title_match": title_match,
+                        "artist_match": artist_match})
+    return {"catalog_version": _version(db), "results": results}

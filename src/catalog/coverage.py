@@ -12,6 +12,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Callable, Sequence
 
+from src.common.mbid import mbid_text
 from src.merge.facets import EARLIEST_RECORDING, _year
 
 META_KEY = "coverage"
@@ -66,6 +67,28 @@ TABLES: dict[str, tuple[tuple[str, ...], Callable[[dict, dict], set[str]]]] = {
 }
 
 
+def recording_counts(db: sqlite3.Connection) -> dict[str, int]:
+    """How many recordings a catalogue holds, with an album and with a duration.
+
+    Empty without a ``recordings`` table or without rows in it, so a catalogue that has
+    none carries no recording coverage for the next build to be compared against.
+    """
+    present = {name for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "recordings" not in present:
+        return {}
+    total, with_duration = db.execute("SELECT count(*), count(length_ms) FROM recordings").fetchone()
+    if not total:
+        return {}
+    with_album = 0
+    if "albums" in present:
+        # The recordings store their group as 16 bytes; albums keep it as text.
+        db.create_function("mbid_text", 1, mbid_text, deterministic=True)
+        with_album = db.execute("""SELECT count(*) FROM recordings r
+                                   JOIN albums a ON a.rg_mbid = mbid_text(r.rg_mbid)""").fetchone()[0]
+    return {"recordings": total, "recordings_with_album": with_album,
+            "recordings_with_duration": with_duration}
+
+
 def measure(db: sqlite3.Connection) -> dict[str, int]:
     """Count the tables of a catalogue, one row at a time."""
     present = {name for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -77,7 +100,7 @@ def measure(db: sqlite3.Connection) -> dict[str, int]:
             row = dict(zip(columns, values))
             counts.update(f"{table}.{facet}"
                           for facet in published(row, json.loads(row["profile_json"])))
-    return dict(counts)
+    return {**counts, **recording_counts(db)}
 
 
 def of(catalog: Path) -> dict[str, int]:

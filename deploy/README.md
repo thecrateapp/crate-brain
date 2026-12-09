@@ -1,62 +1,65 @@
-# Despliegue del catálogo y actualización programada
+# Catalog deployment and scheduled update
 
-Nada de esto se instala solo. Aquí no se escriben direcciones, claves ni nombres de
-servidores: van en la configuración de cada máquina.
+None of this installs itself. No addresses, keys or server names are written here: they
+go in each machine's configuration.
 
-## En el servidor
+## On the server
 
-1. **Directorio del catálogo**, con unos **25 GB libres** (estimación: la versión en
-   servicio, la anterior y la que llega, de 8,45 GB cada una). Debe poder escribirlo la
-   cuenta que recibe los ficheros y leerlo cualquiera. Crea dentro `incoming/` y
-   `status/`.
-2. **Clave limitada.** Una clave SSH propia para esta tarea, restringida a ese directorio
-   con `rrsync` en `authorized_keys`, con la forma
-   `command="rrsync <directorio>",restrict <clave pública>`. Necesita leer y escribir: la
-   estación lee `status/status.json`. Solo transfiere ficheros; no ejecuta órdenes.
-3. **Imagen:** la construye el CI (`.github/workflows/build-image.yml`) cuando se
-   fusiona en `main`, con una etiqueta que es el SHA completo y sin `latest`. Se usa por
-   su digest, que el trabajo imprime en su resumen:
-   `CRATE_BRAIN_IMAGE=<repositorio>:<sha>@sha256:<digest>`. Para una prueba local:
-   `docker build -t crate-brain:local .` y `CRATE_BRAIN_IMAGE=crate-brain:local`. La
-   imagen no lleva `data/`: el catálogo llega siempre por volumen.
-4. **Servicios:** `compose.example.yml` define la API (`crate-brain`, catálogo en solo
-   lectura, sin puertos publicados) y el activador (`crate-brain-activator`). Necesitan
-   `CRATE_BRAIN_IMAGE`, `CRATE_BRAIN_CATALOG_DIR`, y `CRATE_BRAIN_UID` y `CRATE_BRAIN_GID`
-   de la cuenta que recibe. Intégralos en la pila que los consume, en su red privada:
-   **la API no tiene autenticación**.
-5. **Métricas:** la imagen abre un segundo listener en el puerto 9200 (`/metrics`), sin
-   autenticación y sin publicar. Hay que alcanzarlo solo desde la red interna de
-   métricas. Lee `status/status.json` del activador para exponer su último resultado.
-6. **Registro de fallos:** `/state/misses.jsonl` pasa una vez a `misses.jsonl.1` al
-   superar 64 MiB (`--miss-log-max-bytes`). Su tamaño es la métrica
+1. **Catalog directory**, with about **25 GB free** (estimate: the version in service,
+   the previous one and the incoming one, at 8.45 GB each). The account that receives the
+   files must be able to write it, and anyone must be able to read it. Create `incoming/`
+   and `status/` inside it.
+2. **Restricted key.** A dedicated SSH key for this task, restricted to that directory
+   with `rrsync` in `authorized_keys`, in the form
+   `command="rrsync <directory>",restrict <public key>`. It needs read and write: the
+   workstation reads `status/status.json`. It only transfers files; it does not run
+   commands.
+3. **Image:** built by the CI (`.github/workflows/build-image.yml`) when it is merged
+   into `main`, with a tag that is the full SHA and no `latest`. It is used by its
+   digest, which the job prints in its summary:
+   `CRATE_BRAIN_IMAGE=<repository>:<sha>@sha256:<digest>`. For a local test:
+   `docker build -t crate-brain:local .` and `CRATE_BRAIN_IMAGE=crate-brain:local`. The
+   image does not carry `data/`: the catalog always arrives by volume.
+4. **Services:** `compose.example.yml` defines the API (`crate-brain`, catalog read-only,
+   no published ports) and the activator (`crate-brain-activator`). They need
+   `CRATE_BRAIN_IMAGE`, `CRATE_BRAIN_CATALOG_DIR`, and `CRATE_BRAIN_UID` and `CRATE_BRAIN_GID`
+   of the receiving account. Integrate them into the stack that consumes them, on its
+   private network: **the API has no authentication**.
+5. **Metrics:** the image opens a second listener on port 9200 (`/metrics`), with no
+   authentication and unpublished. It must be reachable only from the internal metrics
+   network. It reads the activator's `status/status.json` to expose its last result.
+6. **Miss log:** `/state/misses.jsonl` is rotated once to `misses.jsonl.1` when it
+   exceeds 64 MiB (`--miss-log-max-bytes`). Its size is the metric
    `crate_brain_miss_log_bytes`.
-7. **Con Crate:** dentro de Crate no se usa este fichero. Crate define su propio servicio
-   (en su pila de desarrollo, tras el perfil `brain`) y se apunta a él con
-   `CRATE_BRAIN_URL`.
+7. **With Crate:** inside Crate this file is not used. Crate's production and home compose
+   files define both services behind the `brain` profile, pinned by digest, and point
+   Crate at them with `CRATE_BRAIN_URL`; its deploy creates the directories above. Turn
+   it on with `COMPOSE_PROFILES=brain` and `CRATE_BRAIN_URL=http://crate-brain:8077` in
+   Crate's `.env`.
 
-Hasta que llegue el primer catálogo la API responde 503.
+Until the first catalog arrives the API responds 503.
 
-## En la estación de trabajo
+## On the workstation
 
-1. En `~/.config/crate-brain/update.env`, fuera del repositorio:
-   `CRATE_BRAIN_PUSH_TARGET=<usuario>@<servidor>:`. La clave y el alias, en la
-   configuración de SSH. Sin esta variable la actualización publica solo en local.
-2. Comprueba primero qué haría: `.venv/bin/python -m src.update.run --check`.
-3. Copia `systemd/crate-brain-update.service` y `.timer` a `~/.config/systemd/user/`,
-   ajusta las rutas y activa el temporizador:
+1. In `~/.config/crate-brain/update.env`, outside the repository:
+   `CRATE_BRAIN_PUSH_TARGET=<user>@<server>:`. The key and the alias go in the SSH
+   configuration. Without this variable the update publishes only locally.
+2. First check what it would do: `.venv/bin/python -m src.update.run --check`.
+3. Copy `systemd/crate-brain-update.service` and `.timer` to `~/.config/systemd/user/`,
+   adjust the paths and enable the timer:
    `systemctl --user enable --now crate-brain-update.timer`.
-   Para que corra sin sesión abierta hace falta `loginctl enable-linger`.
+   To make it run without an open session you need `loginctl enable-linger`.
 
-**Activar el temporizador autoriza sus ejecuciones mensuales y sus borrados:** cada
-volcado sustituido, los snapshots automáticos anteriores a los dos últimos, los catálogos
-locales anteriores a los dos previos y, en el servidor, todo salvo la versión nueva y la
-anterior. `systemd-inhibit` evita la suspensión por inactividad, pero cerrar la tapa de un
-portátil puede suspenderlo igualmente.
+**Enabling the timer authorizes its monthly runs and their deletions:** every replaced
+dump, the automatic snapshots older than the last two, the local catalogs older than the
+previous two and, on the server, everything except the new version and the previous one.
+`systemd-inhibit` prevents suspension for inactivity, but closing a laptop lid may suspend
+it anyway.
 
-## Si algo falla
+## If something fails
 
-La ejecución se detiene y no se reintenta; el catálogo en servicio no cambia. Mira
-`data/processed/update/<fecha>/` y continúa con
-`.venv/bin/python -m src.update.run --resume <fecha>`. Si el servidor rechaza o deshace un
-catálogo, `status/status.json` dice por qué. Para volver a mano a la versión anterior en
-el servidor, apunta `catalog.sqlite` a ella.
+The run stops and is not retried; the catalog in service does not change. Look at
+`data/processed/update/<date>/` and continue with
+`.venv/bin/python -m src.update.run --resume <date>`. If the server rejects or rolls back a
+catalog, `status/status.json` says why. To go back by hand to the previous version on
+the server, point `catalog.sqlite` at it.

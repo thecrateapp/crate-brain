@@ -1,0 +1,27 @@
+# Reference pairs for the estimated prominence (src/merge/prominence.py), supplied by the
+# owner. Each pair names a well known entity (`higher`) and an obscure one (`lower`) of the
+# same kind, by MusicBrainz ID: an artist MBID, a release group MBID for an album, or a
+# recording MBID. A pair counts as ordered only when both have an estimate and `higher`
+# scores strictly above `lower`.
+#
+#   python -m src.eval.prominence_report --catalog <catalog.sqlite>
+#
+# prints the share of ordered pairs and exits non-zero below --threshold (0.90 by default,
+# a proposed threshold). Publishing the estimate stays blocked until this file holds about
+# 50 pairs and the report passes. With no pairs the report fails.
+#
+# `--fit --canonical <canonical dir>` grid-searches the weights on these pairs and writes
+# src/merge/prominence_weights.toml (or --weights-out).
+#
+# Example pairs (replace the placeholders and uncomment):
+#
+# [[pair]]
+# kind = "artist"
+# higher = "<MBID of a well known artist>"
+# lower = "<MBID of an obscure artist>"
+# note = "optional: why this pair"
+#
+# [[pair]]
+# kind = "album"
+# higher = "<release group MBID of a well known album>"
+# lower = "<release group MBID of an obscure album>"

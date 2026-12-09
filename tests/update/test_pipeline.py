@@ -70,17 +70,19 @@ class World:
 
     def __init__(self, root):
         self.data, self.executed = root / "data", []
-        self.versions = dict.fromkeys(("musicbrainz", "discogs", "wikidata"), "a")
+        self.versions = dict.fromkeys(("musicbrainz", "discogs", "wikidata", "listenbrainz"), "a")
         self.fail_download = None
         self.library = True
+        self.probes = 0
         self.published: list[str] = []
         self.content = "first"
 
     def releases(self):
         files = {
-            "musicbrainz": [f"{n}.tar.xz" for n in ("artist", "release-group", "release", "label")],
+            "musicbrainz": [f"{n}.tar.xz" for n in ("artist", "release-group", "release", "label", "work", "event")],
             "discogs": [f"discogs_20261201_{k}.xml.gz" for k in ("artists", "masters", "releases")],
             "wikidata": ["latest-all.json.bz2"],
+            "listenbrainz": ["listenbrainz-statistics.tar.zst"],
         }
         return {source: Release(source, self.versions[source], tuple(
             DumpFile(name, f"https://x/{name}", "sha256", f"{self.versions[source]}-{name}", name)
@@ -112,11 +114,16 @@ class World:
             catalog.mkdir(parents=True, exist_ok=True)
             (catalog / "catalog.sqlite").write_text(self.content)
 
-    def update(self, day, *, publish=True, publisher=None):
-        settings = run.Settings(self.data, date.fromisoformat(day), publish=publish)
+    def probe(self):
+        self.probes += 1
+        return self.library
+
+    def update(self, day, *, publish=True, publisher=None, library="auto"):
+        settings = run.Settings(self.data, date.fromisoformat(day), publish=publish,
+                                library=library)
         tools = run.Tools(
             discover=self.releases, download=self.fetch, run_module=self.module,
-            library_available=lambda: self.library,
+            library_available=self.probe,
             publish=publisher or (lambda catalog: self.published.append(catalog.read_text())))
         self.executed = []
         return pipeline.execute(run.build_stages(settings, tools), settings.state_path)
@@ -204,11 +211,50 @@ def test_an_unreachable_library_reuses_the_previous_one(world):
         "local_library first")
 
 
-def test_an_unreachable_library_without_a_previous_one_stops(world):
+def test_a_required_library_that_is_unreachable_without_a_previous_one_stops(world):
     world.library = False
     with pytest.raises(RuntimeError, match="library"):
-        world.update("2027-01-05")
+        world.update("2027-01-05", library="required")
     assert world.published == [] and "build" not in world.executed
+
+
+def test_a_catalog_builds_without_any_library_by_default(world):
+    # A new user has no Crate and no Postgres: the dumps alone make the catalog.
+    world.library = False
+    world.update("2027-01-05")
+
+    assert "extract_local_library" not in world.executed
+    assert world.executed[-2:] == ["build_canonical", "build"]
+    assert world.published == ["first"]
+    assert not (world.snapshot("2027-01-05") / "local_library").exists()
+
+
+def test_library_off_neither_reads_nor_probes_it_even_when_it_is_reachable(world):
+    world.update("2027-01-05", library="off")
+
+    assert "extract_local_library" not in world.executed
+    assert world.probes == 0
+    assert not (world.snapshot("2027-01-05") / "local_library").exists()
+    assert world.published == ["first"]
+
+
+def test_library_off_does_not_carry_over_a_previous_library(world):
+    world.update("2027-01-05")
+    world.new_dumps("second")
+    world.update("2027-02-02", library="off")
+
+    assert not (world.snapshot("2027-02-02") / "local_library").exists()
+
+
+def test_the_library_mode_comes_from_the_command_line_or_the_environment(monkeypatch):
+    monkeypatch.delenv("CRATE_BRAIN_LIBRARY", raising=False)
+    assert run.parser().parse_args([]).library == "auto"
+    assert run.parser().parse_args(["--no-library"]).library == "off"
+    assert run.parser().parse_args(["--library", "required"]).library == "required"
+    monkeypatch.setenv("CRATE_BRAIN_LIBRARY", "required")
+    assert run.parser().parse_args([]).library == "required"
+    # The flag beats the environment.
+    assert run.parser().parse_args(["--no-library"]).library == "off"
 
 
 def test_a_failed_publication_is_not_recorded_and_resumes_without_rebuilding(world):
@@ -273,8 +319,56 @@ def test_check_reports_what_would_be_downloaded_and_touches_nothing(world):
     assert "latest-all.json.bz2: up to date" in report
     assert "artist.tar.xz: 2.00 GB; a file is already there" in report
     assert "discogs: no verifiable dump" in report
-    assert "to download, at most: 8.0 GB; free: 50.0 GB" in report
+    assert "to download, at most: 14.0 GB; free: 50.0 GB" in report
     assert sorted(path.name for path in world.data.rglob("*")) == before
+
+
+def test_check_counts_the_archive_in_the_required_disk(world):
+    releases = {source: release for source, release in world.releases().items()
+                if source == "listenbrainz"}
+    archive = 25 * 10**9
+    report = run.check_report(world.data, releases, lambda url: archive, 114 * 10**9)
+    assert "listenbrainz: a" in report
+    assert "listenbrainz-statistics.tar.zst: 25.00 GB" in report
+    assert "to download, at most: 25.0 GB; free: 114.0 GB" in report
+
+
+def test_a_missing_archive_stops_the_update_before_extracting(world):
+    full = world.releases
+    world.releases = lambda: {**full(), "listenbrainz": None}
+    with pytest.raises(RuntimeError, match="listenbrainz"):
+        world.update("2027-01-05")
+    assert not any(step.startswith(("extract", "build")) for step in world.executed)
+    assert world.published == []
+
+
+def test_a_truncated_archive_stops_the_update_before_extracting(world):
+    world.fail_download = "listenbrainz-statistics.tar.zst"
+    with pytest.raises(download.DownloadError):
+        world.update("2027-01-05")
+    assert not any(step.startswith(("extract", "build")) for step in world.executed)
+    assert world.published == []
+
+
+def test_a_listenbrainz_archive_already_here_is_kept_when_none_is_found(world):
+    world.update("2027-01-05")
+    world.new_dumps("second", "musicbrainz", "discogs", "wikidata")
+    full = world.releases
+    world.releases = lambda: {**full(), "listenbrainz": None}
+    world.update("2027-02-02")
+    assert "extract_listenbrainz" not in world.executed
+    assert (world.snapshot("2027-02-02") / "lb_artist" / "part-0.parquet").exists()
+
+
+def test_discovery_asks_for_the_listenbrainz_archive_too(monkeypatch):
+    asked = []
+    for name in ("musicbrainz", "wikidata", "listenbrainz"):
+        monkeypatch.setattr(run.sources, name, lambda fetch, name=name: asked.append(name))
+    monkeypatch.setattr(run.sources, "discogs", lambda fetch, today: asked.append("discogs"))
+    monkeypatch.setattr(run.sources, "http_fetch", lambda client: None)
+    found = run.discover_all(None, date(2027, 1, 5))
+    assert sorted(asked) == ["discogs", "listenbrainz", "musicbrainz", "wikidata"]
+    assert set(found) == set(asked)
 
 
 def test_a_failing_module_run_reports_its_log(tmp_path):

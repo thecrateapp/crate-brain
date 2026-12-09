@@ -59,15 +59,48 @@ def iter_jsonl_member(
             yield from _records_from_archive(archive, member_name, **options)
 
 
+def iter_jsonl_member_zstd(
+    path: Path,
+    member_suffix: str,
+    *,
+    start_after: int = 0,
+    on_error: Callable[[int], None] | None = None,
+    decode: Callable[[bytes], Any] | None = None,
+) -> Iterator[tuple[int, Any]]:
+    """Yield JSONL rows from the tar.zst member whose name ends in ``member_suffix``.
+
+    The archive is decompressed as a stream, never extracted: ListenBrainz names its
+    members under a dated directory, so the member is found by the end of its path
+    (``statistics/artists_all_time.jsonl``). Reading stops with the member, so the rest of
+    a multi-gigabyte archive is not decompressed. ``start_after``, ``on_error`` and
+    ``decode`` work as in :func:`iter_jsonl_member`.
+    """
+    import zstandard
+
+    with path.open("rb") as handle:
+        stream = zstandard.ZstdDecompressor().stream_reader(handle, read_across_frames=True)
+        with tarfile.open(fileobj=stream, mode="r|", bufsize=READ_BUFFER) as archive:
+            yield from _records_from_archive(
+                archive, member_suffix, start_after=start_after, on_error=on_error,
+                decode=decode, suffix=True, stop_after=True)
+
+
 def _records_from_tar_stream(stream, member_name: str, **options):
     with tarfile.open(fileobj=stream, mode="r|", bufsize=READ_BUFFER) as archive:
         yield from _records_from_archive(archive, member_name, **options)
 
 
-def _records_from_archive(archive, member_name: str, *, start_after: int, on_error, decode):
+def _is_member(name: str, wanted: str, suffix: bool) -> bool:
+    name = name.lstrip("./")
+    # A suffix starts at a path component: ``statistics/a.jsonl`` is not ``xstatistics/a.jsonl``.
+    return name == wanted or (suffix and name.endswith(f"/{wanted}"))
+
+
+def _records_from_archive(archive, member_name: str, *, start_after: int, on_error, decode,
+                          suffix: bool = False, stop_after: bool = False):
     found = False
     for member in archive:
-        if member.name.lstrip("./") != member_name or not member.isfile():
+        if not _is_member(member.name, member_name, suffix) or not member.isfile():
             continue
         found = True
         stream = archive.extractfile(member)
@@ -89,6 +122,8 @@ def _records_from_archive(archive, member_name: str, *, start_after: int, on_err
                         on_error(line_no)
                     continue
                 yield line_no, row
+        if stop_after:
+            break
         # Continue through the archive trailer so the external xz process can
         # finish and report CRC/decompression errors instead of being SIGPIPE'd.
     if not found:

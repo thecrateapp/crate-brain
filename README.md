@@ -1,35 +1,85 @@
 # crate-brain
 
-Catálogo musical precalculado: dado un artista, devolver en milisegundos y sin GPU un
-JSON con sus facetas culturales, históricas y acústicas. También sirve perfiles de álbum
-y de los tracks de la biblioteca local. Aspira a cubrir todo lo que permitan las fuentes
-abiertas disponibles, no solo esa biblioteca.
+Precomputed music catalog: given an artist, return in milliseconds and without a GPU a
+JSON with its cultural, historical and acoustic facets. It also serves album profiles
+and profiles of the local library's tracks. It aims to cover everything the available
+open sources allow, not just that library.
 
-> **Estado (2026-12-04): primera actualización real completada; catálogo en servicio en
-> local `2026-12-04-2`.** Hay extractores, fusión, catálogo SQLite y API local para
-> artistas, álbumes, tracks de la biblioteca y tags. Los sellos salen de lanzamientos, y
-> la memoria, la latencia (medida sobre `2026-12-03-5`) y la reconstrucción en menos de
-> 12 h cumplen su objetivo. La precisión sigue sin medir y solo una definición de escena
-> está revisada. La parte de `crate-brain` de la fase 2b (rutas por lotes, imagen,
-> actualización y publicación) está implementada; **sin despliegue, sin temporizador
-> instalado y sin la parte de Crate**. Ver «Primera actualización real». Diseño:
+> **Status (2026-12-04): first real update completed; catalog in service locally
+> `2026-12-04-2`.** There are extractors, merge, SQLite catalog and local API for
+> artists, albums, library tracks and tags. Labels come from releases, and
+> memory, latency (measured on `2026-12-03-5`) and the rebuild in under
+> 12 h meet their target. Precision is still unmeasured and only one scene definition
+> is reviewed. The `crate-brain` part of phase 2b (batch routes, image,
+> update and publishing) is implemented; **not deployed, no timer installed
+> and without the Crate part**. See "First real update (2026-12-04)". Design:
 > [`docs/superpowers/specs/2026-12-03-music-catalog-service-design.md`](docs/superpowers/specs/2026-12-03-music-catalog-service-design.md);
-> plan de la fase 2:
+> phase 2 plan:
 > [`docs/superpowers/plans/2026-12-03-catalog-phase-2.md`](docs/superpowers/plans/2026-12-03-catalog-phase-2.md).
 >
-> **Sellos destacados y facetas (2026-12-05):** implementados y con pruebas; 77 sellos
-> validados como muestra inicial. **El catálogo servido no incluye nada de esto**: hace
-> falta reconstruir, con permiso. Ver «Sellos destacados» y «Facetas». Diseño:
+> **Featured labels and facets (2026-12-05):** implemented and tested; 77 labels
+> validated as an initial sample. **The served catalog includes none of this**: it
+> must be rebuilt, with permission. See "Featured labels" and "Facets". Design:
 > [`docs/superpowers/specs/2026-12-05-facets-and-labels-design.md`](docs/superpowers/specs/2026-12-05-facets-and-labels-design.md).
 
-El proyecto empezó como un pipeline de SFT/QLoRA para un modelo pequeño (Qwen 2.5 3B).
-Un modelo que memoriza artistas tiende a inventar datos, es lento en CPU y hay que
-reentrenarlo para actualizarlo, así que esa vía queda aparcada.
+The project started as an SFT/QLoRA pipeline for a small model (Qwen 2.5 3B).
+A model that memorizes artists tends to invent data, is slow on CPU and has to be
+retrained to be updated, so that path is parked.
 
-## Perfil de artista
+## Your first catalog
 
-Definido en [`src/dataset/schema.py`](src/dataset/schema.py). Lo desconocido es `null`
-o `[]`.
+You need neither Crate nor Postgres nor any library: the catalog is built from the public
+MusicBrainz, Discogs and Wikidata dumps alone.
+
+```sh
+make setup      # creates .venv and installs the dependencies
+make check      # reports what would be downloaded and the free disk space; downloads nothing
+make catalog    # downloads, extracts, merges and builds data/processed/catalog/catalog.sqlite
+make serve      # serves it on http://127.0.0.1:8077
+```
+
+What to expect: about 145 GB of dumps to download (Wikidata alone is 104 GB), about
+200 GB on disk with the derived files, and several hours (Wikidata's extraction takes
+about 1 h on all cores). `make catalog` is one resumable command: if it fails, run
+`.venv/bin/python -m src.update.run --resume YYYY-MM-DD`. It publishes nothing and sends
+nothing anywhere; `make help` lists every target, and `DATA=/big/disk` moves the data
+directory. Be aware that it **permanently replaces the previous dumps in `data/` once the
+new ones pass their checksum** and keeps only the two newest automatic snapshots (see
+"Updating with new dumps").
+
+## The Crate library is optional
+
+crate-brain aims to be a very large, curated brain of the music industry, not a mirror of
+one Crate instance. A Crate library (a PostgreSQL copy of its database) only does three
+things, and none is needed to build or serve a catalog:
+
+- it marks the artists it holds with `local_priority`, a tie-breaker when several artists
+  match a name;
+- it adds the **library tracks** (`TrackProfile`): without a library the catalog has no
+  tracks;
+- it adds local evidence: genres, an origin country, and the Bliss vectors that feed
+  `sonic_peers`.
+
+`--library` (or `CRATE_BRAIN_LIBRARY`, `make catalog LIBRARY=...`) says how the update
+command treats it:
+
+| Mode | Behavior |
+|---|---|
+| `off` | Never read it and carry none over. The Makefile default. |
+| `auto` | The command default: use it when its database answers, otherwise reuse the copy in the previous snapshot, otherwise go on without it. |
+| `required` | As `auto`, but stop when there is no library at all. Use it on the machine whose catalog must keep its tracks, so a stopped database cannot silently drop them. |
+
+`--no-library` is the same as `--library off`.
+
+What still depends on a library today: track profiles, `sonic_peers`, local genre evidence
+and name-based identity for library artists without an MBID. A track layer built from
+MusicBrainz recordings, and acoustic similarity that does not need a library, are not
+built yet; they would be architecture changes and need an approved design first.
+
+## Artist profile
+
+Defined in [`src/dataset/schema.py`](src/dataset/schema.py). What is unknown is `null`
+or `[]`.
 
 ```json
 {
@@ -47,118 +97,128 @@ o `[]`.
 }
 ```
 
-`sonic_peers` son hasta 5 artistas cercanos por similitud coseno de vectores Bliss,
-calculada sobre la biblioteca local. Los perfiles de álbum y de track (`AlbumProfile` y
-`TrackProfile`) están en el mismo fichero.
+`sonic_peers` are up to 5 nearby artists by cosine similarity of Bliss vectors,
+computed over the local library. The album and track profiles (`AlbumProfile` and
+`TrackProfile`) are in the same file.
 
-## Arquitectura
+## Architecture
 
 ```
-volcados + Postgres local → Parquet por fuente → fusión por MBID → catalog.sqlite → API
+dumps + local Postgres → Parquet per source → merge by MBID → catalog.sqlite → API
 ```
 
-`artist_mbid` es la clave canónica. Los modelos se usan, como mucho, fuera de línea
-(por ejemplo, para clasificar tags), nunca para inventar facetas al responder.
+`artist_mbid` is the canonical key. Models are used, at most, offline
+(for example, to classify tags), never to invent facets when answering.
 
-## Fuentes
+## Sources
 
-En `./data` (unos 202 GB con los derivados el 2026-12-04, según `du -sh --si`), fuera
-del control de versiones. «En el catálogo» se refiere al publicado.
+In `./data` (about 202 GB with the derivatives on 2026-12-04, per `du -sh --si`), outside
+version control. "In the catalog" refers to the published one.
 
-| Fichero | Tamaño aprox. | Situación |
+| File | Approx. size | Status |
 |---|---:|---|
-| `artist.tar.xz` (MusicBrainz) | 1,8 GB | en el catálogo |
-| `release.tar.xz` | 23,6 GB | en el catálogo |
-| `release-group.tar.xz` | 1,3 GB | en el catálogo |
-| `label.tar.xz` | 0,2 GB | en el catálogo |
-| `place.tar.xz` | 0,2 GB | sin extractor nuevo (solo importador antiguo) |
-| `discogs_20261201_artists.xml.gz` | 0,5 GB | en el catálogo |
-| `discogs_20261201_labels.xml.gz` | 0,1 GB | no se extrae: cada release ya trae nombre e ID del sello |
-| `discogs_20261201_masters.xml.gz` | 0,6 GB | en el catálogo |
-| `discogs_20261201_releases.xml.gz` | 11,4 GB | en el catálogo |
-| `latest-all.json.bz2` (Wikidata) | 104 GB | en el catálogo |
-| `lastfm_tags.db` + `lastfm_subset.zip` | 0,6 GB | fase 4 (solo importador antiguo) |
-| `lastfm_similars.db` | 4,1 GB | sin usar |
+| `artist.tar.xz` (MusicBrainz) | 1.8 GB | in the catalog |
+| `release.tar.xz` | 23.6 GB | in the catalog |
+| `release-group.tar.xz` | 1.3 GB | in the catalog |
+| `label.tar.xz` | 0.2 GB | in the catalog |
+| `work.tar.xz`, `event.tar.xz` | not measured yet | in the catalog (signals only: recordings per work, events per artist) |
+| `place.tar.xz` | 0.2 GB | no new extractor (old importer only) |
+| `discogs_20261201_artists.xml.gz` | 0.5 GB | in the catalog |
+| `discogs_20261201_labels.xml.gz` | 0.1 GB | not extracted: each release already carries the label name and ID |
+| `discogs_20261201_masters.xml.gz` | 0.6 GB | in the catalog |
+| `discogs_20261201_releases.xml.gz` | 11.4 GB | in the catalog |
+| `latest-all.json.bz2` (Wikidata) | 104 GB | in the catalog |
+| `listenbrainz-statistics.tar.zst` (ListenBrainz) | 25 GB (`Content-Length` on 2026-12-07) | in the catalog (required: listens and listeners of artists, recordings and albums) |
+| `lastfm_tags.db` + `lastfm_subset.zip` | 0.6 GB | phase 4 (old importer only) |
+| `lastfm_similars.db` | 4.1 GB | unused |
 
-La biblioteca local es una copia en PostgreSQL de la base de Crate: 1.141 artistas
-(1.080 con MBID, 1.079 distintos), 11.806 álbumes y 146.121 tracks, de ellos 145.979
-con `bliss_vector` de 20 dimensiones y 119.160 con huella acústica. Los tracks no
-tienen `artist_mbid`: se llega al artista por álbum o por nombre.
+The optional local library (see "The Crate library is optional") is a PostgreSQL copy of
+the Crate database; in the author's setup it holds 1,141 artists
+(1,080 with MBID, 1,079 distinct), 11,806 albums and 146,121 tracks, of them 145,979
+with a 20-dimension `bliss_vector` and 119,160 with an acoustic fingerprint. Tracks do not
+have `artist_mbid`: the artist is reached through the album or by name.
 
-## Cobertura posible
+## Possible coverage
 
-Medida el 2026-12-03 sobre 3.054.843 artistas de MusicBrainz, con tags sin normalizar:
+Measured on 2026-12-03 over 3,054,843 MusicBrainz artists, with unnormalized tags:
 
-| Fuentes | Artistas con géneros o tags |
+| Sources | Artists with genres or tags |
 |---|---:|
-| Tags de artista | 274.886 |
-| + `release-group` | 621.667 |
-| + estilos de Discogs `masters` | 757.475 |
+| Artist tags | 274,886 |
+| + `release-group` | 621,667 |
+| + Discogs `masters` styles | 757,475 |
 
-## Estructura
+## Layout
 
 ```
-src/etl/            extractores por fuente, snapshots y agregación acústica
-src/merge/          taxonomía, sellos destacados y escenas, evidencia por MBID, reglas de
-                    faceta y tablas canónicas
-src/catalog/        construcción, validación y publicación de catalog.sqlite
-src/service/        resolución de nombres, consultas de álbumes y tracks, facetas,
-                    navegación por sello y escena y API local
-src/eval/           cobertura, resolución, latencia, precisión e informes de escenas y
-                    sellos
-src/common/         utilidades compartidas
-src/update/         descarga verificada de volcados y actualización reanudable
-src/publish/        envío del catálogo al servidor y activación allí
-deploy/             compose de ejemplo, temporizador mensual e instrucciones
-src/dataset/        contrato Pydantic y generación de ChatML (vía aparcada)
-src/distillation/   piloto con Gemini (preparado, sin lanzar)
-tests/              pruebas con volcados sintéticos
-eval/               conjunto de referencia verificado a mano
-docs/superpowers/   diseños y planes
-data/               volcados
-data/processed/     snapshots, catálogo, DuckDB antiguos y volcado de Postgres
-docker-compose.yml  Postgres local con pgvector
+src/etl/            extractors per source, snapshots and acoustic aggregation
+src/merge/          taxonomy, featured labels and scenes, evidence by MBID, facet
+                    rules and canonical tables
+src/catalog/        building, validation and publishing of catalog.sqlite
+src/service/        name resolution, album and track queries, facets,
+                    navigation by label and scene, and local API
+src/eval/           coverage, resolution, latency, precision and reports on scenes and
+                    labels
+src/common/         shared utilities
+src/update/         verified download of dumps and resumable update
+src/publish/        sending the catalog to the server and activating it there
+deploy/             example compose, monthly timer and instructions
+src/dataset/        Pydantic contract and ChatML generation (parked path)
+src/distillation/   pilot with Gemini (prepared, not launched)
+tests/              tests with synthetic dumps
+eval/               hand-verified reference set
+docs/superpowers/   designs and plans
+data/               dumps
+data/processed/     old snapshots, catalog, DuckDB and Postgres dump
+docker-compose.yml  local Postgres with pgvector
 ```
 
-## Puesta en marcha
+## Getting started
 
-Requiere Python 3.14 (la versión usada hasta ahora), Docker y la utilidad `xz`.
+Requires Python 3.14 (the version used so far) and the `xz` utility. `make setup` does the
+rest; to do it by hand:
 
 ```sh
 python -m venv .venv
 .venv/bin/pip install -r requirements.txt
+```
+
+Docker and Postgres are needed only for the optional local library (see "The Crate library
+is optional"):
+
+```sh
 docker compose up -d
 ```
 
-El fichero `data/processed/crate-prod.dump` se monta en el contenedor. Para restaurarlo
-en una base vacía:
+The file `data/processed/crate-prod.dump` is mounted in the container. To restore it
+into an empty database:
 
 ```sh
 docker exec crate-brain-postgres pg_restore --jobs=4 --no-owner --no-privileges \
   --exit-on-error -U crate_local -d crate /tmp/crate-prod.dump
 ```
 
-Postgres escucha solo en `127.0.0.1:55439`. Las credenciales de `docker-compose.yml`
-son exclusivamente de desarrollo local. Los scripts que leen Postgres aceptan `--dsn`;
-algunos leen además `CRATE_DATABASE_URL`.
+Postgres listens only on `127.0.0.1:55439`. The credentials in `docker-compose.yml`
+are for local development only. The scripts that read Postgres accept `--dsn`;
+some also read `CRATE_DATABASE_URL`.
 
-Las pruebas no necesitan los volcados ni Postgres:
+The tests need neither the dumps nor Postgres:
 
 ```sh
 .venv/bin/pytest -q
 ```
 
-## Construir y servir el catálogo
+## Building and serving the catalog
 
-Desde la raíz. Cada extractor escribe Parquet en el directorio del snapshot, se puede
-interrumpir y reanuda desde su manifiesto. La excepción es `extract_local_library`, que
-no reanuda: cada ejecución escribe en un subdirectorio de `local_library/` y solo al
-terminar sustituye el manifiesto y borra las partes anteriores; si falla, la extracción
-previa queda intacta (un proceso matado deja su subdirectorio sin citar, que se puede
-borrar). Con otras importaciones activas, antepón `nice -n 19 ionice -c3`.
+From the root. Each extractor writes Parquet into the snapshot directory, can be
+interrupted and resumes from its manifest. The exception is `extract_local_library`, which
+does not resume: each run writes into a subdirectory of `local_library/` and only on
+finishing replaces the manifest and deletes the previous parts; if it fails, the
+previous extraction is left intact (a killed process leaves its subdirectory uncited, which can be
+deleted). With other imports active, prefix `nice -n 19 ionice -c3`.
 
 ```sh
-S=data/processed/snapshots/AAAA-MM-DD
+S=data/processed/snapshots/YYYY-MM-DD
 .venv/bin/python -m src.etl.extract_mb_artists --snapshot-dir $S
 .venv/bin/python -m src.etl.extract_mb_release_groups --snapshot-dir $S
 .venv/bin/python -m src.etl.extract_mb_releases --snapshot-dir $S
@@ -166,921 +226,929 @@ S=data/processed/snapshots/AAAA-MM-DD
 .venv/bin/python -m src.etl.extract_discogs_artists --snapshot-dir $S
 .venv/bin/python -m src.etl.extract_discogs_masters --snapshot-dir $S
 .venv/bin/python -m src.etl.extract_discogs_releases --snapshot-dir $S
-.venv/bin/python -m src.etl.extract_wikidata --snapshot-dir $S        # ~1 h, usa todos los núcleos
-.venv/bin/python -m src.etl.extract_local_library --snapshot-dir $S   # necesita Postgres
+.venv/bin/python -m src.etl.extract_wikidata --snapshot-dir $S        # ~1 h, uses all cores
+.venv/bin/python -m src.etl.extract_local_library --snapshot-dir $S   # needs Postgres
 .venv/bin/python -m src.merge.build_canonical --snapshot-dir $S
-# OJO: publica en data/processed/catalog/ y BORRA versiones antiguas. Ensaya antes
-# (ver «Ensayo antes de publicar»).
+# WARNING: publishes to data/processed/catalog/ and DELETES old versions. Rehearse first
+# (see "Rehearsal before publishing").
 .venv/bin/python -m src.catalog.build --canonical $S/canonical
 .venv/bin/python -m src.service.app                                    # 127.0.0.1:8077
 ```
 
-El catálogo se publica en `data/processed/catalog/`; `catalog.sqlite` apunta a la
-última versión válida y la API la recoge sin reiniciar. Un candidato que no supere la
-comprobación de integridad de SQLite, los recuentos o los casos de control no se publica
-ni borra nada. Tampoco se construye si una faceta no vacía de un artista, un álbum o un
-track no tiene fuente.
+The catalog is published in `data/processed/catalog/`; `catalog.sqlite` points to the
+latest valid version and the API picks it up without restarting. A candidate that does not pass the
+SQLite integrity check, the counts or the control cases is not published
+and nothing is deleted. Nor is it built if a non-empty facet of an artist, an album or a
+track has no source.
 
-Opciones de `src.catalog.build`, además de `--canonical` (obligatoria):
+Options of `src.catalog.build`, in addition to `--canonical` (required):
 
-| Opción | Por defecto | Efecto |
+| Option | Default | Effect |
 |---|---|---|
-| `--out-dir` | `data/processed/catalog` | directorio donde se publica y, después, se poda |
-| `--min-artists` | 3000000 | con menos artistas cargados no se publica |
-| `--min-albums` | 4000000 | con menos álbumes cargados no se publica ni se borra nada; `0` permite publicar a propósito un canónico sin álbumes |
-| `--keep-previous` | 2 | versiones anteriores que se conservan al publicar; las demás **se borran**. No admite negativos |
-| `--baseline` | el servido en `--out-dir` | catálogo con el que se compara la cobertura |
-| `--no-baseline` | | publica sin comparar |
-| `--allow-drop` | | faceta (`tabla.faceta`, p. ej. `artists.scene`) a la que se permite caer; repetible |
+| `--out-dir` | `data/processed/catalog` | directory where it is published and, afterwards, pruned |
+| `--min-artists` | 3000000 | with fewer artists loaded it is not published |
+| `--min-albums` | 4000000 | with fewer albums loaded nothing is published or deleted; `0` allows deliberately publishing a canonical without albums |
+| `--keep-previous` | 2 | previous versions kept when publishing; the rest **are deleted**. Does not accept negatives |
+| `--baseline` | the one served in `--out-dir` | catalog that coverage is compared against |
+| `--no-baseline` | | publishes without comparing |
+| `--allow-drop` | | facet (`table.facet`, e.g. `artists.scene`) that is allowed to drop; repeatable |
 
-No se publica, ni se borra nada, si una faceta que el catálogo de referencia daba a 1.000
-entidades o más cae más de un 2 %. La cobertura de cada catálogo queda en `meta`
-(`coverage`); la de uno anterior a esta comprobación se mide leyendo sus tablas, lo que
-alarga la primera construcción. En un ensayo con `--out-dir` vacío no hay referencia.
+Nothing is published, and nothing is deleted, if a facet that the reference catalog gave to 1,000
+entities or more drops by more than 2%. Each catalog's coverage is stored in `meta`
+(`coverage`); that of one prior to this check is measured by reading its tables, which
+lengthens the first build. In a rehearsal with an empty `--out-dir` there is no reference.
 
-### Ensayo antes de publicar
+### Rehearsal before publishing
 
-Construir con `--out-dir` apuntando a un directorio nuevo y vacío publica allí y no borra
-nada fuera de él: `data/processed/catalog/` queda como estaba. El canónico solo se lee.
-Comprueba antes el espacio libre (la versión del 2026-12-04 ocupa 8,45 GB) y borra
-después a mano el directorio del ensayo, con permiso del usuario si está bajo `data/`.
+Building with `--out-dir` pointing to a new, empty directory publishes there and deletes
+nothing outside it: `data/processed/catalog/` stays as it was. The canonical is only read.
+Check the free space first (the 2026-12-04 version takes up 8.45 GB) and afterwards
+delete the rehearsal directory by hand, with the user's permission if it is under `data/`.
 
-Primera terminal (construye el ensayo y lo sirve):
+First terminal (builds the rehearsal and serves it):
 
 ```sh
-S=data/processed/snapshots/AAAA-MM-DD      # con canonical/ ya construido
-R=data/processed/rehearsal-AAAA-MM-DD      # nuevo y vacío
+S=data/processed/snapshots/YYYY-MM-DD      # with canonical/ already built
+R=data/processed/rehearsal-YYYY-MM-DD      # new and empty
 .venv/bin/python -m src.catalog.build --canonical $S/canonical --out-dir $R
 .venv/bin/python -m src.service.app --catalog $R/catalog.sqlite --port 8078 \
   --miss-log $R/misses.jsonl
 ```
 
-Segunda terminal, donde `$R` no está definida (necesita Postgres):
+Second terminal, where `$R` is not defined (needs Postgres):
 
 ```sh
 .venv/bin/python -m src.eval.run_eval --url http://127.0.0.1:8078 \
-  --catalog data/processed/rehearsal-AAAA-MM-DD/catalog.sqlite
+  --catalog data/processed/rehearsal-YYYY-MM-DD/catalog.sqlite
 ```
 
-Detén la API del ensayo (Ctrl+C en la primera terminal) antes de publicar o de reutilizar
-el puerto 8078: si sigue en marcha, la siguiente instancia no puede abrir el puerto y las
-consultas seguirían yendo al catálogo del ensayo.
+Stop the rehearsal API (Ctrl+C in the first terminal) before publishing or reusing
+port 8078: if it is still running, the next instance cannot open the port and
+queries would keep going to the rehearsal catalog.
 
-Si el ensayo vale, publica **una sola vez** con la orden sin `--out-dir`. Repetir la
-construcción sobre el mismo canónico cuenta como una versión nueva (sufijo `-N`) y vuelve
-a podar: con el valor por defecto, tres publicaciones seguidas dejan solo versiones de
-ese canónico (salvo las de fecha posterior). Para no perder versiones anteriores, sube
+If the rehearsal is good, publish **only once** with the command without `--out-dir`. Repeating the
+build over the same canonical counts as a new version (suffix `-N`) and prunes
+again: with the default value, three publications in a row leave only versions of
+that canonical (except those with a later date). To avoid losing previous versions, raise
 `--keep-previous`.
 
-### Evaluar
+### Evaluating
 
-La evaluación pide también cosas que el catálogo no tiene. Para que esos fallos no entren
-en el registro real de consultas sin cubrir, sirve el catálogo que vayas a medir en una
-instancia aparte con su propio `--miss-log`:
+The evaluation also asks for things the catalog does not have. So that those failures do not enter
+the real log of uncovered queries, serve the catalog you are going to measure on a
+separate instance with its own `--miss-log`:
 
 ```sh
 .venv/bin/python -m src.service.app --port 8078 \
   --miss-log data/processed/service/eval-misses.jsonl
-.venv/bin/python -m src.eval.run_eval --url http://127.0.0.1:8078      # en otra terminal
+.venv/bin/python -m src.eval.run_eval --url http://127.0.0.1:8078      # in another terminal
 ```
 
-### Tablas y publicación
+### Tables and publishing
 
-Además de `artists`, `names`, `names_fts`, `vocabulary` y `meta`, el catálogo tiene:
+Besides `artists`, `names`, `names_fts`, `vocabulary` and `meta`, the catalog has:
 
-| Tabla | Columnas | Índices |
+| Table | Columns | Indexes |
 |---|---|---|
-| `albums` | `rg_mbid` (clave), `artist_mbid`, `title_norm`, `first_date`, `official`, `profile_json`, `facets_json` | `rg_mbid`; `artist_mbid` + orden por fecha; `title_norm` + `artist_mbid` + orden por fecha |
-| `tracks` | `entity_id` (clave), `recording_mbid`, `artist_key`, `title_norm`, `profile_json`, `facets_json` | `entity_id`; `recording_mbid` |
-| `featured_labels` | `slug` (clave), `name`, alias, MBID, IDs de Discogs, `tag_match`, `takes_genre`, discos por rol y artistas | `slug` |
-| `album_labels` | `rg_mbid` + `slug` (clave), `artist_mbid`, `label_mbid`, `role`, `confidence`, fuentes, primer año, ediciones de ese año con el sello y totales, países | `slug` + `role` + `rg_mbid`; `artist_mbid` |
-| `release_years` | `release_mbid` (clave), `rg_mbid`, `year`, `first_year`: ediciones oficiales fechadas | `release_mbid` |
-| `scenes` | `slug` (clave), `name`, `first_year`, `last_year` (solo las revisadas), `artists` | `slug` |
-| `scene_artists` | `slug` + `mbid` (clave) | `slug` + `mbid` |
+| `albums` | `rg_mbid` (key), `artist_mbid`, `title_norm`, `first_date`, `official`, `profile_json`, `facets_json` | `rg_mbid`; `artist_mbid` + order by date; `title_norm` + `artist_mbid` + order by date |
+| `tracks` | `entity_id` (key), `recording_mbid`, `artist_key`, `title_norm`, `profile_json`, `facets_json` | `entity_id`; `recording_mbid` |
+| `featured_labels` | `slug` (key), `name`, aliases, MBIDs, Discogs IDs, `tag_match`, `takes_genre`, records by role and artists | `slug` |
+| `album_labels` | `rg_mbid` + `slug` (key), `artist_mbid`, `label_mbid`, `role`, `confidence`, sources, first year, editions of that year with the label and totals, countries | `slug` + `role` + `rg_mbid`; `artist_mbid` |
+| `release_years` | `release_mbid` (key), `rg_mbid`, `year`, `first_year`: dated official editions | `release_mbid` |
+| `scenes` | `slug` (key), `name`, `first_year`, `last_year` (only the reviewed ones), `artists` | `slug` |
+| `scene_artists` | `slug` + `mbid` (key) | `slug` + `mbid` |
 
-`artists` gana además la columna `principal_decades`. Los catálogos construidos con este
-código ya no tienen la tabla `labels` de sellos para tags.
+`artists` also gains the column `principal_decades`. Catalogs built with this
+code no longer have the `labels` table of labels for tags.
 
-Un directorio canónico sin `albums.parquet` o `tracks.parquet` (anterior a la fase 2) se
-carga con la tabla vacía; sin álbumes, la orden solo lo publica con `--min-albums 0`. Si
-su `manifest.json` declara álbumes, tracks, relaciones disco–sello o años de edición, el
-número cargado tiene que coincidir: un fichero ausente o recortado no se publica. Un
-canónico anterior a los sellos destacados deja vacías esas tablas.
+A canonical directory without `albums.parquet` or `tracks.parquet` (prior to phase 2) is
+loaded with the table empty; without albums, the command only publishes it with `--min-albums 0`. If
+its `manifest.json` declares albums, tracks, record–label relations or edition years,
+the number loaded has to match: a missing or truncated file is not published. A
+canonical prior to featured labels leaves those tables empty.
 
-**Publicar borra sin vuelta atrás las versiones antiguas:** quedan la recién publicada y,
-por defecto (`--keep-previous`), las dos anteriores, ordenadas por fecha del catálogo y
-sufijo numérico (`-10` es posterior a `-2`). La que estaba en servicio (a la que apuntaba
-`catalog.sqlite`) nunca se borra en esa publicación: si no está entre las conservadas, por
-ejemplo tras volver a una versión antigua o al publicar una fecha anterior, se conserva
-además de ellas. Solo se
-borran ficheros `catalog-AAAA-MM-DD[-N].sqlite`; los de un snapshot cuyo directorio no
-se llame como una fecha se acumulan.
+**Publishing irreversibly deletes the old versions:** the newly published one remains and,
+by default (`--keep-previous`), the two previous ones, ordered by catalog date and
+numeric suffix (`-10` is later than `-2`). The one in service (the one `catalog.sqlite`
+pointed to) is never deleted in that publication: if it is not among the kept ones, for
+example after going back to an old version or when publishing an earlier date, it is kept
+in addition to them. Only
+`catalog-YYYY-MM-DD[-N].sqlite` files are deleted; those of a snapshot whose directory is not
+named like a date accumulate.
 
-Un snapshot cuyo `mb_artist` se extrajo sin la columna `begin_area_iso` ya no se puede
-fundir (`build_canonical` falla al leerlo) y el extractor lo da por completo: hay que
-extraer `mb_artist` en un directorio de snapshot nuevo.
+A snapshot whose `mb_artist` was extracted without the `begin_area_iso` column can no longer be
+merged (`build_canonical` fails when reading it) and the extractor considers it complete: `mb_artist`
+has to be extracted into a new snapshot directory.
 
-Del mismo modo, un `mb_release_group` extraído antes de que guardara `title` y la tabla
-`links` (masters de Discogs) se da por completo y no los gana: también hay que extraerlo
-en un directorio de snapshot nuevo.
+Likewise, an `mb_release_group` extracted before it stored `title` and the table
+`links` (Discogs masters) is considered complete and does not gain them: it too has to be extracted
+into a new snapshot directory.
 
-Un `discogs_release` extraído antes de que guardara la columna `unofficial` (los
-releases marcados `Unofficial Release`) detiene la fusión con un error que pide volver a
-extraerlo en un directorio de snapshot nuevo; contarlo tal cual metería sellos pirata.
-Un snapshot sin `discogs_release` se sigue fundiendo.
+A `discogs_release` extracted before it stored the `unofficial` column (the releases
+marked `Unofficial Release`) stops the merge with an error asking for it to be
+extracted again into a new snapshot directory; counting it as is would bring in bootleg labels.
+A snapshot without `discogs_release` is still merged.
 
-Un `local_library` completo pero extraído antes de que guardara la tabla `tracks`
-también detiene `build_canonical`, antes de escribir nada: hay que volver a extraerlo en
-un directorio de snapshot nuevo. Un snapshot sin `local_library` se sigue fundiendo: sin
-tracks ni ningún otro dato de la biblioteca.
+A complete `local_library` but extracted before it stored the `tracks` table
+also stops `build_canonical`, before writing anything: it has to be extracted again into a
+new snapshot directory. A snapshot without `local_library` is still merged: without
+tracks or any other library data.
 
-### Snapshots en disco
+### Snapshots on disk
 
-`auto/2026-12-04` es el de la primera actualización. Estado de `phase2b` comprobado el
-2026-12-04; el de los demás, en sus manifiestos el 2026-12-03 (`check-local`, el
-2026-12-04). Bajo `data/processed/snapshots/`:
+`auto/2026-12-04` is the one from the first update. State of `phase2b` checked on
+2026-12-04; that of the others, in their manifests on 2026-12-03 (`check-local`, on
+2026-12-04). Under `data/processed/snapshots/`:
 
-| Directorio | Contenido | Con el código actual |
+| Directory | Contents | With the current code |
 |---|---|---|
-| `auto/2026-12-04` | **el actual**: todas las fuentes y `canonical/`, de la primera actualización (7,8 GB) | origen de los catálogos `2026-12-04` y `2026-12-04-2` (el publicado) |
-| `2026-12-03` | fuentes de la fase 1 y su `canonical/`; origen del catálogo `2026-12-03-4`, ya borrado | no se funde: `mb_artist` sin `begin_area_iso`, `mb_release_group` sin `title` ni `links` y `local_library` sin `tracks` |
-| `phase2/2026-12-03` | primera extracción de la fase 2 | no se funde: `discogs_release` sin la columna `unofficial` |
-| `phase2b/2026-12-03` | como el anterior, con `discogs_release` reextraído y `local_library` extraído el 2026-12-04; origen de `2026-12-03-5` | no se funde: `local_library` sin `entity_uid` |
-| `check-local` | solo un `local_library` antiguo, sin la tabla `tracks` | no se funde: falta la tabla `tracks` |
+| `auto/2026-12-04` | **the current one**: all the sources and `canonical/`, from the first update (7.8 GB) | origin of the `2026-12-04` and `2026-12-04-2` catalogs (the published one) |
+| `2026-12-03` | phase 1 sources and its `canonical/`; origin of the `2026-12-03-4` catalog, now deleted | does not merge: `mb_artist` without `begin_area_iso`, `mb_release_group` without `title` or `links` and `local_library` without `tracks` |
+| `phase2/2026-12-03` | first extraction of phase 2 | does not merge: `discogs_release` without the `unofficial` column |
+| `phase2b/2026-12-03` | like the previous one, with `discogs_release` re-extracted and `local_library` extracted on 2026-12-04; origin of `2026-12-03-5` | does not merge: `local_library` without `entity_uid` |
+| `check-local` | only an old `local_library`, without the `tracks` table | does not merge: the `tracks` table is missing |
 
-`phase2` y `phase2b` comparten por enlace duro las fuentes que no cambiaron. En
-`phase2b` (unos 8,4 GB con `canonical/`, de los que `canonical/` son unos 2,3 GB): 3.054.843 artistas, 4.673.291 `release-group`, 5.967.375 releases (5.415.003
-oficiales, 59.265.820 pistas) y 357.542 sellos de MusicBrainz, y 19.658.112 releases de
-Discogs (608.362 marcados `Unofficial Release`). Los extractores de `mb_label`,
-`mb_artist`, `mb_release_group`, `mb_release` y `discogs_release` tardaron en secuencia
-39,6 min, con memoria máxima de 1,2 GB y sin registros erróneos; la repetición de
-`discogs_release`, 1.503 s y 224 MB. Los 1,2 GB se midieron con `os.wait4` sobre cada
-proceso extractor, que en los de MusicBrainz incluye a su hijo `xz`: es la memoria
-residente máxima del mayor de los dos, no la suma. El log de cada extractor solo mide el
-proceso de Python (598 MB como máximo, en `mb_release`). El nombre del directorio
-(`2026-12-03`) es la versión con la que se publica (con sufijo `-N` si ya existe).
+`phase2` and `phase2b` share the unchanged sources by hard link. In
+`phase2b` (about 8.4 GB with `canonical/`, of which `canonical/` is about 2.3 GB): 3,054,843 artists, 4,673,291 `release-group`, 5,967,375 releases (5,415,003
+official, 59,265,820 tracks) and 357,542 MusicBrainz labels, and 19,658,112 Discogs
+releases (608,362 marked `Unofficial Release`). The extractors for `mb_label`,
+`mb_artist`, `mb_release_group`, `mb_release` and `discogs_release` took in sequence
+39.6 min, with peak memory of 1.2 GB and no erroneous records; the repetition of
+`discogs_release`, 1,503 s and 224 MB. The 1.2 GB were measured with `os.wait4` on each
+extractor process, which in the MusicBrainz ones includes its `xz` child: it is the peak
+resident memory of the larger of the two, not the sum. Each extractor's log only measures the
+Python process (598 MB at most, in `mb_release`). The directory name
+(`2026-12-03`) is the version it is published with (with suffix `-N` if it already exists).
 
 ### API
 
-| Ruta | Devuelve |
+| Route | Returns |
 |---|---|
-| `GET /v1/artists/{mbid}` | perfil y procedencia |
-| `GET /v1/artists?q=nombre` | `found`, `ambiguous` con candidatos, o 404 |
-| `GET /v1/albums/{rg_mbid}` | perfil de álbum y procedencia |
-| `GET /v1/artists/{mbid}/albums?limit=100&offset=0` | álbumes del artista por primera fecha |
-| `GET /v1/albums?artist={mbid}&q=título` | `found`, `ambiguous` con candidatos, o 404 |
-| `GET /v1/tracks/{recording_mbid o entity_id}` | perfil de un track de la biblioteca |
-| `GET /v1/tags/normalize?q=80s%20spanish%20rap` | descompone el tag en `genres`, `eras`, `origin_countries`, `labels`, `scenes`, `moods` y `sonic_traits` |
-| `GET /v1/labels?q=` | sellos destacados con nombre o alias que contiene `q`, con discos por rol y artistas |
-| `GET /v1/labels/{slug}` | un sello, con sus MBID e IDs de Discogs |
-| `GET /v1/labels/{slug}/albums?role=original&limit=100&offset=0` | sus álbumes por primera fecha; `role` es `original` (por defecto), `reissue` o `undated`, repetible; `min_confidence` (`low` por defecto, `medium`, `high`) filtra por la confianza de la relación |
-| `GET /v1/labels/{slug}/artists?limit=100&offset=0` | artistas con algún disco `original`, primero el que más tiene, cada uno con la mejor confianza de esos discos; con `min_confidence` solo cuentan los que la alcanzan |
-| `GET /v1/scenes?q=` y `GET /v1/scenes/{slug}` | escenas, con sus años (solo las revisadas) y artistas |
-| `GET /v1/scenes/{slug}/albums?limit=100&offset=0` | álbumes de sus artistas publicados dentro de los años de la escena; ninguno si no tiene años |
-| `GET /v1/scenes/{slug}/artists?limit=100&offset=0` | sus artistas, primero los más prolíficos, con cuántos álbumes tienen dentro de los años |
-| `POST /v1/artists/batch` | hasta 200 artistas por `id` y `name`; cada resultado indica `name_match` |
-| `POST /v1/albums/batch` | hasta 200 álbumes por `id` (`release-group`), `title` y `artist`, y opcionalmente `release_mbid` (tu copia); indica `title_match` y `artist_match` |
-| `GET /v1/health` | versión, recuentos (artistas, álbumes, tracks) y fuentes ausentes |
+| `GET /v1/artists/{mbid}` | profile and provenance |
+| `GET /v1/artists?q=name` | `found`, `ambiguous` with candidates, or 404 |
+| `GET /v1/albums/{rg_mbid}` | album profile and provenance |
+| `GET /v1/artists/{mbid}/albums?limit=100&offset=0` | the artist's albums by first date |
+| `GET /v1/albums?artist={mbid}&q=title` | `found`, `ambiguous` with candidates, or 404 |
+| `GET /v1/tracks/{recording_mbid or entity_id}` | profile of a track: the library's own row if it has one, else the MusicBrainz recording (no audio analysis: `audio` is all `null` and `moods` empty) |
+| `GET /v1/tracks?artist={mbid}&q=title` | `found`, `ambiguous` with candidates (`id`, `title`, `album`, `first_date`) or 404; the title must match exactly once normalized |
+| `GET /v1/tags/normalize?q=80s%20spanish%20rap` | breaks the tag down into `genres`, `eras`, `origin_countries`, `labels`, `scenes`, `moods` and `sonic_traits` |
+| `GET /v1/labels?q=` | featured labels whose name or alias contains `q`, with records by role and artists |
+| `GET /v1/labels/{slug}` | one label, with its MBIDs and Discogs IDs |
+| `GET /v1/labels/{slug}/albums?role=original&limit=100&offset=0` | its albums by first date; `role` is `original` (default), `reissue` or `undated`, repeatable; `min_confidence` (`low` by default, `medium`, `high`) filters by the confidence of the relation |
+| `GET /v1/labels/{slug}/artists?limit=100&offset=0` | artists with at least one `original` record, the one with the most first, each with the best confidence of those records; with `min_confidence` only those that reach it count |
+| `GET /v1/scenes?q=` and `GET /v1/scenes/{slug}` | scenes, with their years (only the reviewed ones) and artists |
+| `GET /v1/scenes/{slug}/albums?limit=100&offset=0` | albums by its artists released within the scene's years; none if it has no years |
+| `GET /v1/scenes/{slug}/artists?limit=100&offset=0` | its artists, the most prolific first, with how many albums they have within the years |
+| `POST /v1/artists/batch` | up to 200 artists by `id` and `name`; each result indicates `name_match` |
+| `POST /v1/albums/batch` | up to 200 albums by `id` (`release-group`), `title` and `artist`, and optionally `release_mbid` (your copy); indicates `title_match` and `artist_match` |
+| `POST /v1/tracks/batch` | up to 200 tracks, each by `id` (recording MBID or entity ID) or by its `artist` MBID and exact `title`; by `id` it also indicates `title_match` and `artist_match` when you send them, and a name lookup can answer `ambiguous` |
+| `GET /v1/health` | version, counts (artists, albums, tracks, recordings) and missing sources |
 
-La API escucha en `127.0.0.1` salvo que se indique `--host`; no tiene autenticación, así
-que fuera de esta máquina solo debe ser accesible en una red privada. La imagen
-(`docker build -t crate-brain:dev .`, con la base fijada por digest) lleva el código y las
-dependencias de `requirements-service.txt`, sin datos: arranca en `0.0.0.0:8077` como
-usuario sin privilegios, lee `/catalog/catalog.sqlite` y anota las consultas sin
-respuesta en `/state/misses.jsonl`.
+The API listens on `127.0.0.1` unless `--host` is given; it has no authentication, so
+outside this machine it must only be reachable on a private network. The image
+(`docker build -t crate-brain:dev .`, with the base pinned by digest) carries the code and
+the dependencies of `requirements-service.txt`, without data: it starts on `0.0.0.0:8077` as an
+unprivileged user, reads `/catalog/catalog.sqlite` and records unanswered queries in
+`/state/misses.jsonl`.
 
-**CI e imagen.** `.github/workflows/tests.yml` ejecuta `pytest -q` (sin volcados, sin
-Postgres y sin secretos) en cada PR y en cada push a `main`. `build-image.yml` construye
-la imagen para `linux/amd64` y `linux/arm64` y la publica en
-`ghcr.io/<owner>/crate-brain` con una única etiqueta, el SHA completo del commit, y
-escribe el digest de la lista en el resumen del trabajo para fijarlo en Crate.
-**Fusionar en `main` publica la imagen** y necesita permiso expreso (ver `AGENTS.md`).
-Ninguno de los dos workflows se ha ejecutado todavía y no hay imagen publicada; el build
-`arm64` solo corre en el runner nativo de GitHub, no se ha probado en local.
+**CI and image.** `.github/workflows/tests.yml` runs `pytest -q` (without dumps, without
+Postgres and without secrets) on every PR and on every push to `main`. `build-image.yml` builds
+the image for `linux/amd64` and `linux/arm64` and publishes it to
+`ghcr.io/<owner>/crate-brain` with a single tag, the commit's full SHA, and
+writes the digest of the list in the job summary so it can be pinned in Crate.
+**Merging into `main` publishes the image** and needs express permission (see `AGENTS.md`).
+Neither of the two workflows has been run yet and there is no published image; the `arm64`
+build only runs on GitHub's native runner, it has not been tested locally.
 
-#### Métricas
+#### Metrics
 
-El servicio expone métricas de Prometheus en un puerto aparte del de la API, apagado por
-defecto:
+The service exposes Prometheus metrics on a port separate from the API's, off by
+default:
 
 ```sh
 .venv/bin/python -m src.service.app --metrics-port 9108 \
-  --status-file /ruta/a/status/status.json
+  --status-file /path/to/status/status.json
 ```
 
-- `--metrics-port` (0 = apagado) y `--metrics-host` (por defecto `127.0.0.1`). Como la
-  API, no tiene autenticación: en una red privada.
-- `--status-file` es el `status/status.json` del activador; sin él no hay métricas de
-  activación.
-- La imagen lo abre en el puerto 9200 (`--metrics-host 0.0.0.0 --metrics-port 9200
-  --status-file /catalog/status/status.json`). No lo publiques: alcánzalo solo desde la
-  red interna de métricas.
+- `--metrics-port` (0 = off) and `--metrics-host` (default `127.0.0.1`). Like the
+  API, it has no authentication: keep it on a private network.
+- `--status-file` is the activator's `status/status.json`; without it there are no
+  activation metrics.
+- The image opens it on port 9200 (`--metrics-host 0.0.0.0 --metrics-port 9200
+  --status-file /catalog/status/status.json`). Do not publish it: reach it only from the
+  internal metrics network.
 
-Los nombres, tipos y valores de etiqueta son un contrato que lee Crate
-(`METRIC_NAMES` en `src/service/metrics.py`; todos empiezan por `crate_brain_`):
+The names, types and label values are a contract that Crate reads
+(`METRIC_NAMES` in `src/service/metrics.py`; all of them start with `crate_brain_`):
 
-| Métrica | Qué cuenta |
+| Metric | What it counts |
 |---|---|
-| `http_requests_total` (`route`, `method`, `status_class`) y `http_request_duration_seconds` (`route`) | peticiones; `route` es la plantilla de FastAPI (`/v1/artists/{artist_id}`) o `other`, nunca la ruta pedida |
-| `batch_items` (`kind`) | tamaño de las peticiones por lotes (cubetas 1–200) |
-| `lookups_total` (`kind`, `outcome`) | consultas encontradas y no encontradas |
-| `batch_mismatches_total` (`kind`, `field`) | elementos de un lote cuyo nombre o título no coincide con el catálogo |
-| `catalog_available`, `catalog_info` (`version`), `catalog_version_timestamp_seconds`, `catalog_loaded_timestamp_seconds`, `catalog_entities` (`kind`) | versión servida, su fecha (00:00 UTC; sin ella, si la versión no es una fecha), la modificación del fichero y los recuentos de `meta` |
-| `activation_state` (`state`) y `activation_timestamp_seconds` | último resultado del activador (`active`, `rejected`, `rolled_back`) |
-| `miss_log_bytes` y `miss_log_write_errors_total` | tamaño del registro de fallos y escrituras fallidas |
+| `http_requests_total` (`route`, `method`, `status_class`) and `http_request_duration_seconds` (`route`) | requests; `route` is the FastAPI template (`/v1/artists/{artist_id}`) or `other`, never the requested path |
+| `batch_items` (`kind`: `artist`, `album`, `track`) | size of batch requests (buckets 1–200) |
+| `lookups_total` (`kind`, `outcome`) | lookups found and not found; `kind` is one of a closed set (`batch_artist`, `batch_album`, `batch_track`, `name`, `id`, `album_id`, `album_title`, `artist_albums`, `track`, `track_title`) |
+| `batch_mismatches_total` (`kind`, `field`) | items in a batch whose name or title does not match the catalog |
+| `catalog_available`, `catalog_info` (`version`), `catalog_version_timestamp_seconds`, `catalog_loaded_timestamp_seconds`, `catalog_entities` (`kind`) | served version, its date (00:00 UTC; absent if the version is not a date), the file's modification time and the counts from `meta` |
+| `activation_state` (`state`) and `activation_timestamp_seconds` | last result of the activator (`active`, `rejected`, `rolled_back`) |
+| `miss_log_bytes` and `miss_log_write_errors_total` | size of the miss log and failed writes |
 
-El catálogo se lee de `meta` al recoger, con caché por fichero (inodo, mtime y tamaño),
-así que una versión nueva se refleja sin reiniciar. Si no se puede leer, `catalog_available`
-vale 0 y la exposición sigue funcionando. Las métricas nunca cambian una respuesta: un
-fallo al anotarlas se ignora.
+The catalog is read from `meta` at collection time, cached per file (inode, mtime and size),
+so a new version is reflected without restarting. If it cannot be read, `catalog_available`
+is 0 and the exposition keeps working. The metrics never change a response: a
+failure to record them is ignored.
 
-En la normalización de tags, `origin_countries` sale de `src/merge/demonyms.py`:
-gentilicios en inglés y español, adjetivos y nombres de regiones (`vasco`, `catalan`,
-`andaluz`, `sicilian`) y siglas (`uk`, `usa`, `EE.UU.`), con el país escrito como en
-`origin.country`. Un género que lleva el gentilicio (`french house`) conserva su nombre
-y da además el país. No dan país las regiones de varios países (`latin`, `african`,
-`scandinavian`), `americana`, un adjetivo que nombra el idioma (`rap en español`,
-`spanish vocals`, `german audiobooks`) ni `andalusian classical` y `jungle dutch`, que no vienen de donde
-dice su nombre. Las décadas valen también en español (`años 90`, `de los ochenta`). Una
-escena revisada añade los países de sus lugares y las décadas que tocan sus años (`rock
-radical vasco`, 1980–1990, da Spain, `1980s` y `1990s`); una década escrita en el tag
-tiene preferencia. Todo describe el tag y no cambia ningún artista. No reconoce ciudades.
+In tag normalization, `origin_countries` comes from `src/merge/demonyms.py`:
+demonyms in English and Spanish, adjectives and region names (`vasco`, `catalan`,
+`andaluz`, `sicilian`) and abbreviations (`uk`, `usa`, `EE.UU.`), with the country written as in
+`origin.country`. A genre that carries the demonym (`french house`) keeps its name
+and also gives the country. Regions spanning several countries (`latin`, `african`,
+`scandinavian`), `americana`, an adjective that names the language (`rap en español`,
+`spanish vocals`, `german audiobooks`) and `andalusian classical` and `jungle dutch`, which do not come from where
+their name says, give no country. Decades also work in Spanish (`años 90`, `de los ochenta`). A
+reviewed scene adds the countries of its places and the decades that its years touch (`rock
+radical vasco`, 1980–1990, gives Spain, `1980s` and `1990s`); a decade written in the tag
+takes precedence. All of this describes the tag and does not change any artist. It does not recognize cities.
 
-`labels` son los sellos destacados que nombra el tag (ver «Sellos destacados»): el nombre
-de la faceta y sus alias (`sub pop` → `sub pop`, `sub pop records`). Ningún otro sello se
-reconoce. Cada entrada dice cómo vale en un tag (`src/merge/labels.py`):
+`labels` are the featured labels that the tag names (see "Featured labels"): the facet's
+name and its aliases (`sub pop` → `sub pop`, `sub pop records`). No other label is
+recognized. Each entry says how it applies in a tag (`src/merge/labels.py`):
 
-- `anywhere`: cualquiera de sus grafías, con o sin marca (`records`, `record`,
-  `recordings`, `discos` o `label`), en cualquier parte del tag;
-- `marked`, para nombres que también son palabras corrientes: el tag entero igual a una
-  grafía, o una grafía con marca. Si el nombre es una sola palabra, la marca solo vale al
-  principio del tag (`sun records` sí, `blue sun records` no).
+- `anywhere`: any of its spellings, with or without a marker (`records`, `record`,
+  `recordings`, `discos` or `label`), anywhere in the tag;
+- `marked`, for names that are also ordinary words: the whole tag equal to one
+  spelling, or a spelling with a marker. If the name is a single word, the marker is only valid at the
+  start of the tag (`sun records` yes, `blue sun records` no).
 
-Una entrada con `takes_genre` se queda con el género de su nombre (`sub pop grunge` →
-`grunge`, sin `pop`). El tag entero de un sello `marked` basta, así que tags que quizá
-no hablen del sello (`sarah`, `sun`, `chess`) dan sello. La entrada `munster` es
-`anywhere` y se compara sin diéresis: `münster` la nombra también dentro de un tag más
-largo. Un catálogo anterior a los sellos destacados responde `labels: []`.
+An entry with `takes_genre` keeps the genre of its name (`sub pop grunge` →
+`grunge`, without `pop`). The whole tag of a `marked` label is enough, so tags that perhaps
+do not talk about the label (`sarah`, `sun`, `chess`) give a label. The `munster` entry is
+`anywhere` and is compared without the diaeresis: `münster` names it also inside a longer
+tag. A catalog built before featured labels answers `labels: []`.
 
-Las rutas por lotes reciben `{"items": [...]}` y devuelven `{"catalog_version",
-"results"}` en el orden pedido, con `status` (`found` o `not_found`), `profile`, `meta` y
-las coincidencias, que son `null` si no se encontró. Un nombre coincide si, normalizado,
-es un nombre o alias del artista. Lo no encontrado va al registro de consultas.
+The batch routes receive `{"items": [...]}` and return `{"catalog_version",
+"results"}` in the requested order, with `status` (`found` or `not_found`; a track asked by artist and
+title can also be `ambiguous`, with its `alternatives`), `profile`, `meta` and
+the matches, which are `null` if nothing was found. A name matches if, normalized,
+it is a name or alias of the artist. What is not found goes to the lookup log.
 
-Todas las consultas de artistas, álbumes y tracks responden con `status`, `profile`,
-`meta` y `alternatives`:
+All the artist, album and track queries respond with `status`, `profile`,
+`meta` and `alternatives`:
 
-- En un álbum, `meta` lleva `id`, `catalog_version`, `first_date` (la del
-  `release-group`; su década solo vale si hay faceta `decade`), `official` (`null` si el
-  catálogo se construyó sin releases) y `facets`. En un track, `id` (su `entity_id`),
-  `catalog_version` y `facets`.
-- La lista de álbumes de un artista añade `total`, `limit` (1 a 500), `offset` y
-  `albums`, cada uno con su `profile` y su `meta`; arriba, `profile` es `null` y `meta`
-  identifica al artista. El orden es por primera fecha: una fecha parcial cuenta como el
-  final de su periodo y los álbumes sin fecha van al final. Un artista conocido sin
-  álbumes da una lista vacía; uno desconocido, 404.
-- La búsqueda por título exige artista y título (hasta 200 caracteres cada uno) y
-  compara el título normalizado entero, sin búsqueda aproximada. Solo un candidato único
-  es `found`; con varios (un álbum y un sencillo homónimos, por ejemplo) devuelve
-  `ambiguous` con hasta 10, cada uno con `id`, `album`, `artist`, `primary_type`,
-  `secondary_types`, `first_date` y `official`.
-- Un catálogo publicado antes de que hubiera álbumes y tracks se sigue sirviendo:
-  `health` cuenta 0, las consultas dan 404 y las listas salen vacías.
+- In an album, `meta` carries `id`, `catalog_version`, `first_date` (that of the
+  `release-group`; its decade only counts if there is a `decade` facet), `official` (`null` if the
+  catalog was built without releases) and `facets`. In a track, `id` (its `entity_id`),
+  `catalog_version` and `facets`.
+- An artist's album list adds `total`, `limit` (1 to 500), `offset` and
+  `albums`, each with its `profile` and its `meta`; at the top, `profile` is `null` and `meta`
+  identifies the artist. The order is by first date: a partial date counts as the
+  end of its period and albums without a date go last. A known artist without
+  albums gives an empty list; an unknown one, 404.
+- The search by title requires artist and title (up to 200 characters each) and
+  compares the whole normalized title, with no fuzzy search. Only a single candidate
+  is `found`; with several (an album and a single of the same name, for example) it returns
+  `ambiguous` with up to 10, each with `id`, `album`, `artist`, `primary_type`,
+  `secondary_types`, `first_date` and `official`.
+- A catalog published before there were albums and tracks is still served:
+  `health` counts 0, the queries give 404 and the lists come out empty.
 
-Las consultas sin respuesta se anotan en `data/processed/service/misses.jsonl` (`kind`:
-`id`, `name`, `album_id`, `album_title` —con `artist`—, `artist_albums`, `track`, `label`
-o `scene`). Si no se puede escribir, la respuesta sigue siendo 404 y la API deja un aviso
-en su registro.
+Queries without an answer are recorded in `data/processed/service/misses.jsonl` (`kind`:
+`id`, `name`, `album_id`, `album_title` —with `artist`—, `artist_albums`, `track`, `label`
+or `scene`). If it cannot be written, the response is still 404 and the API leaves a warning
+in its log.
 
-El registro tiene tope: al superar `--miss-log-max-bytes` (64 MiB por defecto; 0 = sin
-tope) pasa a `misses.jsonl.1`, sustituyendo la copia anterior, y empieza uno nuevo. Solo
-se conserva esa copia, así que quien lo analice debe leer ambos ficheros. Si la rotación
-falla, la respuesta no cambia: se avisa y cuenta en `miss_log_write_errors_total`.
+The log has a cap: when it exceeds `--miss-log-max-bytes` (64 MiB by default; 0 = no
+cap) it becomes `misses.jsonl.1`, replacing the previous copy, and a new one is started. Only
+that copy is kept, so whoever analyzes it must read both files. If the rotation
+fails, the response does not change: a warning is given and it is counted in `miss_log_write_errors_total`.
 
-`src.eval.run_eval` mide además la latencia de álbumes (por ID, por título y la lista del
-artista) y de tracks, cuántos artistas y álbumes tienen sellos (`label_coverage`) y
-cuántos recording MBID de la biblioteca resuelve la API (`local_recording_resolution`,
-que lee `library_tracks` de Postgres).
+`src.eval.run_eval` also measures the latency of albums (by ID, by title and the
+artist's list) and of tracks, how many artists and albums have labels (`label_coverage`) and
+how many library recording MBIDs the API resolves (`local_recording_resolution`,
+which reads `library_tracks` from Postgres).
 
-Medido el 2026-12-03 con datos sintéticos (2.000.000 de álbumes y 137.000 tracks, en
-tmpfs; no con los volcados): construcción en 57 s, memoria máxima 696 MB (607 MB con
-500.000 álbumes), catálogo de 3,5 GB. En serie y en proceso, p95 de 3,4 ms por ID,
-título o track, 14 ms para una página de 100 álbumes de un artista con 60.000 y 41 ms
-para una de 500. Las medidas con los datos reales están en «Resultados».
+Measured on 2026-12-03 with synthetic data (2,000,000 albums and 137,000 tracks, in
+tmpfs; not with the dumps): build in 57 s, peak memory 696 MB (607 MB with
+500,000 albums), catalog of 3.5 GB. Serially and in-process, p95 of 3.4 ms by ID,
+title or track, 14 ms for a page of 100 albums of an artist with 60,000 and 41 ms
+for one of 500. The measurements with the real data are in "Results".
 
-`src.merge.build_canonical.changed_artists(anterior, nuevo)` compara dos directorios
-canónicos (`canonical/`) y devuelve los artistas añadidos, cambiados y eliminados.
+`src.merge.build_canonical.changed_artists(previous, new)` compares two canonical
+directories (`canonical/`) and returns the added, changed and removed artists.
 
-### Facetas
+### Facets
 
-Con un catálogo construido con este código, `meta` de artistas, álbumes y tracks lleva
-`facet_values`: una lista de valores con `dimension` (`origin`, `era`, `scene`, `label` o
-`version`), `slug`, `name`, `confidence`, `sources` y, en los sellos, `role` y
-`label_mbid`. Se derivan al responder (`src/merge/facet_values.py`); sin evidencia no hay
-valor.
+With a catalog built with this code, `meta` of artists, albums and tracks carries
+`facet_values`: a list of values with `dimension` (`origin`, `era`, `scene`, `label` or
+`version`), `slug`, `name`, `confidence`, `sources` and, in labels, `role` and
+`label_mbid`. They are derived when answering (`src/merge/facet_values.py`); without evidence there is no
+value.
 
-| | Artista | Álbum | Track |
+| | Artist | Album | Track |
 |---|---|---|---|
-| `origin` | ciudad y país | los del artista | los del artista |
-| `era` | décadas principales: las que reúnen al menos el 15 % de sus álbumes de estudio y EP, como máximo 4 | la de su primera publicación | la de su álbum |
-| `scene` | las del perfil | las del artista con años revisados, si el álbum cae dentro | las de su álbum |
-| `label` | los de sus discos `original`, primero el de más discos | los propios, con rol; nunca los del artista | los de su álbum |
-| `version` | | tipo del `release-group` (`studio`, `live`, `compilation`, `ep`…) y, con `release_mbid`, la edición de tu copia | las de su álbum y las marcas del título (`live`, `remix`, `demo`, `acoustic`), con confianza baja |
+| `origin` | city and country | those of the artist | those of the artist |
+| `era` | main decades: those that gather at least 15% of its studio albums and EPs, at most 4 | that of its first release | that of its album |
+| `scene` | those of the profile | those of the artist with reviewed years, if the album falls within them | those of its album |
+| `label` | those of its `original` records, the one with the most records first | its own, with role; never those of the artist | those of its album |
+| `version` | | type of the `release-group` (`studio`, `live`, `compilation`, `ep`…) and, with `release_mbid`, the edition of your copy | those of its album and the title markers (`live`, `remix`, `demo`, `acoustic`), with low confidence |
 
-La edición de tu copia (`original edition` o `later edition`) solo se pide por el lote de
-álbumes, compara su año con el primero del grupo y tiene confianza media; un
-`release_mbid` desconocido, de otro grupo o sin fecha no añade nada.
+The edition of your copy (`original edition` or `later edition`) is only requested through the
+album batch, compares its year with the first of the group and has medium confidence; an
+unknown `release_mbid`, one from another group or one without a date adds nothing.
 
-### Sellos destacados
+### Featured labels
 
-Solo estos sellos dan faceta, relaciones disco–sello, navegación y sellos en los tags.
-El registro es `src/merge/featured_labels.toml`: por entrada, `facet`, `mbids` de
-MusicBrainz, `discogs_ids` (además de los enlazados desde ellos), `aliases`, `tag_match`,
-`takes_genre` y `reviewed`. Solo las entradas con `reviewed = true` tienen efecto. Hoy
-hay 77, validadas el 2026-12-05 como muestra inicial. El campo `labels` de los perfiles no
-cambia: sigue saliendo de todos los lanzamientos.
+Only these labels give a facet, record–label relationships, navigation and labels in the tags.
+The registry is `src/merge/featured_labels.toml`: per entry, `facet`, MusicBrainz
+`mbids`, `discogs_ids` (in addition to those linked from them), `aliases`, `tag_match`,
+`takes_genre` and `reviewed`. Only entries with `reviewed = true` take effect. Today
+there are 77, validated on 2026-12-05 as an initial sample. The `labels` field of the profiles does not
+change: it still comes from all the releases.
 
-Para cada `release-group` y sello se miran **todas** las ediciones oficiales de
-MusicBrainz y las de Discogs del master enlazado (`src/merge/memberships.py`):
+For each `release-group` and label, **all** the official MusicBrainz editions
+and those of the linked Discogs master are examined (`src/merge/memberships.py`):
 
-- `original`: el sello está en alguna edición del primer año (MusicBrainz o Discogs).
-  Confianza alta si está en la mayoría de las ediciones de MusicBrainz de ese año, media
-  si en minoría y baja si solo lo dice Discogs. Las licencias del primer año cuentan.
-- `reissue`: solo en ediciones posteriores.
-- `undated`: sin fechas suficientes.
+- `original`: the label is in some edition of the first year (MusicBrainz or Discogs).
+  High confidence if it is in the majority of the MusicBrainz editions of that year, medium
+  if in a minority and low if only Discogs says so. First-year licenses count.
+- `reissue`: only in later editions.
+- `undated`: without enough dates.
 
-Para revisar la lista:
+To review the list:
 
-1. Genera el informe sobre un snapshot con su `canonical/` (solo lectura). Nombra
-   artistas de la biblioteca: escríbelo fuera del repositorio y no lo versiones.
+1. Generate the report on a snapshot with its `canonical/` (read-only). It names
+   library artists: write it outside the repository and do not version it.
 
    ```sh
    .venv/bin/python -m src.eval.label_report \
      --snapshot-dir data/processed/snapshots/auto/2026-12-04 \
-     --out /ruta/fuera/del/repo/label-report.md      # --overwrite para regenerarlo
+     --out /path/outside/the/repo/label-report.md      # --overwrite to regenerate it
    ```
 
-2. Ajusta el registro y marca `reviewed`.
-3. Reconstruye a mano (fusión y catálogo), con permiso. **El actualizador no detecta
-   cambios del registro ni del código de fusión**: sin reconstruir, un sello nuevo no
-   tiene efecto hasta la siguiente ejecución con volcados nuevos.
+2. Adjust the registry and mark `reviewed`.
+3. Rebuild by hand (merge and catalog), with permission. **The updater does not detect
+   changes to the registry or to the merge code**: without rebuilding, a new label has no
+   effect until the next run with new dumps.
 
-**Con el temporizador mensual activo, eso ocurre sin pedir permiso:** la primera
-ejecución que reconstruya con este código publica los sellos revisados, `facet_values` y
-los sellos en los tags (en local y, si el envío está configurado, en el servidor), esté o
-no medida la exactitud. Hoy no hay ningún temporizador instalado.
+**With the monthly timer active, that happens without asking for permission:** the first
+run that rebuilds with this code publishes the reviewed labels, `facet_values` and
+the labels in the tags (locally and, if the upload is configured, on the server), whether
+or not the accuracy has been measured. Today there is no timer installed.
 
-Para medir la exactitud, sobre un canónico construido con este código:
+To measure the accuracy, on a canonical built with this code:
 
 ```sh
 .venv/bin/python -m src.eval.accuracy_sample sample \
-  --snapshot-dir data/processed/snapshots/<snapshot> --out-dir /ruta/fuera/del/repo/muestra
-# rellena la columna correct de labels.csv y titles.csv con yes o no
-.venv/bin/python -m src.eval.accuracy_sample score /ruta/fuera/del/repo/muestra/labels.csv
+  --snapshot-dir data/processed/snapshots/<snapshot> --out-dir /path/outside/the/repo/sample
+# fill in the correct column of labels.csv and titles.csv with yes or no
+.venv/bin/python -m src.eval.accuracy_sample score /path/outside/the/repo/sample/labels.csv
 ```
 
-Escribe 200 relaciones disco–sello y 200 marcas de título de la biblioteca
-(`--size`, `--seed`) y no sobrescribe una muestra. Objetivo: 95 % en las relaciones.
+It writes 200 record–label relationships and 200 title markers from the library
+(`--size`, `--seed`) and does not overwrite a sample. Target: 95% on the relationships.
 
-Medido el 2026-12-05 sobre `auto/2026-12-04` con el registro actual (solo lectura,
-prioridad baja): el informe tardó 18 s con 1,8 GB de memoria máxima; las 77 entradas
-tienen discos y ningún MBID falta en el volcado. De los discos de la biblioteca con rol
-`original` en algún sello (relaciones disco–sello, un disco puede contar en varios),
-1.276 tienen confianza alta, 317 media y 136 baja. Varios sellos fuera del registro se
-llaman como uno de dentro y tienen muchas ediciones en MusicBrainz (`Rough Trade` 957,
+Measured on 2026-12-05 on `auto/2026-12-04` with the current registry (read-only,
+low priority): the report took 18 s with 1.8 GB of peak memory; all 77 entries
+have records and no MBID is missing from the dump. Of the library records with role
+`original` in some label (record–label relationships, a record can count for several),
+1,276 have high confidence, 317 medium and 136 low. Several labels outside the registry
+are named like one inside and have many editions in MusicBrainz (`Rough Trade` 957,
 `Domino` 553, `Nuclear Blast Records` 297, `Trax` 164, `Def Jam Recordings` 117,
-`Revelation` 115, `Victory` 105, `Chess` 69): sin revisar si son divisiones que añadir u
-homónimos.
+`Revelation` 115, `Victory` 105, `Chess` 69): not reviewed whether they are divisions to add or
+namesakes.
 
-### Escenas
+### Scenes
 
-Una escena es un lugar, una época y un sonido (Madchester, el punk del East Bay); las
-subculturas y las ideologías no cuentan. El diccionario está en `src/merge/scenes.toml`:
-por escena, `name`, `aliases`, `places` (país y ciudad opcional, escritos como los publica
-el catálogo), `genres` (nombres de la taxonomía), `first_year`, `last_year` opcional y
-`reviewed`. Un género puede ser el propio nombre de la escena. Solo las entradas con
-`reviewed = true` tienen efecto:
+A scene is a place, an era and a sound (Madchester, East Bay punk); subcultures
+and ideologies do not count. The dictionary is in `src/merge/scenes.toml`:
+per scene, `name`, `aliases`, `places` (country and optional city, written as the
+catalog publishes them), `genres` (taxonomy names), `first_year`, optional `last_year` and
+`reviewed`. A genre can be the scene's own name. Only entries with
+`reviewed = true` take effect:
 
-- Sus nombres y alias dan la escena en tags y P135, salvo los que ya son un género, un
-  mood o un rasgo: esos siguen siéndolo y la escena solo sale de la regla. Los nueve
-  nombres que la taxonomía ya reconocía (`SCENES` en `taxonomy.py`) se siguen
-  reconociendo sin revisión.
-- La regla (fuente `scene_rule`, confianza media; baja con `name_match`) solo da escenas
-  a grupos: país igual (y ciudad, si el lugar la tiene), algún género de la escena,
-  alguna década activa que solape sus años y un debut (formación o primer lanzamiento
-  que cuenta para la época) no posterior a `last_year`. Las personas y los demás tipos
-  solo reciben escenas por tag o P135.
-- Como máximo 5 escenas, primero las de tag o P135.
+- Their names and aliases give the scene in tags and P135, except those that are already a genre, a
+  mood or a trait: those remain so and the scene only comes from the rule. The nine
+  names that the taxonomy already recognized (`SCENES` in `taxonomy.py`) continue to be
+  recognized without review.
+- The rule (source `scene_rule`, medium confidence; low with `name_match`) only gives scenes
+  to groups: same country (and city, if the place has one), some genre of the scene,
+  some active decade that overlaps its years and a debut (formation or first release
+  that counts for the era) no later than `last_year`. People and the other types
+  only receive scenes by tag or P135.
+- At most 5 scenes, those from tag or P135 first.
 
-El borrador actual tiene 105 escenas y una revisada, el rock radical vasco. En el
-catálogo publicado hay escena en 844 artistas (23 de la biblioteca): la revisada en 36 (8
-de la biblioteca) y, el resto, por tags y P135. Para revisar el borrador contra un catálogo publicado y un snapshot con `mb_artist` y `mb_release_group` completos (solo
-lectura; de `mb_release` toma el estado oficial y nunca lee `discogs_release`):
+The current draft has 105 scenes and one reviewed, Basque radical rock. In the
+published catalog there is a scene on 844 artists (23 from the library): the reviewed one on 36 (8
+from the library) and, the rest, by tags and P135. To review the draft against a published catalog and a snapshot with `mb_artist` and `mb_release_group` complete (read-only; from `mb_release` it takes the official status and never reads `discogs_release`):
 
 ```sh
 .venv/bin/python -m src.eval.scene_report --catalog data/processed/catalog/catalog.sqlite \
   --snapshot-dir data/processed/snapshots/phase2b/2026-12-03 \
-  --out data/processed/reports/scenes-draft-5.md     # --overwrite para regenerarlo
+  --out data/processed/reports/scenes-draft-5.md     # --overwrite to regenerate it
 ```
 
-El informe a revisar es `data/processed/reports/scenes-draft-5.md`, generado el
-2026-12-04 con el catálogo `2026-12-03-5` y `phase2b/2026-12-03`. Sumando las 105
-definiciones, la regla alcanzaría 2.228 coincidencias de grupo, 73 de ellas de grupos de
-la biblioteca; un grupo que cumple varias definiciones cuenta varias veces, así que no
-son grupos distintos. Los anteriores (`scenes-draft.md` a `scenes-draft-4.md`) quedan
-superados; los dos primeros todavía dicen que una definición descartada se borra: no lo
-hagas.
+The report to review is `data/processed/reports/scenes-draft-5.md`, generated on
+2026-12-04 with the catalog `2026-12-03-5` and `phase2b/2026-12-03`. Adding up the 105
+definitions, the rule would reach 2,228 group matches, 73 of them from library
+groups; a group that meets several definitions counts several times, so they
+are not distinct groups. The earlier ones (`scenes-draft.md` to `scenes-draft-4.md`) are
+superseded; the first two still say that a discarded definition is deleted: do not
+do it.
 
-El informe da por definición, revisada o no, cuántos grupos cumplen la regla, cuántos
-son de la biblioteca, cuántos quedan fuera por debutar tarde y cuántos artistas no son
-grupos. Muestra los 10 grupos con más `release-group` y una muestra del resto, con el
-género que coincide y el año de debut, y avisa de lugares o géneros que el catálogo no
-publica y de nombres que hoy son un género. Con un catálogo sin álbumes avisa además de
-que puede ser anterior a las reglas de la fase 2. Para aprobar una escena, pon
-`reviewed = true` en su entrada; se aplica en la siguiente fusión. Para descartarla,
-**déjala con `reviewed = false`**, que no tiene ningún efecto, y no borres la entrada:
-una prueba exige entre 100 y 150 definiciones y hay 105.
+The report gives, per definition, reviewed or not, how many groups meet the rule, how many
+are from the library, how many are left out for debuting late and how many artists are not
+groups. It shows the 10 groups with the most `release-group` and a sample of the rest, with the
+matching genre and the debut year, and warns of places or genres that the catalog does not
+publish and of names that today are a genre. With a catalog without albums it also warns
+that it may predate the phase 2 rules. To approve a scene, set
+`reviewed = true` in its entry; it applies in the next merge. To discard it,
+**leave it with `reviewed = false`**, which has no effect, and do not delete the entry:
+a test requires between 100 and 150 definitions and there are 105.
 
-### Álbumes
+### Albums
 
-`build_canonical` escribe también `canonical/albums.parquet` (`rg_mbid, artist_mbid,
-title_norm, first_date, official, profile_json, facets_json, content_hash`), un
-`AlbumProfile` por `release-group` (`src/merge/albums.py`):
+`build_canonical` also writes `canonical/albums.parquet` (`rg_mbid, artist_mbid,
+title_norm, first_date, official, profile_json, facets_json, content_hash`), one
+`AlbumProfile` per `release-group` (`src/merge/albums.py`):
 
-- El artista es el primer crédito. No dan álbum los grupos cuyo primer crédito es un
-  artista comodín (`Various Artists`, `[unknown]`…), ni los que no tienen título o un
-  primer crédito presente en `mb_artist`.
-- `genres` sale solo de los tags del propio grupo, con la regla de umbral de los
-  artistas (no se heredan del artista); `raw_genres`, hasta 20 tags con votos positivos.
-- `editions`: releases oficiales por fecha, como máximo 20. Una fecha parcial cuenta
-  como el final de su periodo: `1971` va después de todas las ediciones fechadas de 1971
-  y antes de 1972, y `1971-08` después de los días de agosto; sin fecha, al final. La
-  fecha se muestra tal como se publicó. Entre ediciones con la misma fecha de orden van
-  primero las que tienen lista de pistas, después las que tienen sello, después las del
-  número de pistas y el conjunto de sellos más repetidos entre ellas; el MBID solo hace
-  el orden determinista. Cada edición lleva sus sellos sin `[no label]` ni
-  `Not On Label`, el código de país de MusicBrainz y el master de Discogs del grupo,
-  solo si enlaza exactamente uno.
-- `track_count` es el de la primera edición; una edición sin lista de pistas da `null`.
-- Confianza: alta con géneros y release oficial, media con uno de los dos, baja sin
-  ninguno.
-- `facets_json` da fuente y confianza de `genres`, `decade` (primera fecha del grupo;
-  baja sin release oficial), `labels` (los de la primera edición; media), `editions`,
-  `track_count` (alta) y `discogs_master_id`. Si las ediciones empatadas con la primera
-  siguen sin ponerse de acuerdo (entre las que tienen pistas, o entre las que tienen
-  sello), `track_count` baja a media y `labels` a baja.
+- The artist is the first credit. Groups whose first credit is a wildcard
+  artist (`Various Artists`, `[unknown]`…) give no album, nor do those without a title or a
+  first credit present in `mb_artist`.
+- `genres` comes only from the group's own tags, with the artists' threshold rule
+  (they are not inherited from the artist); `raw_genres`, up to 20 tags with positive votes.
+- `editions`: official releases by date, at most 20. A partial date counts
+  as the end of its period: `1971` goes after all the dated editions of 1971
+  and before 1972, and `1971-08` after the days of August; without a date, last. The
+  date is shown as it was published. Among editions with the same sort date, first
+  go those with a track list, then those with a label, then those with the
+  track count and the label set most repeated among them; the MBID only makes
+  the order deterministic. Each edition carries its labels without `[no label]` or
+  `Not On Label`, the MusicBrainz country code and the group's Discogs master,
+  only if exactly one links.
+- `track_count` is that of the first edition; an edition without a track list gives `null`.
+- Confidence: high with genres and an official release, medium with one of the two, low with
+  neither.
+- `facets_json` gives source and confidence of `genres`, `decade` (first date of the group;
+  low without an official release), `labels` (those of the first edition; medium), `editions`,
+  `track_count` (high) and `discogs_master_id`. If the editions tied with the first one
+  still do not agree (among those with tracks, or among those with a
+  label), `track_count` drops to medium and `labels` to low.
 
-Sobre `phase2b/2026-12-03` (solo álbumes, DuckDB a 2 GB y 8 hilos, 2026-12-03): entre
-403 y 571 s y memoria máxima entre 1,88 y 2,34 GB en tres ejecuciones. 4.368.882
-álbumes de 4.673.291 grupos: se omiten 304.409, de ellos 301.563 por `Various Artists`
-o `[unknown]` y el resto por otros artistas comodín. Con géneros, 1.512.722; confianza
-alta 1.420.644, media 2.679.227 y baja 269.011; sin release oficial, 361.089. Por
-empates sin acuerdo, 75.289 `track_count` bajan a media y 47.348 `labels` a baja
-(108.120 álbumes en total). Parquet de 1,5 GB. La construcción real del 2026-12-04 dio
-los mismos totales de álbumes (4.368.882) y de álbumes con géneros (1.512.722).
+On `phase2b/2026-12-03` (albums only, DuckDB at 2 GB and 8 threads, 2026-12-03): between
+403 and 571 s and peak memory between 1.88 and 2.34 GB in three runs. 4,368,882
+albums out of 4,673,291 groups: 304,409 are omitted, of them 301,563 because of `Various Artists`
+or `[unknown]` and the rest because of other wildcard artists. With genres, 1,512,722; high
+confidence 1,420,644, medium 2,679,227 and low 269,011; without an official release, 361,089. Because of
+ties without agreement, 75,289 `track_count` drop to medium and 47,348 `labels` to low
+(108,120 albums in total). Parquet of 1.5 GB. The real build of 2026-12-04 gave
+the same totals of albums (4,368,882) and of albums with genres (1,512,722).
 
-### Tracks de la biblioteca
+### Library tracks
 
-`extract_local_library` guarda también la tabla `tracks`: una fila por grabación, huella
-o ID local (la consulta `TRACKS_SQL` de `build_music_entity_profiles.py`), leída por
-lotes. Cada track apunta al artista de la biblioteca con su nombre de artista (el del
-álbum si lo hay): el nombre exacto o, si no, el único que coincide sin mayúsculas ni
-espacios exteriores. Su release MBID es el propio y, si no tiene, el de su álbum. El
-snapshot anota si el enlace al artista fue sin el nombre exacto y cuál de los dos
-releases es. `build_canonical` escribe `canonical/tracks.parquet`
-(`entity_id, recording_mbid, artist_key, title_norm, profile_json, facets_json`) con un
-`TrackProfile` por track (`src/merge/tracks.py`); los que no tienen título o artista se
-omiten.
+`extract_local_library` also stores the `tracks` table: one row per recording, fingerprint
+or local ID (the `TRACKS_SQL` query of `build_music_entity_profiles.py`), read in
+batches. Each track points to the library artist by its artist name (the album's
+if there is one): the exact name or, failing that, the only one that matches ignoring case and
+outer whitespace. Its release MBID is its own and, if it has none, that of its album. The
+snapshot records whether the link to the artist was made without the exact name and which of the two
+releases it is. `build_canonical` writes `canonical/tracks.parquet`
+(`entity_id, recording_mbid, artist_key, title_norm, profile_json, facets_json`) with a
+`TrackProfile` per track (`src/merge/tracks.py`); those without a title or artist are
+omitted.
 
-- `artist_key` es la identidad local del artista: MBID o `local:<entity_uid>`.
-  `artist_mbid` es ese MBID, o `null` con `local:<entity_uid>`. Los dos son `null` sin
-  artista en la biblioteca o si su MBID es el de un artista comodín (el nombre se
-  conserva). Un track sin recording MBID ni huella se identifica como
-  `local-track:<entity_uid>`. Los dos `entity_uid` salen de la base de la biblioteca;
-  un `local_library` extraído sin ellos detiene la fusión.
-- `release_group_mbid` sale solo de `mb_release` por ese release MBID; nunca del título
-  ni del `release-group` que guarda la biblioteca.
-- `genres` lee el género del track (o de su álbum), partido por `, ; /`, con la
-  taxonomía del catálogo; `raw_genres` conserva el texto original.
-- `moods` sigue la regla del audio local de los artistas: puntuación de 0,5 o más,
-  `acoustic` y `electronic` no son moods, máximo 4, primero los más fuertes.
-- Confianza: alta con recording MBID y artist MBID, media solo con recording MBID, baja
-  sin él. Una unión por nombre la deja siempre en baja: la del artista de la biblioteca
-  con MusicBrainz, o la del track con el artista de la biblioteca sin mayúsculas ni
-  espacios exteriores (el nombre exacto no cuenta como unión por nombre).
-- `facets_json` da fuente y confianza de cada faceta no vacía: `genres`
-  (`local_library`, media), `audio` y `audio.moods` (`local_audio`, alta), `artist_mbid`
-  (`local_library`, alta; con alguna de esas uniones por nombre, `name_match` y baja) y
-  `release_group_mbid` (`musicbrainz_release` más `track_release_id`, alta, o
-  `album_release_id`, media). El resto de facetas no depende del artista.
+- `artist_key` is the artist's local identity: MBID or `local:<entity_uid>`.
+  `artist_mbid` is that MBID, or `null` with `local:<entity_uid>`. Both are `null` without
+  an artist in the library or if its MBID is that of a wildcard artist (the name is
+  kept). A track without recording MBID or fingerprint is identified as
+  `local-track:<entity_uid>`. Both `entity_uid` come from the library database;
+  a `local_library` extracted without them stops the merge.
+- `release_group_mbid` comes only from `mb_release` by that release MBID; never from the title
+  nor from the `release-group` that the library stores.
+- `genres` reads the genre of the track (or of its album), split by `, ; /`, with the
+  catalog taxonomy; `raw_genres` keeps the original text.
+- `moods` follows the rule of the artists' local audio: a score of 0.5 or more,
+  `acoustic` and `electronic` are not moods, maximum 4, strongest first.
+- Confidence: high with recording MBID and artist MBID, medium only with recording MBID, low
+  without it. A join by name always leaves it at low: that of the library artist
+  with MusicBrainz, or that of the track with the library artist ignoring case and outer
+  whitespace (the exact name does not count as a join by name).
+- `facets_json` gives source and confidence of each non-empty facet: `genres`
+  (`local_library`, medium), `audio` and `audio.moods` (`local_audio`, high), `artist_mbid`
+  (`local_library`, high; with either of those joins by name, `name_match` and low) and
+  `release_group_mbid` (`musicbrainz_release` plus `track_release_id`, high, or
+  `album_release_id`, medium). The rest of the facets do not depend on the artist.
 
-`build_music_entity_profiles.py` no cambia su salida.
+`build_music_entity_profiles.py` does not change its output.
 
-Medido el 2026-12-03 en un snapshot temporal con los demás orígenes de
-`phase2b/2026-12-03`: extracción de `local_library` en 35 s, memoria máxima 700 MB,
-136.681 tracks y 365 MB en disco (casi todo, huellas; una segunda extracción sobre la
-primera la sustituye sin restos). El paso de tracks (DuckDB a 2 GB y 8 hilos) tardó
-26 s, memoria máxima 938 MB: 136.662 perfiles (19 sin título o artista), 47.802 con
-recording MBID, 118.414 con release MBID y 118.185 con `release_group_mbid` (32.450 por
-el release del álbum), 133.585 con artist MBID (3.722 con `name_match`: 1.986 unidos por
-nombre a MusicBrainz y 1.736 a la biblioteca; 1.806 son `local:<id>` y 1.271 no tienen
-identidad: 1.117 sin artista en la biblioteca y 154 de comodines), 64.770 con géneros,
-128.550 con moods; confianza alta 44.105, media 1.733 y baja 90.824. Parquet de 33 MB.
+Measured on 2026-12-03 on a temporary snapshot with the other origins of
+`phase2b/2026-12-03`: `local_library` extraction in 35 s, peak memory 700 MB,
+136,681 tracks and 365 MB on disk (almost all of it fingerprints; a second extraction over the
+first replaces it without leftovers). The tracks step (DuckDB at 2 GB and 8 threads) took
+26 s, peak memory 938 MB: 136,662 profiles (19 without title or artist), 47,802 with
+recording MBID, 118,414 with release MBID and 118,185 with `release_group_mbid` (32,450 through
+the album's release), 133,585 with artist MBID (3,722 with `name_match`: 1,986 joined by
+name to MusicBrainz and 1,736 to the library; 1,806 are `local:<id>` and 1,271 have no
+identity: 1,117 without an artist in the library and 154 from wildcards), 64,770 with genres,
+128,550 with moods; high confidence 44,105, medium 1,733 and low 90,824. Parquet of 33 MB.
 
-En la construcción real del 2026-12-04, `extract_local_library` sobre `phase2b` leyó
-136.682 registros sin errores en 44 s (memoria máxima 704 MB; 136.681 tracks) y el
-canónico tiene 136.662 perfiles de track, 64.770 con géneros. El resto del desglose
-anterior no se ha vuelto a contar.
+In the real build of 2026-12-04, `extract_local_library` over `phase2b` read
+136,682 records without errors in 44 s (peak memory 704 MB; 136,681 tracks) and the
+canonical has 136,662 track profiles, 64,770 with genres. The rest of the breakdown
+above has not been counted again.
 
-## Actualizar con volcados nuevos
+## Updating with new dumps
 
 ```sh
-.venv/bin/python -m src.update.run --check          # solo informa: no descarga nada
-.venv/bin/python -m src.update.run                  # actualiza
-.venv/bin/python -m src.update.run --resume AAAA-MM-DD   # continúa la ejecución fallida
+.venv/bin/python -m src.update.run --check          # only reports: downloads nothing
+.venv/bin/python -m src.update.run                  # updates
+.venv/bin/python -m src.update.run --resume YYYY-MM-DD   # continues the failed run
+.venv/bin/python -m src.update.run --no-library --no-publish   # what `make catalog` runs
 ```
 
-La orden busca el volcado verificable más reciente de MusicBrainz, Discogs y Wikidata,
-lo descarga a `data/downloads/` (reanudable) y, **con la suma correcta, sustituye y borra
-para siempre el anterior**. Después extrae en `data/processed/snapshots/auto/<fecha>/`
-(las fuentes sin cambios se enlazan), exporta la biblioteca del Postgres local (si no
-responde, reutiliza la anterior), funde, construye y publica el catálogo con el límite de
-cobertura, y conserva **solo los dos snapshots automáticos completados más recientes**
-(los restos de ejecuciones fallidas se borran al completar una posterior); los hechos a
-mano no se tocan. Si no hay volcados ni extractores nuevos, no construye nada. Si algo
-falla, se detiene, no reintenta y el catálogo servido no cambia.
+The same, through the Makefile: `make check`, `make catalog` (no library, no publishing) and
+`make catalog-publish LIBRARY=auto` (publishes when `CRATE_BRAIN_PUSH_TARGET` is set). The
+machine whose catalog must keep its library tracks should set `CRATE_BRAIN_LIBRARY=required`
+in its `update.env`, so that an unreachable database stops the run instead of dropping them.
 
-Con `CRATE_BRAIN_PUSH_TARGET` (un destino de `rsync`, fuera del repositorio) la última
-etapa envía el catálogo al servidor y espera a que quede en servicio; sin la variable, la
-publicación es solo local. A mano: `.venv/bin/python -m src.publish.push --catalog
-data/processed/catalog/catalog.sqlite`. Una ejecución completada, también con
-`--no-publish`, queda anotada en `data/processed/update/last.json`: las siguientes no
-construyen ni envían nada hasta que cambie un volcado o un extractor, así que el catálogo
-`2026-12-04` solo llegará a un servidor con ese envío a mano. El catálogo llega a `incoming/` y su suma después;
-en el servidor, `src.publish.activate` lo verifica, cambia el enlace, comprueba que la API
-informa de la versión nueva y, si no, vuelve a la anterior. Allí **quedan la versión nueva
-y la anterior; las demás se borran**.
+The command looks for the most recent verifiable dump of MusicBrainz, Discogs and Wikidata,
+downloads it to `data/downloads/` (resumable) and, **with the correct checksum, replaces and
+permanently deletes the previous one**. Then it extracts into `data/processed/snapshots/auto/<date>/`
+(unchanged sources are linked), exports the library from the local Postgres if there is one
+(see `--library` in "The Crate library is optional"), merges, builds and publishes the catalog with the
+coverage limit, and keeps **only the two most recent completed automatic snapshots**
+(the remains of failed runs are deleted when a later one completes); the ones made by
+hand are not touched. If there are no new dumps or extractors, it builds nothing. If
+anything fails, it stops, does not retry, and the served catalog does not change.
 
-El despliegue en el servidor, la clave limitada y el temporizador mensual están en
-[`deploy/README.md`](deploy/README.md). Nada de eso está instalado ni desplegado.
+With `CRATE_BRAIN_PUSH_TARGET` (an `rsync` destination, outside the repository) the last
+stage sends the catalog to the server and waits for it to be in service; without the variable, the
+publication is local only. By hand: `.venv/bin/python -m src.publish.push --catalog
+data/processed/catalog/catalog.sqlite`. A completed run, also with
+`--no-publish`, is recorded in `data/processed/update/last.json`: the following ones do not
+build or send anything until a dump or an extractor changes, so the `2026-12-04`
+catalog will only reach a server through that manual push. The catalog arrives in `incoming/` and its checksum afterwards;
+on the server, `src.publish.activate` verifies it, switches the link, checks that the API
+reports the new version and, if not, goes back to the previous one. There **the new version
+and the previous one remain; the others are deleted**.
 
-El estado y el registro de cada etapa quedan en `data/processed/update/<fecha>/`. Wikidata
-solo se actualiza si hay un volcado fechado cubierto por su fichero de sumas. La primera
-ejecución calcula la suma de los volcados que ya están en `data/` para no bajarlos de
-nuevo si coinciden. `--no-publish` omite el envío al servidor.
+The deployment on the server, the limited key and the monthly timer are in
+[`deploy/README.md`](deploy/README.md). None of that is installed or deployed.
 
-La primera actualización real está en «Resultados». Comprobado antes, el 2026-12-04, sin
-actualizar de verdad:
+The state and the log of each stage are left in `data/processed/update/<date>/`. Wikidata
+is only updated if there is a dated dump covered by its checksum file. The first
+run computes the checksum of the dumps already in `data/` so as not to download them
+again if they match. `--no-publish` skips the push to the server.
 
-- `--check` contra los orígenes encontró MusicBrainz `20261202-001001`, Discogs
-  `20261201` y Wikidata `20261130`, los tres con suma. Como máximo habría que descargar
-  144,2 GB, con 188,7 GB libres; los ficheros que ya están se comprueban antes por su
-  suma (ese tiempo no está medido).
-- Con los dos contenedores en local y catálogos sintéticos: sin catálogo la API
-  responde 503; dos envíos quedaron en servicio en 21 y 31 s; un fichero roto se deshizo
-  a los 60 s, sin dejar de servir la versión anterior.
-- Rutas por lotes sobre el catálogo publicado, 100 peticiones de 200 elementos: p95 de
-  72 ms en artistas y 92 ms en álbumes (objetivo, menos de 500 ms).
-- Una extracción de la biblioteca en un directorio temporal: 136.662 tracks y ningún
-  identificador local numérico.
+The first real update is in "Results". Checked beforehand, on 2026-12-04, without
+actually updating:
 
-## Pipeline anterior
+- `--check` against the origins found MusicBrainz `20261202-001001`, Discogs
+  `20261201` and Wikidata `20261130`, all three with a checksum. At most 144.2 GB would have to be downloaded,
+  with 188.7 GB free; the files that are already there are checked first by their
+  checksum (that time is not measured).
+- With the two containers locally and synthetic catalogs: without a catalog the API
+  responds 503; two pushes were in service in 21 and 31 s; a broken file was rolled back
+  after 60 s, without ceasing to serve the previous version.
+- Batch routes on the published catalog, 100 requests of 200 items: p95 of
+  72 ms on artists and 92 ms on albums (target, under 500 ms).
+- An extraction of the library into a temporary directory: 136,662 tracks and no numeric
+  local identifier.
 
-Los scripts siguientes preceden al catálogo, que no lee sus salidas. Están sustituidos,
-y se conservan sin borrar:
+## Previous pipeline
 
-| Script antiguo | Sustituido por |
+The following scripts precede the catalog, which does not read their outputs. They are replaced,
+and kept without being deleted:
+
+| Old script | Replaced by |
 |---|---|
 | `parse_musicbrainz.py` | `extract_mb_artists` |
 | `parse_musicbrainz_releases.py` | `extract_mb_releases` |
-| `parse_musicbrainz_reference.py` | `extract_mb_labels`; los lugares no tienen sustituto |
-| `parse_discogs.py` | `extract_discogs_artists`, `extract_discogs_masters` y `extract_discogs_releases`; el volcado de sellos no tiene sustituto |
+| `parse_musicbrainz_reference.py` | `extract_mb_labels`; places have no replacement |
+| `parse_discogs.py` | `extract_discogs_artists`, `extract_discogs_masters` and `extract_discogs_releases`; the labels dump has no replacement |
 | `parse_wikidata.py` | `extract_wikidata` |
 | `build_master_kb.py` | `build_canonical` |
 
-`enrich_lastfm.py` sigue siendo el único importador de Last.fm hasta la fase 4.
-`build_music_entity_profiles.py` y `aggregate_audio_features.py` conservan su salida,
-y los extractores nuevos reutilizan parte de su código.
-[`src/etl/README.md`](src/etl/README.md) resume los extractores actuales y los antiguos.
+`enrich_lastfm.py` remains the only Last.fm importer until phase 4.
+`build_music_entity_profiles.py` and `aggregate_audio_features.py` keep their output,
+and the new extractors reuse part of their code.
+[`src/etl/README.md`](src/etl/README.md) summarizes the current and the old extractors.
 
-Un fichero DuckDB en escritura queda bloqueado para otros procesos: comprueba antes las
-importaciones activas. Los extractores nuevos se lanzan como módulo (`src.etl.…`) y los
-antiguos por ruta (`src/etl/…`), así que el filtro cubre las dos formas:
+A DuckDB file open for writing is locked for other processes: check for active
+imports first. The new extractors are launched as a module (`src.etl.…`) and the
+old ones by path (`src/etl/…`), so the filter covers both forms:
 
 ```sh
 ps -eo pid,etime,args | grep -E 'src[./](etl|merge|catalog)' | grep -v grep
 ```
 
-Todos se ejecutan desde la raíz con `.venv/bin/python`.
+All of them are run from the root with `.venv/bin/python`.
 
-| Orden | Script | Salida |
+| Order | Script | Output |
 |---|---|---|
-| 1 | `src/etl/aggregate_audio_features.py` | `artist_audio_profiles` en `music_kb.duckdb` |
-| 2 | `src/etl/parse_musicbrainz.py` (sustituido) | artistas, tags y enlaces |
-| 3 | `src/etl/parse_musicbrainz_reference.py` (sustituido) | sellos y lugares |
-| 4 | `src/etl/parse_musicbrainz_releases.py` (sustituido) | releases, créditos y sellos |
-| 5 | `src/etl/parse_discogs.py [--include-releases]` (sustituido) | `discogs_staging.duckdb` |
+| 1 | `src/etl/aggregate_audio_features.py` | `artist_audio_profiles` in `music_kb.duckdb` |
+| 2 | `src/etl/parse_musicbrainz.py` (replaced) | artists, tags and links |
+| 3 | `src/etl/parse_musicbrainz_reference.py` (replaced) | labels and places |
+| 4 | `src/etl/parse_musicbrainz_releases.py` (replaced) | releases, credits and labels |
+| 5 | `src/etl/parse_discogs.py [--include-releases]` (replaced) | `discogs_staging.duckdb` |
 | 6 | `src/etl/enrich_lastfm.py` | `lastfm_staging.duckdb` |
-| 7 | `src/etl/parse_wikidata.py data/latest-all.json.bz2` (sustituido) | `wikidata_staging.duckdb` |
-| 8 | `src/merge/build_master_kb.py` (sustituido) | Parquet y ChatML de artistas |
-| 9 | `src/merge/build_music_entity_profiles.py` | JSONL de álbumes, tracks y tags |
-| 10 | `src/dataset/build_entity_sft_dataset.py` | ChatML de entidades |
+| 7 | `src/etl/parse_wikidata.py data/latest-all.json.bz2` (replaced) | `wikidata_staging.duckdb` |
+| 8 | `src/merge/build_master_kb.py` (replaced) | Parquet and ChatML of artists |
+| 9 | `src/merge/build_music_entity_profiles.py` | JSONL of albums, tracks and tags |
+| 10 | `src/dataset/build_entity_sft_dataset.py` | ChatML of entities |
 
-El piloto se explica en
-[`src/distillation/README.md`](src/distillation/README.md). La salida ChatML de los
-pasos 8 y 10 pertenece a la vía aparcada.
+The pilot is explained in
+[`src/distillation/README.md`](src/distillation/README.md). The ChatML output of
+steps 8 and 10 belongs to the parked track.
 
-## Limitaciones del catálogo
+## Catalog limitations
 
-- **Sellos destacados y facetas:** el catálogo servido (`2026-12-04-2`) es anterior: no
-  da `facet_values`, sus rutas de sellos y escenas salen vacías o con 404 y sus tags no
-  reconocen sellos. El 2026-12-05 se reconstruyó en local solo como ensayo, sin publicar,
-  con los volcados del 2026-12-04: fusión en 985 s (pico de 2,8 GB), catálogo en 382 s
-  (pico de 986 MB, 8,97 GB) y `release_years.parquet` de 348 MB. En serie contra la API
-  del ensayo, en tres pasadas, p95 de 1,4–1,8 ms en artista por ID, álbum y track, y de
-  1,5 ms en artista por nombre (una pasada). Las páginas de álbumes de los diez sellos
-  mayores no son consultas por ID o nombre, así que quedan fuera del objetivo de 50 ms, y
-  lo superan: p95 de 67 a 74 ms con 500 álbumes, y de 67 ms con 100 en la primera pasada
-  (24–25 ms en las siguientes).
-- Exactitud de las relaciones disco–sello y de las marcas de título, medida el 2026-12-06
-  sobre el ensayo del 2026-12-05 con 200 filas de cada tipo (`src.eval.accuracy_sample`).
-  La puntuó un modelo (Opus) contra MusicBrainz y Discogs, no una persona: 194 de 199
-  relaciones juzgadas (97,5 %; una quedó sin veredicto) y 200 de 200 marcas. De los cinco
-  errores, dos vienen de fechas mal puestas, dos de sellos que solo están en reediciones
-  marcados `original` y uno de una edición exclusiva de una tienda tomada por el sello;
-  los cinco y la fila sin veredicto eran de confianza media o baja. No mide los sellos que el catálogo no relaciona, y comparte
-  fuentes con la construcción. Está pendiente que la revise una persona.
-- Los recopilatorios de `Various Artists`, importantes en algunos sellos, quedan fuera:
-  el catálogo no los tiene como álbum. Un disco compartido cuenta solo para el artista del
-  álbum, el primero acreditado.
-- Un `original` puede venir de una licencia del primer año o solo de Discogs (confianza
-  media o baja). Las rutas de un sello no filtran salvo que se pida `min_confidence`.
-  Exigir confianza alta no vale tal cual: en `creation` solo 1 de los 232 tracks
-  `original` de la biblioteca la tiene.
-- El año de la primera publicación es el de la edición fechada más antigua: una fecha
-  errónea y temprana convierte originales en reediciones.
-- `labels` sale de los lanzamientos: `release-group` con release oficial en MusicBrainz y
-  masters de Discogs. Un
-  sello de Discogs sin enlace en `mb_label` se identifica por su nombre sin el sufijo
-  ` (n)`, así que dos sellos homónimos de Discogs cuentan como uno; si lo enlazan varios
-  sellos de MusicBrainz, toma el que usa el propio artista en MusicBrainz. Wikidata (P264, con
-  confianza baja) solo queda para artistas sin sellos por lanzamientos, y en él se
-  mezclan sellos con grupos discográficos. Un snapshot sin `mb_release`, `mb_label` ni
-  `discogs_release` se sigue fundiendo: sin sellos por lanzamientos y con todos los
-  `release-group` contando para las décadas. Entre los sellos por lanzamientos siguen
-  apareciendo sindicadoras de radio y licenciatarios (Westwood One, Hispavox, Traffic) y
-  piratas que Discogs no marque como `Unofficial Release`.
-- Un artista cuyo enlace de Discogs comparte otro MBID no recibe nada de Discogs (Aphex
+- **Featured labels and facets:** the served catalog (`2026-12-04-2`) is older: it
+  does not give `facet_values`, its label and scene routes come back empty or with 404 and its tags do not
+  recognize labels. On 2026-12-05 it was rebuilt locally only as a rehearsal, without publishing,
+  with the dumps of 2026-12-04: merge in 985 s (peak of 2.8 GB), catalog in 382 s
+  (peak of 986 MB, 8.97 GB) and `release_years.parquet` of 348 MB. Serially against the API
+  of the rehearsal, in three passes, p95 of 1.4–1.8 ms on artist by ID, album and track, and of
+  1.5 ms on artist by name (one pass). The album pages of the ten largest labels
+  are not queries by ID or name, so they fall outside the 50 ms target, and
+  exceed it: p95 of 67 to 74 ms with 500 albums, and of 67 ms with 100 in the first pass
+  (24–25 ms in the following ones).
+- Accuracy of the record–label relations and of the title marks, measured on 2026-12-06
+  on the rehearsal of 2026-12-05 with 200 rows of each kind (`src.eval.accuracy_sample`).
+  It was scored by a model (Opus) against MusicBrainz and Discogs, not by a person: 194 of 199
+  relations judged (97.5%; one was left without a verdict) and 200 of 200 marks. Of the five
+  errors, two come from misplaced dates, two from labels that only appear on reissues
+  marked `original` and one from a store-exclusive edition mistaken for the label;
+  the five and the row without a verdict were of medium or low confidence. It does not measure the labels that the catalog does not relate, and it shares
+  sources with the build. It is pending review by a person.
+- The `Various Artists` compilations, important at some labels, are left out:
+  the catalog does not have them as an album. A shared record counts only for the artist of the
+  album, the first one credited.
+- An `original` can come from a license of the first year or only from Discogs (medium
+  or low confidence). The routes of a label do not filter unless `min_confidence` is requested.
+  Requiring high confidence is not valid as is: in `creation` only 1 of the 232 `original`
+  tracks of the library has it.
+- The year of first release is that of the oldest dated edition: a wrong, early
+  date turns originals into reissues.
+- `labels` comes from the releases: `release-group` with an official release in MusicBrainz and
+  Discogs masters. A
+  Discogs label without a link in `mb_label` is identified by its name without the
+  ` (n)` suffix, so two Discogs labels with the same name count as one; if several
+  MusicBrainz labels link to it, it takes the one the artist themself uses in MusicBrainz. Wikidata (P264, with
+  low confidence) remains only for artists without labels from releases, and in it
+  labels are mixed with record groups. A snapshot without `mb_release`, `mb_label` or
+  `discogs_release` is still merged: without labels from releases and with all the
+  `release-group` counting for the decades. Among the labels from releases, radio syndicators
+  and licensees (Westwood One, Hispavox, Traffic) and
+  bootlegs that Discogs does not mark as `Unofficial Release` keep appearing.
+- An artist whose Discogs link is shared by another MBID gets nothing from Discogs (Aphex
   Twin).
-- `language` solo existe donde Wikidata anota idiomas de una persona; las bandas casi
-  nunca lo tienen. Lleva siempre confianza baja: no son necesariamente los cantados.
-- `scene` sale casi solo de los tags: de los movimientos de Wikidata solo cuentan los
-  que la taxonomía reconoce como escena, y su lista de escenas es muy corta. Las reglas
-  de lugar, época y sonido solo se aplican a las definiciones revisadas de
-  `src/merge/scenes.toml`: hoy una, `rock radical vasco`, que en `2026-12-04` reciben 36
-  artistas (8 de la biblioteca). Comparan por década y por año de debut, así que
-  un grupo que debutó a tiempo y siguió activo después la recibe aunque su obra
-  conocida sea posterior. En el catálogo `2026-12-03-5`, el borrador completo daría
-  2.192 coincidencias de grupo (65 de la biblioteca), sumadas por definición.
-- Los géneros de Wikidata exigen que la etiqueta entera sea un término conocido, así que
-  se pierden variantes compuestas (`traditional folk music`, `French hip-hop`).
-- `sonic_peers`, `rhythm` y el mood de audio solo existen para artistas de la
-  biblioteca con 3 tracks o más y MBID sin colisión. Los artistas comodín se quitan de
-  `sonic_peers` al fusionar, sin reponer el hueco.
-- La ciudad sale de `begin-area`, que el volcado no tipa: se descartan las áreas con
-  código de país, pero puede quedar una región.
-- Un solista o compositor fallecido sin lanzamientos en vida registrados queda sin
-  décadas activas.
-- La búsqueda parcial solo considera las primeras 50 coincidencias por popularidad
-  (número de `release-group`).
-- La búsqueda de álbumes por título admite 200 caracteres como máximo y compara el título
-  entero: 386 `release-group` de `phase2b` tienen títulos más largos, y a sus álbumes solo
-  se llega por ID o por la lista del artista.
-- La precisión no está medida: `eval/gold_artists.jsonl`, regenerado el 2026-12-04 sobre
-  la fase 2, tiene 100 candidatos sin verificar (20 por estrato: `popular`, `long_tail`,
-  `homonym`, `person` y `local`) con los valores esperados en blanco.
-- En álbumes, la «primera edición» (su `track_count` y sus sellos) es la oficial con la
-  fecha más temprana, contando una fecha parcial como el final de su periodo; si la
-  original solo tiene el año, una reedición fechada de ese año va antes que ella. Entre
-  ediciones del mismo día decide la mayoría, no cuál es la original: `Red` de Taylor
-  Swift toma 22 pistas porque abundan las ediciones de lujo de ese día, y con mayorías
-  empatadas manda el MBID. En esos casos la confianza de la faceta baja, pero el valor
-  puede seguir siendo el de una edición especial.
-- La década de un álbum no tiene límite superior: una primera fecha futura errónea se
-  publica. Su confianza es alta si el grupo tiene algún release oficial, aunque esa
-  primera fecha venga de otro que no lo es.
-- Una copia de un track sin recording MBID no se une con otra que comparta su huella pero
-  sí lo tenga: quedan dos entradas.
-- No se ha ejecutado ninguna actualización en la que haya que descargar a la vez
-  volcados nuevos de las tres fuentes; ver «Primera actualización real».
-- Los países históricos se publican con el nombre largo de la norma ISO (por ejemplo,
+- `language` only exists where Wikidata records languages for a person; bands
+  almost never have it. It always carries low confidence: they are not necessarily the ones sung.
+- `scene` comes almost only from tags: of the Wikidata movements, only those
+  that the taxonomy recognizes as a scene count, and its list of scenes is very short. The rules
+  of place, era and sound are only applied to the reviewed definitions of
+  `src/merge/scenes.toml`: today one, `rock radical vasco`, which in `2026-12-04` is received by 36
+  artists (8 from the library). They compare by decade and by debut year, so
+  a band that debuted on time and stayed active afterwards receives it even if its
+  best-known work is later. In the `2026-12-03-5` catalog, the full draft would give
+  2,192 band matches (65 from the library), summed by definition.
+- The Wikidata genres require the whole label to be a known term, so
+  compound variants are lost (`traditional folk music`, `French hip-hop`).
+- `sonic_peers`, `rhythm` and the audio mood only exist for library artists
+  with 3 tracks or more and an MBID without collision. Wildcard artists are removed from
+  `sonic_peers` when merging, without refilling the gap.
+- The city comes from `begin-area`, which the dump does not type: areas with a
+  country code are discarded, but a region may remain.
+- A deceased solo artist or composer with no recorded releases in their lifetime is left without
+  active decades.
+- Partial search only considers the first 50 matches by popularity
+  (number of `release-group`).
+- The album search by title admits 200 characters at most and compares the whole title:
+  386 `release-group` of `phase2b` have longer titles, and their albums can only
+  be reached by ID or through the artist's list.
+- Accuracy is not measured: `eval/gold_artists.jsonl`, regenerated on 2026-12-04 over
+  phase 2, has 100 unverified candidates (20 per stratum: `popular`, `long_tail`,
+  `homonym`, `person` and `local`) with the expected values blank.
+- In albums, the "first edition" (its `track_count` and its labels) is the official one with the
+  earliest date, counting a partial date as the end of its period; if the
+  original only has the year, a dated reissue of that year goes before it. Among
+  editions of the same day the majority decides, not which one is the original: Taylor
+  Swift's `Red` takes 22 tracks because deluxe editions of that day abound, and with tied
+  majorities the MBID rules. In those cases the confidence of the facet drops, but the value
+  may still be that of a special edition.
+- The decade of an album has no upper bound: a wrong future first date
+  is published. Its confidence is high if the band has any official release, even if that first
+  date comes from another one that is not.
+- A copy of a track without a recording MBID is not joined with another that shares its fingerprint but
+  does have one: two entries remain.
+- No update has been run in which new dumps of the three sources
+  have to be downloaded at once; see "First real update".
+- Historical countries are published with the long name of the ISO standard (for example,
   `USSR, Union of Soviet Socialist Republics`).
 
-## Limitaciones del pipeline anterior
+## Previous pipeline limitations
 
-- **El cruce con Discogs de `parse_discogs.py` va en la dirección equivocada.** Busca
-  URLs de MusicBrainz, presentes en 2.641 de 10,3 millones de artistas de Discogs. El
-  catálogo nuevo cruza desde MusicBrainz. `--artist-mbids-file` encontrará muy pocos.
-- `parse_musicbrainz.py` solo guarda artistas con tags, géneros, área o fecha de inicio.
-- Las cargas con `executemany` son muy lentas: 288 frente a 46.903 filas/s en bloque,
-  en una prueba de 20.000 filas.
-- `parse_musicbrainz_releases.py` no guarda pistas ni recordings.
-- `build_master_kb.py` solo usa la biblioteca local: `labels` sale vacío, y `language`,
-  `city` y `peak_era` siempre `null`. Lee por defecto `audio_profiles_pilot.duckdb`.
-- Calcula las décadas con `formed` y `ended`; sin `ended` llegan hasta hoy, y en
-  solistas esas fechas pueden ser de nacimiento.
-- Su clasificación de géneros busca subcadenas (`rap` también coincide con `trap`) y es
-  distinta de la de `genre_normalizer.py`.
-- El vocabulario de tags contiene ruido, como cadenas puramente numéricas.
-- El dataset de entidades pide en la respuesta datos acústicos e IDs internos que no se
-  pueden deducir del nombre. No debe usarse para entrenar tal cual.
-- Los scripts antiguos no tienen pruebas.
+- **The Discogs cross-matching of `parse_discogs.py` goes in the wrong direction.** It looks for
+  MusicBrainz URLs, present in 2,641 of 10.3 million Discogs artists. The new
+  catalog cross-matches from MusicBrainz. `--artist-mbids-file` will find very few.
+- `parse_musicbrainz.py` only stores artists with tags, genres, area or start date.
+- Loads with `executemany` are very slow: 288 versus 46,903 rows/s in bulk,
+  in a test of 20,000 rows.
+- `parse_musicbrainz_releases.py` does not store tracks or recordings.
+- `build_master_kb.py` only uses the local library: `labels` comes out empty, and `language`,
+  `city` and `peak_era` always `null`. By default it reads `audio_profiles_pilot.duckdb`.
+- It computes the decades with `formed` and `ended`; without `ended` they run to today, and
+  for solo artists those dates may be birth dates.
+- Its genre classification searches for substrings (`rap` also matches `trap`) and is
+  different from that of `genre_normalizer.py`.
+- The tag vocabulary contains noise, such as purely numeric strings.
+- The entity dataset asks in the answer for acoustic data and internal IDs that cannot
+  be deduced from the name. It must not be used for training as is.
+- The old scripts have no tests.
 
-## Primera actualización real (2026-12-04)
+## First real update (2026-12-04)
 
-`src.update.run --no-publish`, de 12:33 a 15:25, sin etapas fallidas ni reanudaciones.
-Descargó MusicBrainz `20261202-001001` (27,4 GB), que sustituyó a los cuatro volcados
-anteriores. Discogs `20261201` y Wikidata `20261130` coincidieron por suma con los que ya
-estaban en `data/` y no se descargaron. No se envió nada a ningún servidor.
+`src.update.run --no-publish`, from 12:33 to 15:25, with no failed stages or resumptions.
+It downloaded MusicBrainz `20261202-001001` (27.4 GB), which replaced the four previous
+dumps. Discogs `20261201` and Wikidata `20261130` matched by checksum those that were already
+in `data/` and were not downloaded. Nothing was sent to any server.
 
-| Etapas | Tiempo | Memoria máxima |
+| Stages | Time | Peak memory |
 |---|---:|---:|
-| descubrir y descargar MusicBrainz | 2.886 s | no medida |
-| comprobar la suma de Discogs y Wikidata | 111 s | no medida |
-| `mb_label`, `mb_artist`, `mb_release_group` y `mb_release` | 902 s | 1.194 MB |
-| `discogs_artist`, `discogs_master` y `discogs_release` | 1.730 s | 227 MB |
-| `wikidata` | 3.175 s | 485 MB |
-| biblioteca local | 35 s | 705 MB |
-| fusión (`canonical`) | 962 s | 2.591 MB |
-| catálogo: construir, comprobar cobertura y publicar en local | 502 s | 678 MB |
-| **total** | **10.304 s (2 h 52 min)** | 7.307 s (2 h 2 min) sin descargas ni sumas |
+| discover and download MusicBrainz | 2,886 s | not measured |
+| check the Discogs and Wikidata checksum | 111 s | not measured |
+| `mb_label`, `mb_artist`, `mb_release_group` and `mb_release` | 902 s | 1,194 MB |
+| `discogs_artist`, `discogs_master` and `discogs_release` | 1,730 s | 227 MB |
+| `wikidata` | 3,175 s | 485 MB |
+| local library | 35 s | 705 MB |
+| merge (`canonical`) | 962 s | 2,591 MB |
+| catalog: build, check coverage and publish locally | 502 s | 678 MB |
+| **total** | **10,304 s (2 h 52 min)** | 7,307 s (2 h 2 min) without downloads or checksums |
 
-**Estimación**, no medida: si además hubiera que descargar Discogs (12,6 GB) y Wikidata
-(104,2 GB), al ritmo observado con MusicBrainz (unos 9,5 MB/s) serían unas 3,4 h más,
-unas 6 h en total. La velocidad de esos dos orígenes no está medida.
+**Estimate**, not measured: if Discogs (12.6 GB) and Wikidata
+(104.2 GB) also had to be downloaded, at the rate observed with MusicBrainz (about 9.5 MB/s) it would be about 3.4 h more,
+about 6 h in total. The speed of those two origins is not measured.
 
-El catálogo `2026-12-04` ocupa 8,46 GB, no tiene fuentes ausentes y contiene 3.058.622
-artistas (+3.753 sobre `2026-12-03-5`), 4.377.009 álbumes (+8.127) y 136.662 tracks. Pasó
-el límite de cobertura. La única faceta que baja es `release_group_mbid` en tracks
-(118.185 → 118.176); no se ha investigado la causa.
+The `2026-12-04` catalog takes up 8.46 GB, has no missing sources and contains 3,058,622
+artists (+3,753 over `2026-12-03-5`), 4,377,009 albums (+8,127) and 136,662 tracks. It passed
+the coverage limit. The only facet that drops is `release_group_mbid` in tracks
+(118,185 → 118,176); the cause has not been investigated.
 
-| Artistas con la faceta | `2026-12-04` | `2026-12-03-5` |
+| Artists with the facet | `2026-12-04` | `2026-12-03-5` |
 |---|---:|---:|
-| país | 1.523.421 | 1.521.395 |
-| época | 1.043.968 | 1.042.513 |
-| sellos | 1.022.940 | 1.022.028 |
-| género | 932.468 | 931.731 |
-| ciudad | 439.428 | 438.936 |
-| idioma | 148.405 | 148.401 |
-| época pico | 112.190 | 112.036 |
-| rasgos sonoros | 34.679 | 34.666 |
-| mood | 2.870 | 2.862 |
-| ritmo | 1.126 | 1.126 |
-| similares Bliss | 1.125 | 1.125 |
-| escena | 844 | 807 |
+| country | 1,523,421 | 1,521,395 |
+| era | 1,043,968 | 1,042,513 |
+| labels | 1,022,940 | 1,022,028 |
+| genre | 932,468 | 931,731 |
+| city | 439,428 | 438,936 |
+| language | 148,405 | 148,401 |
+| peak era | 112,190 | 112,036 |
+| sonic traits | 34,679 | 34,666 |
+| mood | 2,870 | 2,862 |
+| rhythm | 1,126 | 1,126 |
+| Bliss peers | 1,125 | 1,125 |
+| scene | 844 | 807 |
 
-De los álbumes, 1.513.496 tienen géneros y 2.612.533 sellos; de los tracks, 64.770 tienen
-géneros. `rock radical vasco`, la única definición revisada, se publica en 36 artistas, 8
-de la biblioteca. La biblioteca ocupa 1.140 entradas: 1.128 con género, 1.088 con sellos
-y 23 con escena. Los 25 artistas sin MBID y los 14.261 tracks `local-track:` usan ya
+Of the albums, 1,513,496 have genres and 2,612,533 labels; of the tracks, 64,770 have
+genres. `rock radical vasco`, the only reviewed definition, is published for 36 artists, 8
+from the library. The library takes up 1,140 entries: 1,128 with genre, 1,088 with labels
+and 23 with scene. The 25 artists without an MBID and the 14,261 `local-track:` tracks already use
 `entity_uid`.
 
-Comprobado sobre el catálogo publicado con la API en proceso: `/v1/health` informa
-`2026-12-04`, un lote de 200 artistas de la biblioteca se encuentra entero y con el
-nombre coincidente, y un track local responde. La latencia no se ha vuelto a medir.
+Checked on the published catalog with the API running: `/v1/health` reports
+`2026-12-04`, a batch of 200 library artists is found whole and with the
+matching name, and a local track responds. The latency has not been measured again.
 
-### Reconstrucción con la tabla de sellos
+### Rebuild with the labels table
 
-El 2026-12-04, de 19:02 a 19:13 (unos 11 min), `src.catalog.build` volvió a construir y
-publicar el canónico de `auto/2026-12-04` con el código que calcula `labels`: catálogo
-`2026-12-04-2`, 8,47 GB. Mismos artistas, álbumes y tracks que `2026-12-04` y la misma
-cobertura por faceta, más 23.848 sellos. La publicación borró `2026-12-03-4`. Memoria
-máxima no medida. Reiniciada la API local, ocho tags de ejemplo dieron lo esperado.
+On 2026-12-04, from 19:02 to 19:13 (about 11 min), `src.catalog.build` rebuilt and
+published the canonical of `auto/2026-12-04` with the code that computes `labels`: catalog
+`2026-12-04-2`, 8.47 GB. Same artists, albums and tracks as `2026-12-04` and the same
+coverage per facet, plus 23,848 labels. The publication deleted `2026-12-03-4`. Peak
+memory not measured. With the local API restarted, eight example tags gave the expected results.
 
-## Resultados (2026-12-04, fase 2)
+## Results (2026-12-04, phase 2)
 
-Aceptación sobre `2026-12-03-5`, construido desde `phase2b/2026-12-03` sin fuentes
-ausentes: 3.054.869 artistas (3.054.843 de MusicBrainz y 26 que aporta la biblioteca),
-4.368.882 álbumes y 136.662 tracks. Ocupa 8,45 GB.
+Acceptance on `2026-12-03-5`, built from `phase2b/2026-12-03` with no missing
+sources: 3,054,869 artists (3,054,843 from MusicBrainz and 26 contributed by the library),
+4,368,882 albums and 136,662 tracks. It takes up 8.45 GB.
 
-La evaluación con la API se hizo primero sobre el catálogo del ensayo, construido desde
-el mismo canónico, y se repitió sobre el publicado. Las cifras de esta sección son las
-del publicado, salvo que se indique otra cosa.
+The evaluation with the API was done first on the rehearsal catalog, built from
+the same canonical, and repeated on the published one. The figures in this section are
+those of the published one, unless otherwise indicated.
 
-| Objetivo | Estado | Resultado |
+| Target | Status | Result |
 |---|---|---|
-| 700.000 artistas o más con género canónico | cumplido | 931.731 |
-| 100 % de los MBID locales resueltos | cumplido | 1.079 de 1.079 |
-| p95 por identificador o nombre menor de 50 ms, en artistas, álbumes y tracks | cumplido | tabla siguiente |
-| Facetas no vacías con fuente | cumplido | el constructor rechaza lo contrario |
-| `labels` sale de lanzamientos | cumplido | 1.022.028 artistas con sellos: 1.017.829 por lanzamientos y 4.199 solo de Wikidata (confianza baja); 2.608.130 álbumes con sellos |
-| Memoria de cada proceso ETL menor de 4 GB | cumplido | máximo observado 2.677 MB (fusión); extracción, 1,2 GB (ver «Snapshots en disco») |
-| Reconstrucción desde los volcados menor de 12 h | cumplido | 2 h 52 min con la descarga de MusicBrainz, ver «Primera actualización real» |
-| Precisión | **sin medir** | el conjunto de referencia está sin verificar |
+| 700,000 artists or more with canonical genre | met | 931,731 |
+| 100% of local MBIDs resolved | met | 1,079 of 1,079 |
+| p95 by identifier or name under 50 ms, in artists, albums and tracks | met | next table |
+| Non-empty facets with source | met | the builder rejects the opposite |
+| `labels` comes from releases | met | 1,022,028 artists with labels: 1,017,829 from releases and 4,199 from Wikidata only (low confidence); 2,608,130 albums with labels |
+| Memory of each ETL process under 4 GB | met | maximum observed 2,677 MB (merge); extraction, 1.2 GB (see "Snapshots on disk") |
+| Rebuild from the dumps under 12 h | met | 2 h 52 min with the MusicBrainz download, see "First real update" |
+| Accuracy | **not measured** | the reference set is unverified |
 
-Sin objetivo fijado: los 47.802 recording MBID de la biblioteca se resuelven (47.802 de
-47.802) y The Rolling Stones tiene ahora época pico `1960s` (antes `1990s`) y
-sellos Decca Records, London Records, Rolling Stones Records, ABKCO y Virgin.
+With no fixed target: the 47,802 recording MBIDs of the library are resolved (47,802 of
+47,802) and The Rolling Stones now has peak era `1960s` (before `1990s`) and
+labels Decca Records, London Records, Rolling Stones Records, ABKCO and Virgin.
 
-### Latencia
+### Latency
 
-En la misma máquina y en serie, sobre una muestra al azar de 2.000 peticiones por tipo
-(1.438 en la búsqueda parcial):
+On the same machine and serially, over a random sample of 2,000 requests per type
+(1,438 in the partial search):
 
-| Consulta | p50 (ms) | p95 (ms) |
+| Query | p50 (ms) | p95 (ms) |
 |---|---:|---:|
-| artista por MBID | 0,74 | 1,04 |
-| artista por nombre | 0,88 | 1,26 |
-| artista, búsqueda parcial | 1,14 | 2,63 |
-| álbum por `release-group` | 0,77 | 1,01 |
-| álbum por artista y título | 0,90 | 1,19 |
-| álbumes de un artista (página por defecto, 100) | 1,12 | 2,67 |
-| track | 0,85 | 1,18 |
+| artist by MBID | 0.74 | 1.04 |
+| artist by name | 0.88 | 1.26 |
+| artist, partial search | 1.14 | 2.63 |
+| album by `release-group` | 0.77 | 1.01 |
+| album by artist and title | 0.90 | 1.19 |
+| albums of an artist (default page, 100) | 1.12 | 2.67 |
+| track | 0.85 | 1.18 |
 
-En el ensayo, evaluado justo después de construirlo, los p95 fueron algo mayores (entre
-1,9 y 13 ms). Aparte, también en el ensayo, una página de 500 álbumes de la discografía
-más larga (5.829 álbumes), 20 peticiones: p50 42,3 ms y máximo 72,3 ms. Esa lista puede
-pasar de 50 ms.
+In the rehearsal, evaluated right after building it, the p95 were somewhat higher (between
+1.9 and 13 ms). Separately, also in the rehearsal, a page of 500 albums of the longest
+discography (5,829 albums), 20 requests: p50 42.3 ms and maximum 72.3 ms. That list can
+exceed 50 ms.
 
-### Construcción
+### Build
 
-| Paso (2026-12-04) | Tiempo | Memoria máxima |
+| Step (2026-12-04) | Time | Peak memory |
 |---|---:|---:|
-| `extract_local_library` (136.682 registros, 0 errores) | 44 s | 704 MB |
-| `build_canonical` | 1.004 s | 2.677 MB |
-| ensayo de `src.catalog.build` (8,45 GB) | 403 s | 604 MB |
-| publicación (8,45 GB) | 416 s | 669 MB |
+| `extract_local_library` (136,682 records, 0 errors) | 44 s | 704 MB |
+| `build_canonical` | 1,004 s | 2,677 MB |
+| rehearsal of `src.catalog.build` (8.45 GB) | 403 s | 604 MB |
+| publication (8.45 GB) | 416 s | 669 MB |
 
-### Cobertura
+### Coverage
 
-| Faceta | Artistas (`2026-12-03-5`) | Fase 1 (`2026-12-03-4`) |
+| Facet | Artists (`2026-12-03-5`) | Phase 1 (`2026-12-03-4`) |
 |---|---:|---:|
-| país | 1.521.395 | 1.517.945 |
-| época | 1.042.513 | 1.084.732 |
-| sellos | 1.022.028 | 52.635 |
-| género | 931.731 | 754.849 |
-| ciudad | 438.936 | 440.110 |
-| idioma | 148.401 | 148.401 |
-| época pico | 112.036 | 117.010 |
-| rasgos sonoros | 34.666 | 34.667 |
-| mood | 2.862 | 2.863 |
-| ritmo | 1.126 | 1.127 |
-| similares Bliss | 1.125 | 1.126 |
-| escena | 807 | 5.375 |
+| country | 1,521,395 | 1,517,945 |
+| era | 1,042,513 | 1,084,732 |
+| labels | 1,022,028 | 52,635 |
+| genre | 931,731 | 754,849 |
+| city | 438,936 | 440,110 |
+| language | 148,401 | 148,401 |
+| peak era | 112,036 | 117,010 |
+| sonic traits | 34,666 | 34,667 |
+| mood | 2,862 | 2,863 |
+| rhythm | 1,126 | 1,127 |
+| Bliss peers | 1,125 | 1,126 |
+| scene | 807 | 5,375 |
 
-De los álbumes, 1.512.722 tienen géneros y 2.608.130 sellos; de los tracks, 64.770 tienen
-géneros. La escena sale solo de tags y P135 con los nombres que la taxonomía ya
-reconocía; ninguna definición del diccionario está revisada.
+Of the albums, 1,512,722 have genres and 2,608,130 labels; of the tracks, 64,770 have
+genres. The scene comes only from tags and P135 with the names that the taxonomy already
+recognized; no definition in the dictionary is reviewed.
 
-La biblioteca ocupa 1.140 entradas: 1.128 con género, 1.126 con audio local, 1.087 con
-sellos y 15 con escena. Sin género quedan 12. De los artistas sin MBID, 36 se unieron por
-nombre a su ficha de MusicBrainz (marcados `name_match`) y 25 tienen identificador local
-(numérico en ese catálogo; desde la siguiente construcción, `local:<entity_uid>`).
+The library takes up 1,140 entries: 1,128 with genre, 1,126 with local audio, 1,087 with
+labels and 15 with scene. 12 are left without genre. Of the artists without an MBID, 36 were joined by
+name to their MusicBrainz record (marked `name_match`) and 25 have a local identifier
+(numeric in that catalog; from the next build, `local:<entity_uid>`).
 
-### Problemas observados y estado en disco
+### Problems seen and state on disk
 
-- La fusión usa 8 hilos de DuckDB, un límite de memoria de 2 GB y construye cada lista
-  por particiones de artistas. Con 2 GB y los 22 hilos de la máquina, la agregación de
-  sellos llegó a 4,4 GB de memoria residente o se quedó sin memoria.
-- Mood y rasgos exigen el 5 % de los votos de tags; es estricto y está sin calibrar.
-- Las uniones por nombre pueden equivocarse de homónimo y están sin verificar.
-- Un artista repetido en la biblioteca con dos grafías queda en dos entradas.
-- En `data/processed/catalog/` quedan tres versiones: `2026-12-03-5` (8,45 GB),
-  `2026-12-04` (8,46 GB) y `2026-12-04-2` (8,47 GB), a la que apunta `catalog.sqlite`.
-  Las publicaciones del 2026-12-04 borraron `2026-12-03`, `2026-12-03-2`,
-  `2026-12-03-3` y `2026-12-03-4`.
-- El ensayo (`data/processed/rehearsal`) se borró el 2026-12-04.
-- Quedaban 161 GB libres (`df -h`) tras la primera actualización y 153 GB tras publicar
-  `2026-12-04-2`. Cada versión nueva
-  ocupa unos 8,5 GB, se conservan al menos tres, y cada snapshot automático unos 7,8 GB
-  (se conservan dos).
+- The merge uses 8 DuckDB threads, a memory limit of 2 GB and builds each list
+  by artist partitions. With 2 GB and the 22 threads of the machine, the label aggregation
+  reached 4.4 GB of resident memory or ran out of memory.
+- Mood and traits require 5% of the tag votes; it is strict and uncalibrated.
+- Joins by name can pick the wrong homonym and are unverified.
+- An artist repeated in the library with two spellings is left as two entries.
+- Three versions remain in `data/processed/catalog/`: `2026-12-03-5` (8.45 GB),
+  `2026-12-04` (8.46 GB) and `2026-12-04-2` (8.47 GB), to which `catalog.sqlite` points.
+  The publications of 2026-12-04 deleted `2026-12-03`, `2026-12-03-2`,
+  `2026-12-03-3` and `2026-12-03-4`.
+- The rehearsal (`data/processed/rehearsal`) was deleted on 2026-12-04.
+- 161 GB were left free (`df -h`) after the first update and 153 GB after publishing
+  `2026-12-04-2`. Each new version
+  takes up about 8.5 GB, at least three are kept, and each automatic snapshot about 7.8 GB
+  (two are kept).
 
-## Otros procesos y datos
+## Other processes and data
 
-- No quedan importaciones del pipeline anterior en marcha. La de Discogs terminó el
-  2026-12-03 (10.327.729 artistas y 2.448.631 sellos). La de releases de MusicBrainz
-  se detuvo ese día con checkpoint en la línea 1.980.000. El catálogo no usa sus bases;
-  `extract_mb_releases` ha leído después el volcado entero.
-- Generados antes del catálogo: datasets ChatML y perfiles de álbum y track.
-- El piloto de Gemini no ha enviado ninguna petición.
+- No imports of the previous pipeline are running. The Discogs one finished on
+  2026-12-03 (10,327,729 artists and 2,448,631 labels). The MusicBrainz releases one
+  was stopped that day with a checkpoint at line 1,980,000. The catalog does not use their databases;
+  `extract_mb_releases` has since read the whole dump.
+- Generated before the catalog: ChatML datasets and album and track profiles.
+- The Gemini pilot has not sent any request.
 
-## Hoja de ruta
+## Roadmap
 
-0. Control de versiones y pruebas. Hecha.
-1. Escritura en bloque, cruce correcto con Discogs, catálogo y API de artistas y tags.
-   Hecha y publicada; la precisión sigue sin medir.
-2. Releases, sellos, escenas, álbumes y tracks. Construida y publicada el 2026-12-04;
-   falta revisar el diccionario de escenas, y la precisión sigue sin medir.
-   - 2b. Integración con Crate y actualización automática (sección 15 del diseño). La
-     entrega de `crate-brain` está implementada y la primera actualización real, hecha;
-     faltan la parte de Crate, la exportación de la biblioteca, el despliegue y activar
-     el temporizador.
-3. Taxonomía de tags con un modelo frontera.
-4. Ampliación de Last.fm y artistas que solo están en Discogs (Wikidata, ya hecho).
-5. AcousticBrainz, popularidad y similares por escuchas.
-6. Decidir, con datos de uso, si hace falta un respaldo con modelo.
+0. Version control and tests. Done.
+1. Bulk writing, correct cross-matching with Discogs, catalog and API of artists and tags.
+   Done and published; accuracy is still not measured.
+2. Releases, labels, scenes, albums and tracks. Built and published on 2026-12-04;
+   the scene dictionary still needs review, and accuracy is still not measured.
+   - 2b. Integration with Crate and automatic update (section 15 of the design). The
+     `crate-brain` delivery is implemented and the first real update done;
+     what is missing is the Crate part, the library export, the deployment and enabling
+     the timer.
+3. Tag taxonomy with a frontier model.
+4. Extension of Last.fm and artists that are only in Discogs (Wikidata, already done).
+5. AcousticBrainz, popularity and listening-based similars.
+6. Decide, with usage data, whether a model-based fallback is needed.
 
-## Datos y licencias
+## Data and licenses
 
-Las condiciones de uso de las fuentes todavía no se han revisado para distribuir un
-catálogo derivado. No publiques `data/` ni sus derivados.
+The terms of use of the sources have not yet been reviewed for distributing a
+derived catalog. Do not publish `data/` or its derivatives.

@@ -23,7 +23,10 @@ from src.merge.evidence import ArtistEvidence, genre_vocabulary, iter_evidence, 
 from src.merge.facets import build_profile, principal_decades
 from src.merge.featured_labels import FeaturedLabel
 from src.merge.memberships import write_discography
+from src.merge.prominence import write_prominence
+from src.merge.recordings import has_recording_details, iter_recordings, last_counts
 from src.merge.scenes import SceneDefinition
+from src.merge.signals import write_signals
 from src.merge.taxonomy import Taxonomy
 from src.merge.tracks import check_tracks, iter_track_rows
 
@@ -42,6 +45,12 @@ ALBUMS = pa.schema([
 TRACKS = pa.schema([
     ("entity_id", pa.string()), ("recording_mbid", pa.string()), ("artist_key", pa.string()),
     ("title_norm", pa.string()), ("profile_json", pa.string()), ("facets_json", pa.string())])
+# One row per MusicBrainz recording; the catalog stores them as columns, not as profiles.
+RECORDINGS = pa.schema([
+    ("recording_mbid", pa.string()), ("artist_mbid", pa.string()), ("title", pa.string()),
+    ("title_norm", pa.string()), ("release_mbid", pa.string()), ("rg_mbid", pa.string()),
+    ("track_number", pa.int32()), ("disc_number", pa.int32()), ("length_ms", pa.int64()),
+    ("genres_json", pa.string()), ("appearances", pa.int32())])
 
 
 def name_rows(ev: ArtistEvidence) -> list[dict]:
@@ -121,6 +130,27 @@ def _write_tracks(root: Path, out: Path, taxonomy: Taxonomy) -> dict[str, int]:
     return counts
 
 
+def _write_recordings(root: Path, out: Path, taxonomy: Taxonomy) -> dict[str, int]:
+    """Write ``recordings.parquet.tmp`` by batches; the caller renames it."""
+    work = out / "recordings.duckdb"
+    rows: list[dict] = []
+    written = 0
+    with pq.ParquetWriter(out / "recordings.parquet.tmp", RECORDINGS) as writer:
+        for row in iter_recordings(root, work, taxonomy):
+            rows.append(row)
+            written += 1
+            if len(rows) >= BATCH:
+                writer.write_table(pa.Table.from_pylist(rows, schema=RECORDINGS))
+                rows.clear()
+                if written % 5_000_000 == 0:
+                    print(f"canonical: {written:,} recordings", flush=True)
+        if rows:
+            writer.write_table(pa.Table.from_pylist(rows, schema=RECORDINGS))
+    counts = dict(last_counts(work))
+    Path(f"{work}.counts.json").unlink(missing_ok=True)
+    return counts
+
+
 def _write_json(path: Path, value: object) -> None:
     temporary = path.with_name(f"{path.name}.tmp")
     temporary.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
@@ -192,12 +222,24 @@ def run(root: Path, today: date, labels: Sequence[FeaturedLabel] | None = None,
             writer.close()
     counts.update(_write_albums(root, out, taxonomy))
     counts.update(_write_tracks(root, out, taxonomy))
-    for name in (*targets, "albums", "tracks"):
+    # A snapshot extracted before the recording columns has none to publish; a file an
+    # earlier build left in this directory must not outlive it.
+    details = has_recording_details(root)
+    if details:
+        counts.update(_write_recordings(root, out, taxonomy))
+    else:
+        (out / "recordings.parquet").unlink(missing_ok=True)
+    for name in (*targets, "albums", "tracks", *(("recordings",) if details else ())):
         os.replace(out / f"{name}.parquet.tmp", out / f"{name}.parquet")
     (out / "vocabulary.json").write_text(
         json.dumps(vocabulary, ensure_ascii=False), encoding="utf-8")
     counts.update(_write_labels(root, out, labels, scenes, today))
-    manifest = {"version": root.name, **counts, "missing_sources": missing_sources(root)}
+    # After the artists and albums: it keeps only the signals of what was published.
+    counts.update(write_signals(root, out))
+    # After the signals and recordings it ranks; adds to the signals rows in place.
+    counts.update(write_prominence(root, out))
+    missing = [*missing_sources(root), *(() if details else ("mb_release_recording_details",))]
+    manifest = {"version": root.name, **counts, "missing_sources": missing}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
     print(f"canonical: {counts}, peak memory {peak_mb:,.0f} MB", flush=True)

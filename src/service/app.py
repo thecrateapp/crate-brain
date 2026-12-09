@@ -27,7 +27,7 @@ from src.merge.taxonomy import Taxonomy
 from src.service import batch, browse
 from src.service.browse import MAX_OFFSET, MAX_PAGE, MAX_QUERY
 from src.service.metrics import RouteMetricsMiddleware, ServiceMetrics, guarded
-from src.service.resolve import (_has_table, artist_albums, find_album, get_album,
+from src.service.resolve import (_has_table, artist_albums, find_album, find_track, get_album,
                                  get_by_id, get_track, not_found, resolve)
 
 LOGGER = logging.getLogger(__name__)
@@ -102,9 +102,13 @@ def create_app(catalog: Path, miss_log: Path, metrics: ServiceMetrics | None = N
         record([{"kind": kind, "q": query, **context}])
         return JSONResponse(not_found(), status_code=404)
 
-    def answered(kind: str, body: dict) -> JSONResponse:
-        """A batch answer; what the catalog lacks goes to the miss log."""
-        missing = [{"kind": kind, "q": result["id"]} for result in body["results"]
+    def answered(kind: str, body: dict, queries: list[str] | None = None) -> JSONResponse:
+        """A batch answer; what the catalog lacks goes to the miss log.
+
+        ``queries`` names each item for the log when its result has no id of its own.
+        """
+        queries = queries or [result["id"] for result in body["results"]]
+        missing = [{"kind": kind, "q": query} for query, result in zip(queries, body["results"])
                    if result["status"] == "not_found"]
         if missing:
             record(missing)
@@ -126,6 +130,14 @@ def create_app(catalog: Path, miss_log: Path, metrics: ServiceMetrics | None = N
             body = batch.albums(db, request.items)
         guarded(metrics.observe_batch, "album", body)
         return answered("batch_album", body)
+
+    @app.post("/v1/tracks/batch")
+    def track_batch(request: batch.TrackBatch):
+        with open_catalog() as db:
+            body = batch.tracks(db, request.items)
+        guarded(metrics.observe_batch, "track", body)
+        return answered("batch_track", body, [
+            (item.id or f"{item.artist} / {item.title}")[:MAX_QUERY] for item in request.items])
 
     def checked(query: str, name: str = "q") -> str:
         if not query.strip():
@@ -173,6 +185,16 @@ def create_app(catalog: Path, miss_log: Path, metrics: ServiceMetrics | None = N
         seen("album_title", body["status"] != "not_found")
         return miss("album_title", q, artist=artist) if body["status"] == "not_found" else body
 
+    @app.get("/v1/tracks")
+    def track_by_title(artist: str = Query(min_length=1, max_length=MAX_QUERY),
+                       q: str = Query(min_length=1, max_length=MAX_QUERY)):
+        checked(artist, "artist")
+        checked(q)
+        with open_catalog() as db:
+            body = find_track(db, artist, q)
+        seen("track_title", body["status"] != "not_found")
+        return miss("track_title", q, artist=artist) if body["status"] == "not_found" else body
+
     @app.get("/v1/tracks/{track_key}")
     def track_by_key(track_key: str):
         with open_catalog() as db:
@@ -201,6 +223,7 @@ def create_app(catalog: Path, miss_log: Path, metrics: ServiceMetrics | None = N
                 "with_genres": int(meta["with_genres"]),
                 # Catalogs published before albums and tracks do not count them.
                 "albums": int(meta.get("albums", 0)), "tracks": int(meta.get("tracks", 0)),
+                "recordings": int(meta.get("recordings", 0)),
                 "missing_sources": json.loads(meta["missing_sources"])}
 
     return app
